@@ -23,8 +23,11 @@ contract ProviderDenylistTest is Test {
     address internal owner = makeAddr("owner");
     address internal alice = makeAddr("alice");
 
-    bytes32 internal constant INITIAL_CONFIG = keccak256("initial-config");
-    bytes32 internal constant PROVIDER_SET_HASH = keccak256("providers");
+    /// @dev Public inputs must be canonical BN254 scalars (< r) to submit.
+    uint256 internal constant FR_MODULUS =
+        21888242871839275222246405745257275088548364400416034343698204186575808495617;
+    bytes32 internal constant INITIAL_CONFIG = bytes32(uint256(keccak256("initial-config")) % FR_MODULUS);
+    bytes32 internal constant PROVIDER_SET_HASH = bytes32(uint256(keccak256("providers")) % FR_MODULUS);
     uint256 internal constant SUMSUB = 1;
     uint256 internal constant CHAINALYSIS = 2;
     uint256 internal constant TRM = 3;

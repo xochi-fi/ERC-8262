@@ -26,7 +26,10 @@ contract SettlementRegistryTest is Test {
     address internal alice = makeAddr("alice");
     address internal bob = makeAddr("bob");
 
-    bytes32 internal constant INITIAL_CONFIG = keccak256("initial-config");
+    /// @dev Public inputs must be canonical BN254 scalars (< r) to submit.
+    uint256 internal constant FR_MODULUS =
+        21888242871839275222246405745257275088548364400416034343698204186575808495617;
+    bytes32 internal constant INITIAL_CONFIG = bytes32(uint256(keccak256("initial-config")) % FR_MODULUS);
     bytes32 internal constant DEFAULT_PROVIDER_SET_HASH = bytes32(uint256(0xaabb));
 
     function _defaultProviders() internal pure returns (uint256[] memory ps) {
@@ -1097,7 +1100,8 @@ contract SettlementRegistryTest is Test {
     ///      Used by the proof-type-guard regression tests to confirm `recordSubSettlement`
     ///      rejects non-compliance variants even when subject + jurisdiction match.
     function _submitMembershipForAlice(uint8 jurisdictionId) internal returns (bytes32 proofHash) {
-        bytes32 merkleRoot = keccak256(abi.encodePacked("test-merkle-root-", _proofNonce));
+        bytes32 merkleRoot =
+            bytes32(uint256(keccak256(abi.encodePacked("test-merkle-root-", _proofNonce))) % FR_MODULUS);
         vm.prank(owner);
         oracle.registerMerkleRoot(ProofTypes.MEMBERSHIP, merkleRoot);
 

@@ -92,7 +92,7 @@ Circuit names match Solidity `ProofTypes` constants 1:1. Public input counts are
 - Events for all state changes
 - NatSpec on public/external functions
 - Pedersen hash for in-circuit hashing (Poseidon2 API private in Noir 1.0-beta)
-- All public inputs are bytes32-encoded field elements (must be 32-byte aligned)
+- All public inputs are bytes32-encoded field elements (must be 32-byte aligned and canonical: `ProofTypes.decodePublicInputs`, used by the Oracle and every router verify path, reverts `NonCanonicalPublicInput(index)` on any word >= r; test fixtures that use `keccak256` values reduce them mod r)
 - Verification path is fully `view` (IUltraVerifier, IERC8262Verifier, generated verifiers)
 - Proof hashes keyed on `keccak256(abi.encodePacked(proof, proofType, block.chainid, address(this)))` to prevent cross-type, cross-chain, and cross-Oracle replay (audit F-6). Use `ERC8262Oracle.computeProofHash(proof, proofType)` as the source of truth from off-chain code.
 

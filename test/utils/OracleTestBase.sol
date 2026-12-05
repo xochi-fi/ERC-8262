@@ -22,7 +22,11 @@ abstract contract OracleTestBase is ERC8262TestBase {
     address internal publisher = makeAddr("publisher");
     address internal credentialSignerAddr;
 
-    bytes32 internal constant INITIAL_CONFIG = keccak256("initial-config");
+    /// @dev BN254 scalar field modulus; public inputs must be canonical (< r) to submit.
+    uint256 internal constant FR_MODULUS =
+        21888242871839275222246405745257275088548364400416034343698204186575808495617;
+    /// @dev Reduced mod r: real config hashes are Pedersen outputs, i.e. field elements.
+    bytes32 internal constant INITIAL_CONFIG = bytes32(uint256(keccak256("initial-config")) % FR_MODULUS);
     uint256 internal constant DEFAULT_PROVIDER_ID = 42;
     bytes32 internal constant DEFAULT_PROVIDER_SET_HASH = bytes32(uint256(0xaabb));
 

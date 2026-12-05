@@ -1078,6 +1078,7 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
     {
         _requireCanonicalProof(proof);
         verifierUsed = verifier.resolveVerifier(proofType);
+        // Reverts ProofTypes.NonCanonicalPublicInput on any input word >= r (ERC-8262#41).
         bytes32[] memory inputs = ProofTypes.decodePublicInputs(publicInputs);
         bool valid = IUltraVerifier(verifierUsed).verify(proof, inputs);
         if (!valid) revert ProofVerificationFailed();
