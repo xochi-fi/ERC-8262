@@ -141,7 +141,6 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
     error ProofVerificationFailed();
     error ProofAlreadyUsed(bytes32 proofHash);
     error NonCanonicalProof(uint256 wordIndex);
-    error NonCanonicalPublicInput(uint256 inputIndex);
     error InvalidTTL();
     error AttestationNotFound(bytes32 proofHash);
     error PublicInputMismatch();
@@ -1078,8 +1077,8 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
         returns (address verifierUsed, bytes32 proofHash)
     {
         _requireCanonicalProof(proof);
-        _requireCanonicalPublicInputs(publicInputs);
         verifierUsed = verifier.resolveVerifier(proofType);
+        // Reverts ProofTypes.NonCanonicalPublicInput on any input word >= r (ERC-8262#41).
         bytes32[] memory inputs = ProofTypes.decodePublicInputs(publicInputs);
         bool valid = IUltraVerifier(verifierUsed).verify(proof, inputs);
         if (!valid) revert ProofVerificationFailed();
@@ -1116,27 +1115,6 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
             }
         }
         if (bad != type(uint256).max) revert NonCanonicalProof(bad);
-    }
-
-    /// @dev Every public input is one BN254 scalar field element, but the verifiers reduce
-    ///      each input word mod `r` while the attestation records `keccak256(publicInputs)`
-    ///      and events carry the raw bytes. A slot the validators do not pin (tx_set_hash,
-    ///      credential_type, set_id, provider_set_hash, settlement_root) could otherwise be
-    ///      recorded as `x + k * r` for a re-proved `x`. Refuse any word >= `r` (ERC-8262#41).
-    ///      `_submitSingle` has already checked the length is a multiple of 32.
-    function _requireCanonicalPublicInputs(bytes calldata publicInputs) internal pure {
-        uint256 bad = type(uint256).max;
-        assembly ("memory-safe") {
-            let start := publicInputs.offset
-            let end := add(start, publicInputs.length)
-            for { let p := start } lt(p, end) { p := add(p, 0x20) } {
-                if iszero(lt(calldataload(p), SNARK_SCALAR_FIELD)) {
-                    bad := shr(5, sub(p, start))
-                    break
-                }
-            }
-        }
-        if (bad != type(uint256).max) revert NonCanonicalPublicInput(bad);
     }
 
     /// @dev Build a ComplianceAttestation struct (extracted to reduce stack depth)

@@ -43,6 +43,9 @@ contract LibraryFuzzTest is Test {
     // -------------------------------------------------------------------------
 
     function testFuzz_decodePublicInputs_roundTrip(bytes32[5] memory slots) public view {
+        for (uint256 i; i < 5; i++) {
+            slots[i] = bytes32(uint256(slots[i]) % ProofTypes.SNARK_SCALAR_FIELD);
+        }
         bytes memory packed = abi.encodePacked(slots[0], slots[1], slots[2], slots[3], slots[4]);
         bytes32[] memory decoded = proofTypes.decodePublicInputs(packed);
         assertEq(decoded.length, 5);
@@ -55,7 +58,7 @@ contract LibraryFuzzTest is Test {
         count = uint8(bound(count, 1, 32));
         bytes memory packed = new bytes(uint256(count) * 32);
         for (uint256 i; i < count; i++) {
-            bytes32 val = keccak256(abi.encodePacked(i));
+            bytes32 val = _canonicalHash(i);
             assembly {
                 mstore(add(packed, add(32, mul(i, 32))), val)
             }
@@ -63,8 +66,30 @@ contract LibraryFuzzTest is Test {
         bytes32[] memory decoded = proofTypes.decodePublicInputs(packed);
         assertEq(decoded.length, count);
         for (uint256 i; i < count; i++) {
-            assertEq(decoded[i], keccak256(abi.encodePacked(i)));
+            assertEq(decoded[i], _canonicalHash(i));
         }
+    }
+
+    function _canonicalHash(uint256 i) internal pure returns (bytes32) {
+        return bytes32(uint256(keccak256(abi.encodePacked(i))) % ProofTypes.SNARK_SCALAR_FIELD);
+    }
+
+    /// @dev Any word >= r reverts with its index; every word below r decodes (ERC-8262#41).
+    function testFuzz_decodePublicInputs_revert_nonCanonical(uint8 count, uint8 badIndex, uint256 badWord) public {
+        count = uint8(bound(count, 1, 32));
+        badIndex = uint8(bound(badIndex, 0, count - 1));
+        badWord = bound(badWord, ProofTypes.SNARK_SCALAR_FIELD, type(uint256).max);
+        bytes memory packed = new bytes(uint256(count) * 32);
+        assembly {
+            mstore(add(packed, add(32, mul(badIndex, 32))), badWord)
+        }
+        vm.expectRevert(abi.encodeWithSelector(ProofTypes.NonCanonicalPublicInput.selector, badIndex));
+        proofTypes.decodePublicInputs(packed);
+    }
+
+    function test_decodePublicInputs_acceptsLargestCanonicalWord() public view {
+        bytes memory packed = abi.encodePacked(bytes32(ProofTypes.SNARK_SCALAR_FIELD - 1));
+        assertEq(proofTypes.decodePublicInputs(packed)[0], bytes32(ProofTypes.SNARK_SCALAR_FIELD - 1));
     }
 
     function testFuzz_validatePublicInputs_revert_wrongCount(uint8 proofType, uint8 extraSlots) public {

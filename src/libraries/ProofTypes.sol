@@ -24,6 +24,12 @@ library ProofTypes {
 
     error InvalidProofType(uint8 proofType);
     error InvalidPublicInputLength(uint8 proofType, uint256 expected, uint256 actual);
+    /// @notice A public-input word is not a canonical BN254 scalar (`>= SNARK_SCALAR_FIELD`).
+    error NonCanonicalPublicInput(uint256 inputIndex);
+
+    /// @notice BN254 scalar field modulus `r`; the generated verifiers' `MODULUS`.
+    uint256 internal constant SNARK_SCALAR_FIELD =
+        21888242871839275222246405745257275088548364400416034343698204186575808495617;
 
     /// @notice Expected number of public inputs per proof type
     /// @dev Must match the `pub` parameters in each Noir circuit's main() function
@@ -65,15 +71,33 @@ library ProofTypes {
         }
     }
 
-    /// @notice Decode packed bytes into a bytes32 array for the verifier
-    /// @dev Uses calldatacopy to batch-copy all slots in one operation instead of
-    ///      per-slot calldata slicing. Saves ~60 gas per additional public input.
+    /// @notice Decode packed bytes into a bytes32 array for the verifier, refusing any
+    ///         word that is not a canonical field element.
+    /// @dev The generated verifiers reduce each input mod `r` (`FrLib.fromBytes32`), so
+    ///      `x + k * r` would verify as `x` while callers record or emit the raw bytes
+    ///      (ERC-8262#41). Every path to a verifier (Oracle submission and the router's
+    ///      `verifyProof` / `verifyProofBatch` / `verifyProofAtVersion`) decodes here, so the
+    ///      ERC-8262 "Public input encoding" MUST holds on all of them. A trailing partial
+    ///      word is ignored, as before; callers check alignment first.
     function decodePublicInputs(bytes calldata packed) internal pure returns (bytes32[] memory inputs) {
         uint256 count = packed.length / 32;
+        uint256 bad = type(uint256).max;
+        /// @solidity memory-safe-assembly
+        assembly {
+            let start := packed.offset
+            let end := add(start, shl(5, count))
+            for { let p := start } lt(p, end) { p := add(p, 0x20) } {
+                if iszero(lt(calldataload(p), SNARK_SCALAR_FIELD)) {
+                    bad := shr(5, sub(p, start))
+                    break
+                }
+            }
+        }
+        if (bad != type(uint256).max) revert NonCanonicalPublicInput(bad);
         inputs = new bytes32[](count);
         /// @solidity memory-safe-assembly
         assembly {
-            calldatacopy(add(inputs, 0x20), packed.offset, packed.length)
+            calldatacopy(add(inputs, 0x20), packed.offset, shl(5, count))
         }
     }
 

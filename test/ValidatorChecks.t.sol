@@ -300,7 +300,7 @@ contract ValidatorChecksTest is OracleTestBase {
     }
 
     function _expectNonCanonical(uint256 index) internal {
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.NonCanonicalPublicInput.selector, index));
+        vm.expectRevert(abi.encodeWithSelector(ProofTypes.NonCanonicalPublicInput.selector, index));
     }
 
     function _aliased(bytes memory inputs, uint256 index) internal pure returns (bytes memory) {

@@ -1139,4 +1139,56 @@ contract ERC8262VerifierTest is ERC8262TestBase {
             bytes32(uint256(0xdead)) // submitter
         );
     }
+
+    // -------------------------------------------------------------------------
+    // Canonical public inputs on the router paths (ERC-8262#41)
+    // -------------------------------------------------------------------------
+
+    /// @dev Compliance inputs with `provider_set_hash` (word 1) aliased to `x + r`.
+    function _aliasedComplianceInputs() internal view returns (bytes memory inputs) {
+        inputs = _complianceInputs();
+        assembly {
+            let p := add(inputs, 0x40)
+            mstore(p, add(mload(p), 21888242871839275222246405745257275088548364400416034343698204186575808495617))
+        }
+    }
+
+    function _expectNonCanonical(uint256 index) internal {
+        vm.expectRevert(abi.encodeWithSelector(ProofTypes.NonCanonicalPublicInput.selector, index));
+    }
+
+    function test_verifyProof_revert_nonCanonicalInput() public {
+        bytes memory inputs = _aliasedComplianceInputs();
+        _expectNonCanonical(1);
+        verifier.verifyProof(ProofTypes.COMPLIANCE, _dummyProof(), inputs);
+    }
+
+    function test_verifyProofBatch_revert_nonCanonicalInput() public {
+        uint8[] memory types = new uint8[](2);
+        types[0] = ProofTypes.RISK_SCORE;
+        types[1] = ProofTypes.COMPLIANCE;
+        bytes[] memory proofs = new bytes[](2);
+        proofs[0] = _dummyProof();
+        proofs[1] = _dummyProof();
+        bytes[] memory inputs = new bytes[](2);
+        inputs[0] = _riskScoreInputs();
+        inputs[1] = _aliasedComplianceInputs();
+        _expectNonCanonical(1);
+        verifier.verifyProofBatch(types, proofs, inputs);
+    }
+
+    function test_verifyProofAtVersion_revert_nonCanonicalInput() public {
+        bytes memory inputs = _aliasedComplianceInputs();
+        _expectNonCanonical(1);
+        verifier.verifyProofAtVersion(ProofTypes.COMPLIANCE, 1, _dummyProof(), inputs);
+    }
+
+    /// @dev Inputs are checked before the verifier runs, so a failing verifier still
+    ///      sees the canonical-input revert rather than returning false.
+    function test_verifyProof_revert_nonCanonicalInput_beforeVerifier() public {
+        _upgradeVerifier(ProofTypes.COMPLIANCE, address(failingVerifier));
+        bytes memory inputs = _aliasedComplianceInputs();
+        _expectNonCanonical(1);
+        verifier.verifyProof(ProofTypes.COMPLIANCE, _dummyProof(), inputs);
+    }
 }
