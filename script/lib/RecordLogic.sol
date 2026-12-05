@@ -133,6 +133,7 @@ abstract contract RecordLogic is DeployLogic {
         vm.serializeString(root, "roles", rolesJson);
         vm.serializeUint(root, "reportingThresholds", cfg.reportingThresholds);
         vm.writeJson(vm.serializeString(root, "providerConfig", pcJson), path);
+        vm.writeLine(path, ""); // trailing newline
         console.log("Wrote", path);
     }
 

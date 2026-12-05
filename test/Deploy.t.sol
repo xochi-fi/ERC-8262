@@ -17,6 +17,25 @@ import {ProofTypes} from "../src/libraries/ProofTypes.sol";
 ///      one process, so tests must not set env vars to differing values; every test sets
 ///      the same operator env (`_setEnv`) and varies inputs through this harness instead.
 contract ScriptHarness is RecordLogic, BootstrapLogic, PublishLogic {
+    /// @dev Never the committed deployments/<chainId>.json: those record the live testnet
+    ///      Bootstrap, which would make every BOOTSTRAP_RESUME test hit the recorded refusal.
+    string internal addressFile = "deployments/test-harness-none.json";
+
+    function setAddressFile(string memory path) external {
+        addressFile = path;
+    }
+
+    /// @dev Use the scripts' own path, deployments/<chainId>.json (the committed files).
+    bool internal useScriptPath;
+
+    function useScriptAddressFile() external {
+        useScriptPath = true;
+    }
+
+    function _deploymentPath(uint256 chainId) internal view override returns (string memory) {
+        return useScriptPath ? super._deploymentPath(chainId) : addressFile;
+    }
+
     function deploy(bool useTimelock, bytes32 salt) external returns (Deployment memory) {
         ChainConfig memory cfg = _loadChainConfig();
         cfg.useTimelock = useTimelock;
@@ -364,6 +383,29 @@ contract DeployScriptsTest is DeployScriptsBase {
 
         vm.expectRevert(bytes("provider 2 publisher differs on-chain; not overwriting"));
         h.bootstrapResume(d.oracle);
+    }
+
+    /// @dev Resume is refused once the address file records a completed Bootstrap.
+    ///      Read-only fixture: nothing to clean up when the test fails.
+    function test_bootstrap_resumeRefusedWhenRecorded() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        h.setAddressFile("test/fixtures/deployments/bootstrap-recorded.json");
+
+        vm.expectRevert(bytes("BOOTSTRAP_RESUME refused: the address file records a completed Bootstrap"));
+        h.bootstrapResume(d.oracle);
+    }
+
+    /// @dev The committed deployments/84532.json and 11155111.json record the live
+    ///      Bootstrap, so BOOTSTRAP_RESUME can never write to the live Oracles.
+    function test_bootstrap_committedAddressFilesBlockResume() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        uint256[2] memory chains = [BASE_SEPOLIA, SEPOLIA];
+        h.useScriptAddressFile();
+        for (uint256 i; i < chains.length; i++) {
+            vm.chainId(chains[i]);
+            vm.expectRevert(bytes("BOOTSTRAP_RESUME refused: the address file records a completed Bootstrap"));
+            h.bootstrapResume(d.oracle);
+        }
     }
 
     // ---- The address file is built from live state only (review finding) ----

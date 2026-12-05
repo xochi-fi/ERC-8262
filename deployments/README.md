@@ -9,6 +9,7 @@ this directory is an interface.
 | `config/<chainId>.json`           | hand-edited                    | yes       | Per-chain inputs for the deploy scripts   |
 | `<chainId>.json`                  | `RecordDeployment.s.sol`, from verified on-chain state | yes | Deployed addresses, roles, providers |
 | `dry-run/<chainId>.json`          | `DryRun.s.sol` (fork simulation) | no (gitignored) | Preview of the file above      |
+| `credential-issuers/test-issuer.example.json` | hand-edited     | yes       | Issuance-file format for `scripts/credential-tree.ts` (test issuer, provider 1) |
 
 Configured chains: `84532` (Base Sepolia), `11155111` (Ethereum Sepolia). A
 script run against any other chain reverts with
@@ -74,6 +75,10 @@ Addresses of key holders are never stored here; they come from env (see
 Keys are emitted in alphabetical order. Addresses are EIP-55 checksummed; bytes32
 values are lowercase `0x` hex. A field is only ever added in a later schema
 version, never renamed or removed without bumping `schemaVersion`.
+
+Credential roots are not in this file: each lives 48 hours and is replaced by a
+new one, so read the Oracle's `CredentialRootPublished` events (see
+`docs/DEPLOYMENT.md`, "Credential roots").
 
 The on-chain state is the source of truth: a consumer that needs certainty reads
 `ERC8262Oracle.providerConfigHash()`, `getProviderPublisher(id)`,

@@ -1,0 +1,11 @@
+{
+  "providerId": 1,
+  "credentials": [
+    {
+      "submitter": "0x000000000000000000000000000000000000dEaD",
+      "credentialType": 1,
+      "credentialAttribute": "1",
+      "expiryTimestamp": 1830297600
+    }
+  ]
+}

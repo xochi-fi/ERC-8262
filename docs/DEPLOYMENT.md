@@ -37,6 +37,52 @@ ownership handoff; the proposer must schedule and execute `acceptOwnership()`
 for both contracts within 48 hours (README, "Post-deployment ownership
 handoff"). Bootstrap needs only `REGISTRAR_ROLE`, so it works either way.
 
+### Current testnet holders (`erc8262-testnet-v1`)
+
+The same holders on Base Sepolia and Ethereum Sepolia; contract addresses are
+in `deployments/84532.json` and `deployments/11155111.json`. Testnet-only keys:
+the role and publisher keys are Foundry encrypted keystores, the provider
+signer keys live on a SoftHSM token behind the `@xochi/provider` daemon.
+
+| Role                | Address                                      |
+| ------------------- | -------------------------------------------- |
+| Owner (deployer)    | `0x6926DF278752D71CF3f67EcF1B85EeA74c758594` |
+| `REGISTRAR_ROLE`    | `0xEbF3F26258a31Cde816bCFD730183DDBffB09Cd3` |
+| `CONFIG_ROLE`       | `0x2B1838c7de0dd09735e53fAc480ED86b0849a96D` |
+| `GUARDIAN_ROLE`     | `0x29db3697c99Ece503fCA11efAe4DaE19AD37e297` |
+
+| Provider | Publisher                                    | Credential signer (HSM)                      | Signer pubkey hash                                                   |
+| -------- | -------------------------------------------- | -------------------------------------------- | -------------------------------------------------------------------- |
+| 1        | `0xAffc9D9e748558d4D6D03A609F964C4839Bda99B` | `0x24b84E4fC873E0741f0F5dcDfB1B82a1750C66A4` | `0x0c627941eac4571b4134346107702976522b66fc804ace87c4a6cc288cdbfe5f` |
+| 2        | `0x5616E6C334453212ae740BB2eCa7028A06862c78` | `0x1A2A4024ae6D751d0612bB3982f87e6B4018067F` | `0x2d5a39cd07a56c8c4d25e28d22c74359808a81806f3dc00cd8df0a955741cb07` |
+| 3        | `0x47B9840F96e7D0DBB111811E3C807ec28DCA8e75` | `0x84a9EA25445c6Bf001420E04abcC6FC68f8D0123` | `0x22fe804d6ae7cb25191f33df6e85fb80ce2f70691b0b2083421d02ac1e48e522` |
+
+### Funding and key use (v1)
+
+- **GUARDIAN and CONFIG are unfunded.** Neither has sent a transaction or holds
+  ETH on either chain (nonce 0), so GUARDIAN cannot `pause` until someone funds
+  it. For an incident, send it gas from a funded wallet (the operator's faucet
+  wallet, not the deployer), then act, e.g.
+
+  ```bash
+  cast send "$GUARDIAN_ADDRESS" --value 0.001ether --rpc-url <rpc> --account <funded-wallet>
+  cast send <oracle> "pause()" --rpc-url <rpc> --account guardian
+  ```
+
+  `pause()` estimates at about 50k gas on each contract on Base Sepolia and
+  about 132k on Sepolia (state gas). Check with
+  `cast estimate --from "$GUARDIAN_ADDRESS" <contract> "pause()"`, and remember
+  that funding covers `gasLimit x maxFeePerGas`. Fund CONFIG the same way
+  before `updateProviderConfig`, `updateAttestationTTL` or `proposeVerifier`. If the
+  deployment must be pausable without that delay, fund GUARDIAN ahead of time.
+- **The deployer sent two transactions per chain after Deploy**, both plain
+  transfers that forwarded gas: 0.0003 ETH to the REGISTRAR and 0.0001 ETH to
+  provider 1's publisher (Base Sepolia deployer nonces 35-36, Sepolia 36-37).
+  The owner funded only the deployer, so it paid for the registrar's Bootstrap and
+  the first root publication. It called no owner function after Deploy, and has
+  stayed unused since. Next time, fund role holders directly so the deployer
+  goes cold right after Deploy.
+
 ### Provider keys
 
 Each provider ID in the chain config needs three values in env:
@@ -77,6 +123,25 @@ first (`set -a; source .env; set +a`).
      stacked on #43; the real address differs because `DEPLOYER_ADDRESS` does.
    - Fund the deployer (the dry run prints the estimate: about 100M gas, mostly
      the nine 24 KB verifiers), the registrar and each publisher.
+   - **Ethereum Sepolia charges EIP-8037 state gas (Glamsterdam, live on Sepolia
+     since 2026-10-06); forge 1.5.1 simulates pre-fork gas.** Its gas limits for
+     contract creation are therefore about 5x too low on Sepolia, and the first
+     CREATE2 runs out of gas. Measured for v1: a 24 KB verifier used 38.0M gas
+     on-chain against a 7.39M forge limit (5.1x), a `ZKTranscriptLib` 9.45M
+     against 1.86M (5.1x), the Oracle 4.8x, Bootstrap's registry writes 2.6x.
+     Pass `--gas-estimate-multiplier 800` to every broadcast on `sepolia`
+     (Deploy, Bootstrap, PublishCredentialRoot; `scripts/publish-credential-root.sh`
+     does it for you). Re-check this on each forge upgrade and drop the flag once
+     forge simulates the fork: `cast estimate` the first Deploy transaction
+     against the Sepolia RPC and compare it with forge's limit.
+   - **Funding must cover every transaction's gas limit times its `maxFeePerGas`,
+     not the gas actually used.** The node checks `gasLimit x maxFeePerGas`
+     against the balance before it accepts each transaction, and forge refuses to
+     start when the sum exceeds the balance. With the multiplier, v1 Deploy on
+     Sepolia carried about 612M gas of limits; forge required 0.0030 ETH at
+     0.0049 gwei while only 0.0020 ETH was spent, and at 1 gwei it would require
+     about 0.61 ETH. The dry run's Sepolia figure ignores both effects. Base
+     Sepolia matches forge's estimates and needs no multiplier.
 
 2. **Deploy** (deployer):
 
@@ -98,6 +163,13 @@ first (`set -a; source .env; set +a`).
    ```bash
    forge script script/RecordDeployment.s.sol --rpc-url <rpc>
    ```
+
+   v1 on Sepolia: the first Deploy attempt mined only its first transaction,
+   `0x670cac3347483a44bbf804d54a2842af009d856fc8cee0c3d17d7c56392eb4a0`
+   (deployer nonce 0, status 0, out of gas under EIP-8037, no state change);
+   forge never sent the other 34. That run file is not committed, so every hash
+   under `broadcast/` is a mined transaction; the rerun is
+   `broadcast/Deploy.s.sol/11155111/run-latest.json` (nonces 1-35).
 
 3. **Bootstrap** (registrar):
 
@@ -164,6 +236,91 @@ first (`set -a; source .env; set +a`).
 Repeat 2-5 for the other chain. The two deployments are independent: each
 Oracle binds its own `block.chainid` and address into signed proofs, so a
 provider daemon is pinned to one of them.
+
+## Credential roots: refresh and the test issuer
+
+A root is valid for `CREDENTIAL_ROOT_TTL` (48 h) from the block that published
+it, and the Oracle refuses to publish the same root twice
+(`CredentialRootAlreadyPublished`). Roots therefore rotate, so they are not in
+`deployments/<chainId>.json`; the `CredentialRootPublished` events are the record.
+List them, newest last, with:
+
+```bash
+cast logs --from-block <deploy block> --address <oracle> \
+  "CredentialRootPublished(uint256 indexed,bytes32 indexed,string,uint256)" <providerId as topic> --rpc-url <rpc>
+```
+
+v1 published one placeholder root for provider 1 on both chains,
+`0x101d944861a66c4f75075001e586dddd4eb1e91a5f2eb0683c47c430618b186d`
+(cid `erc8262-testnet-v1:provider-1:placeholder`). It has no credentials tree
+behind it, so it shows publication works but supports no ATTESTATION proof. It
+expires at 2026-12-07 16:35 UTC (unix 1796661341 on Base Sepolia, 1796661324
+on Sepolia).
+
+### Test issuer (provider 1)
+
+Provider 1 is the test issuer on both testnets. Its credential signer is the
+SoftHSM key `provider1-signer` behind the `@xochi/provider` daemon, and its
+publisher is `PROVIDER_1_PUBLISHER`. A credential is a leaf in a depth-20
+Pedersen tree that the attestation circuit checks (`circuits/attestation`).
+`scripts/credential-tree.ts` builds that tree. `test/sdk/credential-tree.test.ts`
+pins it to the circuit: it reproduces the attestation fixture root and executes
+its witnesses in the compiled circuit.
+
+1. **Issuance file.** Copy `deployments/credential-issuers/test-issuer.example.json`
+   next to the custody keys (outside the repo) and list one entry per holder:
+   `submitter` (the address that will submit the proof, e.g. the staging
+   widget's test wallet), `credentialType` (1 KYC basic, 4 institutional),
+   `credentialAttribute` and `expiryTimestamp`.
+2. **Build the tree for a new epoch.** The epoch is any integer not used before
+   for this provider (use the current unix time). It fills a reserved leaf at
+   index 2^20 - 1, so the same credentials give a new root each refresh:
+
+   ```bash
+   node scripts/credential-tree.ts <issuance.json> "$(date +%s)" <tree.json>
+   ```
+
+   `tree.json` (mode 0600) holds `root`, `cid`
+   (`erc8262-test-issuer:v1:provider-1:epoch-<n>`) and, per credential, the
+   private witness (`credentialAttribute`, `expiryTimestamp`, `index`,
+   `merklePath`).
+3. **Sign and publish on each chain**, with one daemon per chain, pinned to that
+   chain's Oracle (`SIGNER_CHAIN_ID`, `SIGNER_ORACLE_ADDRESS`, its own
+   `SIGNER_CREDENTIAL_ROOT_LEDGER_DIR`; the PKCS#11 settings are those of
+   "Provider keys" above, and the daemon README in xochi-sdk covers the rest):
+
+   ```bash
+   export PROVIDER_ID=1 CREDENTIAL_ROOT=$(jq -r .root tree.json) CREDENTIAL_CID=$(jq -r .cid tree.json)
+   export PUBLISHER_KEYSTORE=<provider1-publisher keystore> PUBLISHER_PASSWORD_FILE=<its password file>
+   export SIGNER_DAEMON_URL=http://127.0.0.1:<port> SIGNER_ROOT_API_KEY_FILE=<root API key file>
+   scripts/publish-credential-root.sh base_sepolia            # then sepolia, against its own daemon
+   ```
+
+   The script checks the publisher keystore and on-chain publisher, refuses a
+   root that is already published, has the daemon sign, and requires the
+   returned digest and signer to match the on-chain credential signer. It then
+   broadcasts (adding the Sepolia gas multiplier) and prints the tx hash and
+   expiry. `--check` stops before the broadcast. One tree can be published on
+   both chains: each Oracle keeps its own registry. The run files this writes
+   under `broadcast/PublishCredentialRoot.s.sol/` need not be committed; the
+   events are the record.
+4. **Hand out witnesses.** Each holder gets its own `tree.json` entry plus
+   `root` and feeds them to `@xochi/sdk`'s `ERC8262Prover.proveAttestation`
+   (inputs as in `buildAttestationInputs`). Xochi staging gets the entry for the widget's test
+   wallet after every refresh. The path changes every epoch, and a path only
+   proves against the root of its own epoch.
+
+**Who refreshes, and when.** The holder of the testnet custody directory
+(`~/.erc8262-testnet/` on the owner's workstation: keystores, SoftHSM token,
+daemon ledgers) refreshes provider 1's root. No hosted daemon or scheduler
+exists yet, so refreshing is manual. Do it at least every 24 h. A root lives
+48 h, so a daily refresh leaves a 24 h overlap in which proofs against the old
+root still verify while staging switches to the new witness. Missing two days
+in a row leaves no valid root and every 0x04 proof fails. Adding a holder (e.g.
+a new staging wallet) is the same procedure with the extended issuance file.
+To withdraw a root early, the owner or the publisher calls
+`revokeCredentialRoot(root)`. The first refresh is due before the placeholder
+expires on 2026-12-07 16:35 UTC, if staging needs a valid root past then.
 
 ## Dev-only fallback: raw credential-signer key
 
