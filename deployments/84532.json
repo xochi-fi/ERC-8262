@@ -1,0 +1,64 @@
+{
+  "chainId": 84532,
+  "contracts": {
+    "ERC8262Oracle": "0xC07a6Cb873135474674c3eFb4769573583558386",
+    "ERC8262Verifier": "0x747D5fD10b1Ba6e58ca570265751B704e6e9d6E3",
+    "SettlementRegistry": "0x6b9a67EA60c046540D59BDa056e24f4656428AA6",
+    "Timelock": "0x0000000000000000000000000000000000000000",
+    "proofTypeVerifiers": {
+      "ATTESTATION": "0x0563B5297A4Be14132B3721ef0b5319DD5ff705A",
+      "COMPLIANCE": "0xCe76069023Cf74735ab80a193Dd9F36B5d6A0B2B",
+      "COMPLIANCE_MULTI_SIGNED": "0xABdDB0ee8757CCc9A4e6a18D4cBa8E907b3a81d3",
+      "COMPLIANCE_SIGNED": "0x37810C4f17Cd607F02bBEa892fc6aBA2456A62aA",
+      "MEMBERSHIP": "0x307f54d8E36F246f024c629e012bce2d1ecB7Bf8",
+      "NON_MEMBERSHIP": "0xfF356407138767671790B9cb149d074AE4AFf989",
+      "PATTERN": "0x3559FaE79942b33eb19a67B119462E11e2811331",
+      "RISK_SCORE": "0x59ef87218e6AaeD3FE563215F002E851F13a933f",
+      "RISK_SCORE_SIGNED": "0xD1BCd319D1B3774176e02BC47c61689ebBC2478D"
+    }
+  },
+  "deploySalt": "0x657263383236322d746573746e65742d76310000000000000000000000000000",
+  "explorer": "https://sepolia.basescan.org",
+  "gitCommit": "3165865bf18693b510186862db3c8d6d7178671f",
+  "network": "base-sepolia",
+  "providerConfig": {
+    "configHash": "0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405",
+    "providerIds": [
+      1,
+      2,
+      3
+    ]
+  },
+  "providers": [
+    {
+      "credentialSigner": "0x24b84E4fC873E0741f0F5dcDfB1B82a1750C66A4",
+      "id": 1,
+      "publisher": "0xAffc9D9e748558d4D6D03A609F964C4839Bda99B",
+      "signerPubkeyHash": "0x0c627941eac4571b4134346107702976522b66fc804ace87c4a6cc288cdbfe5f"
+    },
+    {
+      "credentialSigner": "0x1A2A4024ae6D751d0612bB3982f87e6B4018067F",
+      "id": 2,
+      "publisher": "0x5616E6C334453212ae740BB2eCa7028A06862c78",
+      "signerPubkeyHash": "0x2d5a39cd07a56c8c4d25e28d22c74359808a81806f3dc00cd8df0a955741cb07"
+    },
+    {
+      "credentialSigner": "0x84a9EA25445c6Bf001420E04abcC6FC68f8D0123",
+      "id": 3,
+      "publisher": "0x47B9840F96e7D0DBB111811E3C807ec28DCA8e75",
+      "signerPubkeyHash": "0x22fe804d6ae7cb25191f33df6e85fb80ce2f70691b0b2083421d02ac1e48e522"
+    }
+  ],
+  "recordedAtBlock": 67832991,
+  "reportingThresholds": [
+    10000
+  ],
+  "roles": {
+    "config": "0x2B1838c7de0dd09735e53fAc480ED86b0849a96D",
+    "guardian": "0x29db3697c99Ece503fCA11efAe4DaE19AD37e297",
+    "owner": "0x6926DF278752D71CF3f67EcF1B85EeA74c758594",
+    "pendingOwner": "0x0000000000000000000000000000000000000000",
+    "registrar": "0xEbF3F26258a31Cde816bCFD730183DDBffB09Cd3"
+  },
+  "schemaVersion": 1
+}

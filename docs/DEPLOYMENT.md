@@ -37,6 +37,26 @@ ownership handoff; the proposer must schedule and execute `acceptOwnership()`
 for both contracts within 48 hours (README, "Post-deployment ownership
 handoff"). Bootstrap needs only `REGISTRAR_ROLE`, so it works either way.
 
+### Current testnet holders (`erc8262-testnet-v1`)
+
+The same holders on Base Sepolia and Ethereum Sepolia; contract addresses are
+in `deployments/84532.json` and `deployments/11155111.json`. Testnet-only keys:
+the role and publisher keys are Foundry encrypted keystores, the provider
+signer keys live on a SoftHSM token behind the `@xochi/provider` daemon.
+
+| Role                | Address                                      |
+| ------------------- | -------------------------------------------- |
+| Owner (deployer)    | `0x6926DF278752D71CF3f67EcF1B85EeA74c758594` |
+| `REGISTRAR_ROLE`    | `0xEbF3F26258a31Cde816bCFD730183DDBffB09Cd3` |
+| `CONFIG_ROLE`       | `0x2B1838c7de0dd09735e53fAc480ED86b0849a96D` |
+| `GUARDIAN_ROLE`     | `0x29db3697c99Ece503fCA11efAe4DaE19AD37e297` |
+
+| Provider | Publisher                                    | Credential signer (HSM)                      | Signer pubkey hash                                                   |
+| -------- | -------------------------------------------- | -------------------------------------------- | -------------------------------------------------------------------- |
+| 1        | `0xAffc9D9e748558d4D6D03A609F964C4839Bda99B` | `0x24b84E4fC873E0741f0F5dcDfB1B82a1750C66A4` | `0x0c627941eac4571b4134346107702976522b66fc804ace87c4a6cc288cdbfe5f` |
+| 2        | `0x5616E6C334453212ae740BB2eCa7028A06862c78` | `0x1A2A4024ae6D751d0612bB3982f87e6B4018067F` | `0x2d5a39cd07a56c8c4d25e28d22c74359808a81806f3dc00cd8df0a955741cb07` |
+| 3        | `0x47B9840F96e7D0DBB111811E3C807ec28DCA8e75` | `0x84a9EA25445c6Bf001420E04abcC6FC68f8D0123` | `0x22fe804d6ae7cb25191f33df6e85fb80ce2f70691b0b2083421d02ac1e48e522` |
+
 ### Provider keys
 
 Each provider ID in the chain config needs three values in env:
@@ -77,6 +97,14 @@ first (`set -a; source .env; set +a`).
      stacked on #43; the real address differs because `DEPLOYER_ADDRESS` does.
    - Fund the deployer (the dry run prints the estimate: about 100M gas, mostly
      the nine 24 KB verifiers), the registrar and each publisher.
+   - **Ethereum Sepolia runs Glamsterdam (EIP-8037 state gas); forge's local
+     EVM does not**, so its gas limits for contract creation are about 5-7x too
+     low there and the first CREATE2 runs out of gas (a 24 KB verifier costs
+     about 38M gas on-chain, not 7.4M). Pass `--gas-estimate-multiplier 800` to
+     every broadcast on `sepolia` (Deploy, Bootstrap, PublishCredentialRoot);
+     the dry run's Sepolia cost figure is likewise an underestimate (the v1
+     Deploy used about 612M gas of limits, 0.002 ETH at 0.005 gwei). Base
+     Sepolia matches forge's estimates and needs no multiplier.
 
 2. **Deploy** (deployer):
 
