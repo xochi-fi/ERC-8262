@@ -60,7 +60,8 @@ abstract contract DeploymentConfig is Script {
         require(uint256(value) < FR_MODULUS, string.concat(what, " must be a BN254 field element (< r)"));
     }
 
-    function _deploymentPath(uint256 chainId) internal pure returns (string memory) {
+    /// @dev Virtual so the test harness can point it away from the committed address files.
+    function _deploymentPath(uint256 chainId) internal view virtual returns (string memory) {
         return string.concat("deployments/", vm.toString(chainId), ".json");
     }
 

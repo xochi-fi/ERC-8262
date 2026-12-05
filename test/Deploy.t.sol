@@ -17,6 +17,18 @@ import {ProofTypes} from "../src/libraries/ProofTypes.sol";
 ///      one process, so tests must not set env vars to differing values; every test sets
 ///      the same operator env (`_setEnv`) and varies inputs through this harness instead.
 contract ScriptHarness is RecordLogic, BootstrapLogic, PublishLogic {
+    /// @dev Never the committed deployments/<chainId>.json: those record the live testnet
+    ///      Bootstrap, which would make every BOOTSTRAP_RESUME test hit the recorded refusal.
+    string internal addressFile = "deployments/test-harness-none.json";
+
+    function setAddressFile(string memory path) external {
+        addressFile = path;
+    }
+
+    function _deploymentPath(uint256) internal view override returns (string memory) {
+        return addressFile;
+    }
+
     function deploy(bool useTimelock, bytes32 salt) external returns (Deployment memory) {
         ChainConfig memory cfg = _loadChainConfig();
         cfg.useTimelock = useTimelock;
@@ -364,6 +376,18 @@ contract DeployScriptsTest is DeployScriptsBase {
 
         vm.expectRevert(bytes("provider 2 publisher differs on-chain; not overwriting"));
         h.bootstrapResume(d.oracle);
+    }
+
+    /// @dev Resume is refused once the address file records a completed Bootstrap.
+    function test_bootstrap_resumeRefusedWhenRecorded() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        string memory path = "deployments/test-resume-recorded.json";
+        vm.writeFile(path, '{"providers":[{"id":1}]}');
+        h.setAddressFile(path);
+
+        vm.expectRevert(bytes("BOOTSTRAP_RESUME refused: the address file records a completed Bootstrap"));
+        h.bootstrapResume(d.oracle);
+        vm.removeFile(path);
     }
 
     // ---- The address file is built from live state only (review finding) ----
