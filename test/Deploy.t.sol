@@ -25,8 +25,15 @@ contract ScriptHarness is RecordLogic, BootstrapLogic, PublishLogic {
         addressFile = path;
     }
 
-    function _deploymentPath(uint256) internal view override returns (string memory) {
-        return addressFile;
+    /// @dev Use the scripts' own path, deployments/<chainId>.json (the committed files).
+    bool internal useScriptPath;
+
+    function useScriptAddressFile() external {
+        useScriptPath = true;
+    }
+
+    function _deploymentPath(uint256 chainId) internal view override returns (string memory) {
+        return useScriptPath ? super._deploymentPath(chainId) : addressFile;
     }
 
     function deploy(bool useTimelock, bytes32 salt) external returns (Deployment memory) {
@@ -379,15 +386,26 @@ contract DeployScriptsTest is DeployScriptsBase {
     }
 
     /// @dev Resume is refused once the address file records a completed Bootstrap.
+    ///      Read-only fixture: nothing to clean up when the test fails.
     function test_bootstrap_resumeRefusedWhenRecorded() public {
         DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
-        string memory path = "deployments/test-resume-recorded.json";
-        vm.writeFile(path, '{"providers":[{"id":1}]}');
-        h.setAddressFile(path);
+        h.setAddressFile("test/fixtures/deployments/bootstrap-recorded.json");
 
         vm.expectRevert(bytes("BOOTSTRAP_RESUME refused: the address file records a completed Bootstrap"));
         h.bootstrapResume(d.oracle);
-        vm.removeFile(path);
+    }
+
+    /// @dev The committed deployments/84532.json and 11155111.json record the live
+    ///      Bootstrap, so BOOTSTRAP_RESUME can never write to the live Oracles.
+    function test_bootstrap_committedAddressFilesBlockResume() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        uint256[2] memory chains = [BASE_SEPOLIA, SEPOLIA];
+        h.useScriptAddressFile();
+        for (uint256 i; i < chains.length; i++) {
+            vm.chainId(chains[i]);
+            vm.expectRevert(bytes("BOOTSTRAP_RESUME refused: the address file records a completed Bootstrap"));
+            h.bootstrapResume(d.oracle);
+        }
     }
 
     // ---- The address file is built from live state only (review finding) ----
