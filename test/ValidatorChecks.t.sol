@@ -22,8 +22,9 @@ contract ValidatorChecksTest is OracleTestBase {
 
     bytes32 internal constant UNKNOWN_CONFIG = keccak256("validator-checks-unregistered-config");
     bytes32 internal constant OTHER_PROVIDER_SET = bytes32(uint256(0xdead));
-    bytes32 internal constant MERKLE_ROOT = keccak256("validator-checks-merkle-root");
-    bytes32 internal constant CREDENTIAL_ROOT = keccak256("validator-checks-credential-root");
+    bytes32 internal constant MERKLE_ROOT = bytes32(uint256(keccak256("validator-checks-merkle-root")) % FR_MODULUS);
+    bytes32 internal constant CREDENTIAL_ROOT =
+        bytes32(uint256(keccak256("validator-checks-credential-root")) % FR_MODULUS);
     uint256 internal constant T0 = 1_700_000_000;
 
     // Word indices into the public inputs (each input is one 32-byte word).
@@ -277,5 +278,116 @@ contract ValidatorChecksTest is OracleTestBase {
             _setWord(_riskScoreSignedInputs(INITIAL_CONFIG, SIGNER_A, alice), RISK_DIRECTION, bytes32(uint256(3)));
         vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.InvalidRiskDirection.selector, 3));
         _submit(0, ProofTypes.RISK_SCORE_SIGNED, inputs, bytes32(0));
+    }
+
+    // -------------------------------------------------------------------------
+    // Canonical public inputs (ERC-8262#41)
+    //
+    // The verifiers reduce every public input mod r, but the attestation records
+    // keccak256(publicInputs) and events carry the raw bytes. Each test aliases one
+    // slot no validator pins to `x + r` (`x` the accepted value); the Oracle must
+    // refuse it before verification, naming the slot.
+    // -------------------------------------------------------------------------
+
+    function _alias(bytes32 x) internal pure returns (bytes32) {
+        return bytes32(uint256(x) + FR_MODULUS);
+    }
+
+    function _wordAt(bytes memory inputs, uint256 index) internal pure returns (bytes32 w) {
+        assembly {
+            w := mload(add(inputs, mul(add(index, 1), 32)))
+        }
+    }
+
+    function _expectNonCanonical(uint256 index) internal {
+        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.NonCanonicalPublicInput.selector, index));
+    }
+
+    function _aliased(bytes memory inputs, uint256 index) internal pure returns (bytes memory) {
+        return _setWord(inputs, index, _alias(_wordAt(inputs, index)));
+    }
+
+    function test_compliance_revert_aliasedProviderSetHash() public {
+        bytes32 aliased = _alias(DEFAULT_PROVIDER_SET_HASH);
+        _expectNonCanonical(1);
+        _submit(0, ProofTypes.COMPLIANCE, _complianceInputsFor(0, aliased, alice), aliased);
+    }
+
+    function test_complianceSigned_revert_aliasedProviderSetHash() public {
+        bytes32 aliased = _alias(DEFAULT_PROVIDER_SET_HASH);
+        _expectNonCanonical(1);
+        _submit(0, ProofTypes.COMPLIANCE_SIGNED, _complianceSignedInputs(0, aliased, SIGNER_A, alice), aliased);
+    }
+
+    function test_complianceMultiSigned_revert_aliasedProviderSetHash() public {
+        bytes32 aliased = _alias(DEFAULT_PROVIDER_SET_HASH);
+        bytes32[5] memory signers = [SIGNER_A, SIGNER_B, bytes32(0), bytes32(0), bytes32(0)];
+        _expectNonCanonical(1);
+        _submit(
+            0, ProofTypes.COMPLIANCE_MULTI_SIGNED, _complianceMultiSignedInputs(0, aliased, 2, signers, alice), aliased
+        );
+    }
+
+    function test_riskScore_revert_aliasedProviderSetHash() public {
+        _expectNonCanonical(6);
+        _submit(0, ProofTypes.RISK_SCORE, _aliased(_riskScoreInputs(INITIAL_CONFIG, alice), 6), bytes32(0));
+    }
+
+    function test_riskScoreSigned_revert_aliasedProviderSetHash() public {
+        bytes memory inputs = _aliased(_riskScoreSignedInputs(INITIAL_CONFIG, SIGNER_A, alice), 6);
+        _expectNonCanonical(6);
+        _submit(0, ProofTypes.RISK_SCORE_SIGNED, inputs, bytes32(0));
+    }
+
+    function test_pattern_revert_aliasedTxSetHash() public {
+        _expectNonCanonical(4);
+        _submit(0, ProofTypes.PATTERN, _aliased(_patternInputs(alice), 4), bytes32(0));
+    }
+
+    /// @dev Opaque to the Oracle; SettlementRegistry reduces its own root, so an alias
+    ///      would otherwise pass here and only fail the registry's equality check.
+    function test_pattern_revert_aliasedSettlementRoot() public {
+        _expectNonCanonical(6);
+        _submit(0, ProofTypes.PATTERN, _aliased(_patternInputs(alice), 6), bytes32(0));
+    }
+
+    function test_attestation_revert_aliasedCredentialType() public {
+        _expectNonCanonical(1);
+        _submit(0, ProofTypes.ATTESTATION, _aliased(_attestationInputs(CREDENTIAL_ROOT), 1), bytes32(0));
+    }
+
+    function test_membership_revert_aliasedSetId() public {
+        _expectNonCanonical(1);
+        _submit(0, ProofTypes.MEMBERSHIP, _aliased(_membershipInputs(MERKLE_ROOT), 1), bytes32(0));
+    }
+
+    function test_nonMembership_revert_aliasedSetId() public {
+        _expectNonCanonical(1);
+        _submit(0, ProofTypes.NON_MEMBERSHIP, _aliased(_nonMembershipInputs(MERKLE_ROOT), 1), bytes32(0));
+    }
+
+    /// @dev Any word >= r, not only `x + r`.
+    function test_pattern_revert_maxWord() public {
+        _expectNonCanonical(4);
+        _submit(0, ProofTypes.PATTERN, _setWord(_patternInputs(alice), 4, bytes32(type(uint256).max)), bytes32(0));
+    }
+
+    function test_pattern_acceptsLargestCanonicalWord() public {
+        bytes32 largest = bytes32(FR_MODULUS - 1);
+        bytes memory inputs = _setWord(_setWord(_patternInputs(alice), 4, largest), 6, largest);
+        _submit(0, ProofTypes.PATTERN, inputs, bytes32(0));
+    }
+
+    function test_batch_revert_aliasedInput() public {
+        uint8[] memory types = new uint8[](1);
+        bytes[] memory proofs = new bytes[](1);
+        bytes[] memory inputs = new bytes[](1);
+        bytes32[] memory providerSetHashes = new bytes32[](1);
+        types[0] = ProofTypes.MEMBERSHIP;
+        proofs[0] = _uniqueProof();
+        inputs[0] = _aliased(_membershipInputs(MERKLE_ROOT), 1);
+        vm.prank(alice);
+        _expectNonCanonical(1);
+        oracle.submitComplianceBatch(0, types, proofs, inputs, providerSetHashes);
     }
 }
