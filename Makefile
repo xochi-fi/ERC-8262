@@ -1,4 +1,4 @@
-.PHONY: build test test-sol test-noir test-sdk test-xochi-sdk test-all mutate fmt fmt-check lint slither snapshot benchmark fixtures check-toolchain parity-check clean help
+.PHONY: build test test-sol test-noir test-sdk test-xochi-sdk test-all mutate fmt fmt-check lint slither snapshot benchmark fixtures check-toolchain parity-check deploy-dry-run clean help
 
 FOUNDRY_BIN := $(HOME)/.config/.foundry/bin
 FORGE := $(FOUNDRY_BIN)/forge
@@ -87,6 +87,16 @@ snapshot: ## Capture gas snapshot (deterministic tests only; fuzz/invariant excl
 
 benchmark: ## Run gas benchmarks with report
 	$(FORGE) test --match-contract GasBenchmark -vvv --gas-report
+
+# ── Deployment ───────────────────────────────────────────
+
+# Public fallbacks; export your own RPC URLs for reliability.
+BASE_SEPOLIA_RPC_URL ?= https://sepolia.base.org
+SEPOLIA_RPC_URL ?= https://sepolia.gateway.tenderly.co
+
+deploy-dry-run: ## Simulate Deploy -> Bootstrap -> credential root on Base Sepolia + Sepolia forks (no broadcast)
+	$(FORGE) script script/DryRun.s.sol --fork-url $(BASE_SEPOLIA_RPC_URL)
+	$(FORGE) script script/DryRun.s.sol --fork-url $(SEPOLIA_RPC_URL)
 
 # ── Clean ────────────────────────────────────────────────────
 

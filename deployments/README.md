@@ -1,0 +1,81 @@
+# Deployments
+
+Machine-readable deployment inputs and outputs, one file per chain ID. Consumers
+(`@xochi/sdk`, Xochi staging) read `deployments/<chainId>.json`; nothing else in
+this directory is an interface.
+
+| Path                              | Written by                     | Committed | Purpose                                   |
+| --------------------------------- | ------------------------------ | --------- | ----------------------------------------- |
+| `config/<chainId>.json`           | hand-edited                    | yes       | Per-chain inputs for the deploy scripts   |
+| `<chainId>.json`                  | `Deploy.s.sol`, `Bootstrap.s.sol` (broadcast only) | yes | Deployed addresses, roles, providers |
+| `dry-run/<chainId>.json`          | the same scripts without `--broadcast` | no (gitignored) | Preview of the file above      |
+
+Configured chains: `84532` (Base Sepolia), `11155111` (Ethereum Sepolia). A
+script run against any other chain reverts with
+`no deployment config for this chain`.
+
+## `config/<chainId>.json` (inputs)
+
+| Field                 | Type      | Meaning                                                                                     |
+| --------------------- | --------- | ------------------------------------------------------------------------------------------- |
+| `chainId`             | number    | Must equal `block.chainid` of the RPC; the scripts refuse a mismatch                        |
+| `network`             | string    | Network label copied to the output                                                          |
+| `explorer`            | string    | Block explorer base URL copied to the output                                                |
+| `deploySalt`          | string    | CREATE2 salt (UTF-8, at most 32 bytes, right-padded); `DEPLOY_SALT` (bytes32) overrides     |
+| `useTimelock`         | bool      | Deploy the Timelock and start the ownership handoff; `USE_TIMELOCK` overrides              |
+| `initialConfigHash`   | bytes32   | Provider weight config hash (Pedersen over the weights; the default is the SDK default, weights `[100, 0, ...]`) |
+| `providerIds`         | number[]  | Provider expansion of `initialConfigHash`; each ID also gets publisher / signer keys in Bootstrap |
+| `reportingThresholds` | number[]  | PATTERN reporting thresholds registered by Bootstrap                                        |
+
+Addresses of key holders are never stored here; they come from env (see
+`.env.example` and `docs/DEPLOYMENT.md`).
+
+## `<chainId>.json` (output, schema version 1)
+
+```jsonc
+{
+  "schemaVersion": 1,
+  "chainId": 84532,
+  "network": "base-sepolia",
+  "explorer": "https://sepolia.basescan.org",
+  "gitCommit": "<40-hex commit the contracts were built from>",
+  "deployBlock": 0,              // block number the deploy simulation ran at
+  "deploySalt": "0x...",         // bytes32 CREATE2 salt
+  "contracts": {
+    "ERC8262Verifier": "0x...",  // verifier router (IERC8262Verifier)
+    "ERC8262Oracle": "0x...",    // IERC8262Oracle; the oracle_address bound in 0x07-0x09
+    "SettlementRegistry": "0x...",
+    "Timelock": "0x000...0",     // zero address when useTimelock is false
+    "proofTypeVerifiers": {      // generated UltraHonk verifier per proof type
+      "COMPLIANCE": "0x...", "RISK_SCORE": "0x...", "PATTERN": "0x...",
+      "ATTESTATION": "0x...", "MEMBERSHIP": "0x...", "NON_MEMBERSHIP": "0x...",
+      "COMPLIANCE_SIGNED": "0x...", "RISK_SCORE_SIGNED": "0x...",
+      "COMPLIANCE_MULTI_SIGNED": "0x..."
+    }
+  },
+  "roles": {
+    "owner": "0x...",            // deployer; implicitly holds every role
+    "pendingOwner": "0x...",     // timelock while the handoff is pending, else zero
+    "registrar": "0x...", "config": "0x...", "guardian": "0x..."
+  },
+  "providerConfig": { "configHash": "0x...", "providerIds": [1, 2, 3] },
+  "reportingThresholds": [10000],
+  "providers": [                 // empty until Bootstrap has run
+    {
+      "id": 1,
+      "publisher": "0x...",        // broadcasts publishCredentialRoot
+      "credentialSigner": "0x...", // EIP-712 CredentialRootPublication signer (HSM)
+      "signerPubkeyHash": "0x..."  // signer_pubkey_hash for 0x07 / 0x08 / 0x09
+    }
+  ]
+}
+```
+
+Keys are emitted in alphabetical order. Addresses are EIP-55 checksummed; bytes32
+values are lowercase `0x` hex. A field is only ever added in a later schema
+version, never renamed or removed without bumping `schemaVersion`.
+
+The on-chain state is the source of truth: a consumer that needs certainty reads
+`ERC8262Oracle.providerConfigHash()`, `getProviderPublisher(id)`,
+`getCredentialSigner(id)` and `signerProvider(hash)` at the address above. The
+raw transactions are in `broadcast/{Deploy,Bootstrap,PublishCredentialRoot}.s.sol/<chainId>/`.

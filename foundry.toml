@@ -15,6 +15,7 @@ fs_permissions = [
     { access = "read", path = "./circuits/target" },
     { access = "read", path = "./test/fixtures" },
     { access = "read", path = "./out" },
+    { access = "read-write", path = "./deployments" },
 ]
 
 fuzz = { runs = 256, max_test_rejects = 65536 }
@@ -31,8 +32,10 @@ remappings = [
 sepolia = "${SEPOLIA_RPC_URL}"
 base_sepolia = "${BASE_SEPOLIA_RPC_URL}"
 
+# Etherscan API v2: one ETHERSCAN_API_KEY verifies on Etherscan and Basescan.
 [etherscan]
-sepolia = { key = "${ETHERSCAN_API_KEY}", chain = "sepolia" }
+sepolia = { key = "${ETHERSCAN_API_KEY}", chain = 11155111 }
+base_sepolia = { key = "${ETHERSCAN_API_KEY}", chain = 84532 }
 
 [profile.ci]
 fuzz = { runs = 10000 }

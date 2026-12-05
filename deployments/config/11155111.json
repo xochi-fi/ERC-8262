@@ -1,0 +1,10 @@
+{
+  "chainId": 11155111,
+  "network": "sepolia",
+  "explorer": "https://sepolia.etherscan.io",
+  "deploySalt": "erc8262-testnet-v1",
+  "useTimelock": false,
+  "initialConfigHash": "0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405",
+  "providerIds": [1, 2, 3],
+  "reportingThresholds": [10000]
+}
