@@ -111,7 +111,8 @@ Standalone immutable contract that links split settlement proofs to a tradeId (X
     Deploy.s.sol                  # Deploy router + oracle + settlement registry + 9 verifiers, grant roles, optional timelock
     Bootstrap.s.sol               # REGISTRAR registry seeding (provider publishers, signers, thresholds, roots)
     PublishCredentialRoot.s.sol   # Publish a provider credential root signed by its credential signer
-    DryRun.s.sol                  # Simulate all three against a fork (make deploy-dry-run)
+    RecordDeployment.s.sol        # Write deployments/<chainId>.json from verified on-chain state
+    DryRun.s.sol                  # Simulate Deploy + Bootstrap + a root against a fork (make deploy-dry-run)
     lib/                          # Shared deploy / bootstrap / publish logic and per-chain config loading
   deployments/                    # Per-chain inputs (config/) and machine-readable address files
   scripts/
@@ -235,15 +236,17 @@ stale by a circuit change cannot merge.
 
 ### Deployment
 
-`script/Deploy.s.sol` deploys the verifier router, oracle, SettlementRegistry, all nine generated UltraHonk verifiers, and (optionally) the timelock; it registers each verifier with the router, grants REGISTRAR / CONFIG / GUARDIAN to three distinct holders, asserts post-conditions and writes `deployments/<chainId>.json`. `script/Bootstrap.s.sol` (REGISTRAR) registers each provider's publisher, credential signer and signer pubkey hash, and `script/PublishCredentialRoot.s.sol` publishes a credential root signed by the provider's credential signer. Chain-specific inputs live in `deployments/config/<chainId>.json` (Base Sepolia `84532` and Ethereum Sepolia `11155111`); key holders come from env (`.env.example`). The runbook, role holders and the dev-only signing fallback are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md); the address-file schema is in [deployments/README.md](deployments/README.md).
+`script/Deploy.s.sol` deploys the verifier router, oracle, SettlementRegistry, all nine generated UltraHonk verifiers, and (optionally) the timelock; it registers each verifier with the router, grants REGISTRAR / CONFIG / GUARDIAN to three distinct holders, asserts post-conditions and refuses a dirty working tree; `script/RecordDeployment.s.sol` then writes `deployments/<chainId>.json` from verified on-chain state. `script/Bootstrap.s.sol` (REGISTRAR) registers each provider's publisher, credential signer and signer pubkey hash, and `script/PublishCredentialRoot.s.sol` publishes a credential root signed by the provider's credential signer. Chain-specific inputs live in `deployments/config/<chainId>.json` (Base Sepolia `84532` and Ethereum Sepolia `11155111`); key holders come from env (`.env.example`). The runbook, role holders and the dev-only signing fallback are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md); the address-file schema is in [deployments/README.md](deployments/README.md).
 
 ```bash
 make deploy-dry-run   # simulate Deploy -> Bootstrap -> credential root on forks of both chains
 
 forge script script/Deploy.s.sol --rpc-url base_sepolia --account deployer \
     --sender $DEPLOYER_ADDRESS --broadcast --verify
+forge script script/RecordDeployment.s.sol --rpc-url base_sepolia
 forge script script/Bootstrap.s.sol --rpc-url base_sepolia --account registrar \
     --sender $REGISTRAR_ADDRESS --broadcast
+forge script script/RecordDeployment.s.sol --rpc-url base_sepolia
 ```
 
 **A public-input layout change requires a full redeploy.** `ProofTypes.expectedPublicInputCount` is an `internal` library function inlined into both the Oracle and the Verifier router, so the per-type arity is fixed at deploy time. Nothing on-chain checks a verifier's public-input count: `setVerifierInitial` and `proposeVerifier` check code presence, codehash and revocation only, so a verifier for a circuit with a different count is accepted and, once executed, makes every submission of that type revert `PublicInputsLengthWrong()` until another timelocked swap. Operators must not propose such a verifier; run `VERIFIER_CANDIDATE=<address> PROOF_TYPE=<id> VERIFIER_ROUTER=<router> forge script script/CheckVerifierArity.s.sol --rpc-url $RPC_URL` from the deployed commit first. It refuses a candidate whose count differs from the checkout's `ProofTypes`, a router whose live verifier for the type disagrees with that count (a checkout that is not the deployed commit), a `PROOF_TYPE` outside 0x01-0x09, and any verifier that accepts an all-zero proof or does not answer the probes exactly as a bb-generated verifier does. A regenerated verifier with a different count (for example RISK_SCORE 8 -> 9 and PATTERN 7 -> 8 in ERC-8262#33) needs a new Oracle, Verifier router and SettlementRegistry. The old Oracle's attestations, ratchets and registries do not carry over: re-run `Bootstrap.s.sol`, point consumers at the new addresses, and have subjects re-attest. The SDK version that proves the new layout ships in lockstep (`@xochi/sdk` `PUBLIC_INPUT_COUNTS`).

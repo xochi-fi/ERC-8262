@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC0-1.0
 pragma solidity ^0.8.28;
 
-import {Script, VmSafe} from "forge-std/Script.sol";
+import {Script} from "forge-std/Script.sol";
 
 /// @title DeploymentConfig -- shared inputs and output paths for the deploy scripts
 /// @notice Every chain-specific value comes from `deployments/config/<chainId>.json`
@@ -9,9 +9,10 @@ import {Script, VmSafe} from "forge-std/Script.sol";
 ///         Addresses of role holders and provider keys are env-only: the repo never
 ///         stores who holds a key, only the per-chain shape of the deployment.
 ///
-///         Output: `deployments/<chainId>.json` when broadcasting,
-///         `deployments/dry-run/<chainId>.json` (gitignored) when simulating, and
-///         nothing under `forge test`. See deployments/README.md for the schema.
+///         Output: only `RecordDeployment.s.sol` writes `deployments/<chainId>.json`,
+///         from verified on-chain state after the broadcast; `DryRun.s.sol` writes a
+///         preview to `deployments/dry-run/<chainId>.json` (gitignored). Schema:
+///         deployments/README.md.
 abstract contract DeploymentConfig is Script {
     /// @dev Per-chain deployment inputs read from deployments/config/<chainId>.json.
     struct ChainConfig {
@@ -43,24 +44,55 @@ abstract contract DeploymentConfig is Script {
         bytes32 signerPubkeyHash;
     }
 
-    /// @dev Chains on which the dev-only signing fallbacks refuse to run.
-    function _isProductionChain(uint256 chainId) internal pure returns (bool) {
-        return chainId == 1 || chainId == 8453;
+    /// @dev BN254 scalar field modulus. Every value a circuit exposes as a public input
+    ///      (config hash, signer pubkey hash, merkle / credential root, threshold) is a
+    ///      field element; a registry entry >= r could never be matched by a proof.
+    uint256 internal constant FR_MODULUS =
+        21888242871839275222246405745257275088548364400416034343698204186575808495617;
+
+    /// @dev The only chains on which the raw dev signing key may be used: Base Sepolia,
+    ///      Ethereum Sepolia and local anvil. An allowlist, so a new chain is refused by default.
+    function _isDevSigningChain(uint256 chainId) internal pure returns (bool) {
+        return chainId == 84532 || chainId == 11155111 || chainId == 31337;
+    }
+
+    function _requireField(bytes32 value, string memory what) internal pure {
+        require(uint256(value) < FR_MODULUS, string.concat(what, " must be a BN254 field element (< r)"));
+    }
+
+    function _deploymentPath(uint256 chainId) internal pure returns (string memory) {
+        return string.concat("deployments/", vm.toString(chainId), ".json");
+    }
+
+    /// @dev True when deployments/<chainId>.json records a completed Bootstrap.
+    function _bootstrapRecorded(uint256 chainId) internal view returns (bool) {
+        string memory path = _deploymentPath(chainId);
+        if (!vm.isFile(path)) return false;
+        string memory json = vm.readFile(path);
+        return vm.keyExistsJson(json, ".providers[0]");
+    }
+
+    /// @dev (HEAD commit, whether tracked or untracked-but-not-ignored files differ from it).
+    ///      broadcast/ and deployments/ are excluded: the deploy itself writes there.
+    function _gitState() internal returns (string memory commit, bool dirty) {
+        string[] memory head = new string[](3);
+        head[0] = "git";
+        head[1] = "rev-parse";
+        head[2] = "HEAD";
+        // ffi hex-decodes the 40-char SHA; drop the 0x vm.toString adds back.
+        commit = vm.replace(vm.toString(vm.ffi(head)), "0x", "");
+        string[] memory status = new string[](6);
+        status[0] = "git";
+        status[1] = "status";
+        status[2] = "--porcelain";
+        status[3] = "--";
+        status[4] = ":!broadcast";
+        status[5] = ":!deployments";
+        dirty = vm.ffi(status).length != 0;
     }
 
     function _configPath(uint256 chainId) internal pure returns (string memory) {
         return string.concat("deployments/config/", vm.toString(chainId), ".json");
-    }
-
-    /// @dev Where deployment output goes for the current forge context ("" = do not write).
-    function _outputPath(uint256 chainId) internal view returns (string memory) {
-        if (vm.isContext(VmSafe.ForgeContext.ScriptBroadcast) || vm.isContext(VmSafe.ForgeContext.ScriptResume)) {
-            return string.concat("deployments/", vm.toString(chainId), ".json");
-        }
-        if (vm.isContext(VmSafe.ForgeContext.ScriptDryRun)) {
-            return string.concat("deployments/dry-run/", vm.toString(chainId), ".json");
-        }
-        return "";
     }
 
     function _loadChainConfig() internal view returns (ChainConfig memory cfg) {
@@ -79,6 +111,10 @@ abstract contract DeploymentConfig is Script {
         cfg.reportingThresholds = vm.parseJsonUintArray(json, ".reportingThresholds");
 
         require(cfg.initialConfigHash != bytes32(0), "initialConfigHash must be non-zero");
+        _requireField(cfg.initialConfigHash, "initialConfigHash");
+        for (uint256 i; i < cfg.reportingThresholds.length; i++) {
+            _requireField(bytes32(cfg.reportingThresholds[i]), "reportingThresholds");
+        }
         require(cfg.providerIds.length > 0, "providerIds must be non-empty");
         for (uint256 i; i < cfg.providerIds.length; i++) {
             require(cfg.providerIds[i] != 0, "providerIds must be non-zero");
@@ -131,6 +167,7 @@ abstract contract DeploymentConfig is Script {
             require(p[i].publisher != address(0), "provider publisher must be non-zero");
             require(p[i].credentialSigner != address(0), "provider credential signer must be non-zero");
             require(p[i].signerPubkeyHash != bytes32(0), "provider signer pubkey hash must be non-zero");
+            _requireField(p[i].signerPubkeyHash, "provider signer pubkey hash");
             require(p[i].publisher != p[i].credentialSigner, "publisher and credential signer must differ");
             _requireNotRoleHolder(p[i].publisher, r);
             _requireNotRoleHolder(p[i].credentialSigner, r);

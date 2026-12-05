@@ -2,9 +2,9 @@
 pragma solidity ^0.8.28;
 
 import {VmSafe} from "forge-std/Script.sol";
-import {DeployLogic} from "./lib/DeployLogic.sol";
 import {BootstrapLogic} from "./lib/BootstrapLogic.sol";
 import {PublishLogic} from "./lib/PublishLogic.sol";
+import {RecordLogic} from "./lib/RecordLogic.sol";
 import {ERC8262Oracle} from "../src/ERC8262Oracle.sol";
 
 /// @title DryRun -- simulate Deploy -> Bootstrap -> PublishCredentialRoot in one run
@@ -16,7 +16,7 @@ import {ERC8262Oracle} from "../src/ERC8262Oracle.sol";
 ///
 /// Usage: make deploy-dry-run   (both chains), or
 ///   forge script script/DryRun.s.sol --fork-url $BASE_SEPOLIA_RPC_URL
-contract DryRun is DeployLogic, BootstrapLogic, PublishLogic {
+contract DryRun is RecordLogic, BootstrapLogic, PublishLogic {
     function run() public {
         require(
             !vm.isContext(VmSafe.ForgeContext.ScriptBroadcast) && !vm.isContext(VmSafe.ForgeContext.ScriptResume),
@@ -32,14 +32,26 @@ contract DryRun is DeployLogic, BootstrapLogic, PublishLogic {
         ProviderKeys[] memory providers = _devProviders(cfg);
 
         Deployment memory d = _deploy(cfg, roles);
-        _bootstrap(d.oracle, cfg, roles, providers);
+        _bootstrap(d.oracle, cfg, roles, providers, false);
         _publishDevRoot(d.oracle, providers[0].id);
+
+        // Preview of the address file; the real one comes from RecordDeployment.s.sol.
+        Deployment memory located = _locate(cfg, roles);
+        require(address(located.oracle) == address(d.oracle), "CREATE2 prediction differs from the simulated deploy");
+        _writeAddressFile(
+            string.concat("deployments/dry-run/", vm.toString(cfg.chainId), ".json"),
+            located,
+            cfg,
+            roles,
+            _registeredProviders(d.oracle, providers),
+            _gitCommitLabel()
+        );
     }
 
     function _publishDevRoot(ERC8262Oracle oracle, uint256 providerId) internal {
         Publication memory pub = Publication({
             providerId: providerId,
-            root: keccak256(abi.encodePacked("erc8262-dry-run-root", block.chainid)),
+            root: _field(keccak256(abi.encodePacked("erc8262-dry-run-root", block.chainid))),
             cid: "dry-run",
             notBefore: uint64(block.timestamp),
             notAfter: uint64(block.timestamp + 1 hours)
@@ -57,9 +69,14 @@ contract DryRun is DeployLogic, BootstrapLogic, PublishLogic {
                 id: id,
                 publisher: _devAddr(_label("publisher", id)),
                 credentialSigner: _devAddr(_label("credential-signer", id)),
-                signerPubkeyHash: keccak256(abi.encodePacked("erc8262-dry-run-signer", id))
+                signerPubkeyHash: _field(keccak256(abi.encodePacked("erc8262-dry-run-signer", id)))
             });
         }
+    }
+
+    /// @dev Dev values must be field elements like real Pedersen outputs.
+    function _field(bytes32 v) internal pure returns (bytes32) {
+        return bytes32(uint256(v) % FR_MODULUS);
     }
 
     function _label(string memory role, uint256 id) internal pure returns (string memory) {

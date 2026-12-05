@@ -60,11 +60,14 @@ abstract contract PublishLogic is DeploymentConfig {
         );
     }
 
-    /// @dev DEV ONLY: sign with a raw key held by this process. Refused on mainnet chains.
+    /// @dev DEV ONLY: sign with a raw key held by this process. Allowed only on the test
+    ///      chains in `_isDevSigningChain` (84532, 11155111, 31337); refused everywhere else.
     ///      Testnet roots that the xochi-sdk client or Xochi staging will rely on must come from
     ///      the HSM-backed signer instead; see docs/DEPLOYMENT.md "Dev-only fallback".
     function _devSign(uint256 key, bytes32 digest) internal view returns (bytes memory) {
-        require(!_isProductionChain(block.chainid), "dev credential signer refused on a production chain");
+        require(
+            _isDevSigningChain(block.chainid), "dev credential signer refused: chain is not an allowlisted test chain"
+        );
         console.log("WARNING: credential root signed with a raw dev key (not HSM custody)");
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(key, digest);
         return abi.encodePacked(r, s, v);
@@ -91,6 +94,7 @@ abstract contract PublishLogic is DeploymentConfig {
         require(publisher != address(0), "provider has no publisher registered");
         require(publisher != signer, "publisher and credential signer must differ");
 
+        _requireField(pub.root, "credential root");
         bytes32 digest = _credentialRootDigest(address(oracle), pub);
         require(_recover(digest, signature) == signer, "signature does not recover to the registered credential signer");
 

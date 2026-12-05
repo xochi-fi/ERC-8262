@@ -7,8 +7,8 @@ this directory is an interface.
 | Path                              | Written by                     | Committed | Purpose                                   |
 | --------------------------------- | ------------------------------ | --------- | ----------------------------------------- |
 | `config/<chainId>.json`           | hand-edited                    | yes       | Per-chain inputs for the deploy scripts   |
-| `<chainId>.json`                  | `Deploy.s.sol`, `Bootstrap.s.sol` (broadcast only) | yes | Deployed addresses, roles, providers |
-| `dry-run/<chainId>.json`          | the same scripts without `--broadcast` | no (gitignored) | Preview of the file above      |
+| `<chainId>.json`                  | `RecordDeployment.s.sol`, from verified on-chain state | yes | Deployed addresses, roles, providers |
+| `dry-run/<chainId>.json`          | `DryRun.s.sol` (fork simulation) | no (gitignored) | Preview of the file above      |
 
 Configured chains: `84532` (Base Sepolia), `11155111` (Ethereum Sepolia). A
 script run against any other chain reverts with
@@ -38,8 +38,8 @@ Addresses of key holders are never stored here; they come from env (see
   "chainId": 84532,
   "network": "base-sepolia",
   "explorer": "https://sepolia.basescan.org",
-  "gitCommit": "<40-hex commit the contracts were built from>",
-  "deployBlock": 0,              // block number the deploy simulation ran at
+  "gitCommit": "<40-hex HEAD>",  // "-dirty" suffix if the tree differed from HEAD when recorded
+  "recordedAtBlock": 0,          // block RecordDeployment read the chain at (>= deploy block)
   "deploySalt": "0x...",         // bytes32 CREATE2 salt
   "contracts": {
     "ERC8262Verifier": "0x...",  // verifier router (IERC8262Verifier)
@@ -60,7 +60,7 @@ Addresses of key holders are never stored here; they come from env (see
   },
   "providerConfig": { "configHash": "0x...", "providerIds": [1, 2, 3] },
   "reportingThresholds": [10000],
-  "providers": [                 // empty until Bootstrap has run
+  "providers": [                 // empty until every configured provider is registered on-chain
     {
       "id": 1,
       "publisher": "0x...",        // broadcasts publishCredentialRoot

@@ -4,15 +4,16 @@ The same deployment runs on Base Sepolia (`84532`) and Ethereum Sepolia
 (`11155111`). The scripts carry no chain constants: every chain-specific value
 comes from `deployments/config/<chainId>.json`, chosen by the RPC's
 `block.chainid`, and every key holder comes from env (`.env.example`). Mainnet
-is out of scope (ERC-8262#31); the dev-only signing path refuses chains `1` and
-`8453`.
+is out of scope (ERC-8262#31); the dev-only signing path runs only on the
+allowlisted test chains `84532`, `11155111` and `31337`.
 
 | Script                                | Broadcasts as          | Does                                                                                   |
 | ------------------------------------- | ---------------------- | -------------------------------------------------------------------------------------- |
-| `script/Deploy.s.sol`                 | `DEPLOYER_ADDRESS`     | Router, Oracle, SettlementRegistry, 9 verifiers; grants roles; optional timelock; writes `deployments/<chainId>.json` |
-| `script/Bootstrap.s.sol`              | `REGISTRAR_ADDRESS`    | Per provider: publisher, credential signer, signer pubkey hash; reporting thresholds; optional merkle roots; fills `providers` in the address file |
+| `script/Deploy.s.sol`                 | `DEPLOYER_ADDRESS`     | Router, Oracle, SettlementRegistry, 9 verifiers; grants roles; optional timelock. Refuses a dirty working tree |
+| `script/RecordDeployment.s.sol`       | nothing (reads chain)  | Writes `deployments/<chainId>.json` from verified on-chain state: code at every CREATE2 address, wiring re-checked, providers only when all are registered |
+| `script/Bootstrap.s.sol`              | `REGISTRAR_ADDRESS`    | Per provider: publisher, credential signer, signer pubkey hash; reporting thresholds; optional merkle roots. Writes only to a fresh Oracle |
 | `script/PublishCredentialRoot.s.sol`  | provider publisher     | Publishes one credential root with a signature from the provider's credential signer  |
-| `script/DryRun.s.sol`                 | nothing (simulation)   | All three in one run against a fork; refuses `--broadcast`                             |
+| `script/DryRun.s.sol`                 | nothing (simulation)   | Deploy, Bootstrap and a dev-signed root in one run against a fork; writes a preview to `deployments/dry-run/`; refuses `--broadcast` |
 
 ## Role holders
 
@@ -67,7 +68,13 @@ first (`set -a; source .env; set +a`).
      ones when `DEPLOYER_ADDRESS` and the salt match, so the preview in
      `deployments/dry-run/<chainId>.json` is the deployment to expect. Start each
      provider daemon with `SIGNER_CHAIN_ID` and that predicted
-     `SIGNER_ORACLE_ADDRESS`.
+     `SIGNER_ORACLE_ADDRESS`. The prediction changes with any Oracle bytecode
+     change (for example ERC-8262#43) as well as with the deployer and salt, so
+     re-run the dry run on the exact commit you deploy before pinning daemons.
+     For reference, with the dry run's built-in dev roles (no role env set) and
+     salt `erc8262-testnet-v1`, the Oracle predicts at
+     `0xD70b6e1CB23A9A91f5A1fC287b148bb3Ebf4DC9e` on both chains at the #42 head
+     stacked on #43; the real address differs because `DEPLOYER_ADDRESS` does.
    - Fund the deployer (the dry run prints the estimate: about 100M gas, mostly
      the nine 24 KB verifiers), the registrar and each publisher.
 
@@ -80,8 +87,17 @@ first (`set -a; source .env; set +a`).
 
    `--verify` uses the `[etherscan]` entry for the chain (Basescan for 84532,
    Etherscan for 11155111; one Etherscan API v2 key covers both). If
-   verification fails partway, re-run with `--resume --verify`. Writes
-   `deployments/<chainId>.json`.
+   verification fails partway, re-run with `--resume --verify`. Deploy refuses
+   to broadcast from a working tree that differs from `HEAD` (`broadcast/` and
+   `deployments/` excepted), so the recorded commit is the deployed code.
+
+   Then record the addresses. This sends nothing; it refuses unless every
+   contract has code at its CREATE2 address and the wiring holds on-chain, so a
+   partial broadcast (out of funds, dropped RPC) never yields an address file:
+
+   ```bash
+   forge script script/RecordDeployment.s.sol --rpc-url <rpc>
+   ```
 
 3. **Bootstrap** (registrar):
 
@@ -91,7 +107,27 @@ first (`set -a; source .env; set +a`).
    ```
 
    Reads the Oracle address from `deployments/<chainId>.json` (override with
-   `ORACLE_ADDRESS`), fills its `providers` array, and is safe to re-run.
+   `ORACLE_ADDRESS`). Then run `RecordDeployment.s.sol` again to fill
+   `providers` in the address file.
+
+   **Bootstrap writes only to a fresh Oracle.** The Oracle keeps no record of
+   revocations: a revoked signer hash or threshold, or a cleared publisher,
+   reads exactly like one never registered. So once any configured provider has
+   a publisher, credential signer or signer hash, Bootstrap only reconciles: it
+   checks every value against env and refuses anything missing (possibly
+   revoked) or different (possibly rotated), without writing. A re-run can never
+   restore a revoked key or undo a rotation. Update `.env` after a rotation so
+   the reconcile passes. To finish a first run that stopped partway, set
+   `BOOTSTRAP_RESUME=true`: it registers what is missing but still refuses any
+   difference, and is refused once the address file records the providers. Add
+   a root or threshold later with the REGISTRAR's `registerMerkleRoot` /
+   `registerReportingThreshold` directly. Bootstrap never touches provider
+   configs.
+
+   Every registry value the scripts take (config hash, signer pubkey hashes,
+   merkle and credential roots, thresholds) must be a BN254 field element
+   (`< r`), as the circuits expose them; anything else is refused, because the
+   Oracle rejects non-canonical public inputs and no proof could ever match it.
 
 4. **Publish a credential root** (one provider's publisher, signed by that
    provider's credential signer):
@@ -119,7 +155,8 @@ first (`set -a; source .env; set +a`).
 
    A published root stays valid for `CREDENTIAL_ROOT_TTL` (48 hours).
 
-5. **Publish the addresses.** Commit `deployments/<chainId>.json` and the
+5. **Publish the addresses.** Run `RecordDeployment.s.sol` once more if anything
+   changed, then commit `deployments/<chainId>.json` and the
    `broadcast/{Deploy,Bootstrap,PublishCredentialRoot}.s.sol/<chainId>/`
    artifacts (dry runs stay ignored). `@xochi/sdk` and Xochi staging read the
    address file; its schema is in `deployments/README.md`.
@@ -139,11 +176,14 @@ CREDENTIAL_SIGNER_DEV_KEY=0x... forge script script/PublishCredentialRoot.s.sol 
 ```
 
 The script uses it only when `CREDENTIAL_SIGNATURE` is unset, logs a warning,
-and refuses chains `1` and `8453`. The key must be the one registered as
+and runs only on an allowlist of test chains (`84532`, `11155111`, `31337`);
+every other chain, any mainnet included, is refused. The key must be the one registered as
 `PROVIDER_<id>_CREDENTIAL_SIGNER`, so using it means that provider's
 registered signer is a raw key: treat such a provider as development-only, do
 not let `@xochi/sdk` or staging rely on its roots, and rotate it with
-`setCredentialSigner` (REGISTRAR) once the HSM signer exists. The same applies
+`setCredentialSigner` (REGISTRAR) once the HSM signer exists, then update
+`PROVIDER_<id>_CREDENTIAL_SIGNER` in `.env` (Bootstrap refuses to undo the
+rotation, so a stale `.env` fails its reconcile instead of restoring the dev key). The same applies
 to the xochi-sdk raw-key loaders (`PrivateKeyLoader`, `loadLocalSigner`), which
 xochi-sdk documents as development-only. `make deploy-dry-run` always uses
 throwaway dev keys and cannot broadcast.

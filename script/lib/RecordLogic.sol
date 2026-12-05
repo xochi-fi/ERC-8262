@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: CC0-1.0
+pragma solidity ^0.8.28;
+
+import {console} from "forge-std/Script.sol";
+import {DeployLogic} from "./DeployLogic.sol";
+import {ERC8262Verifier} from "../../src/ERC8262Verifier.sol";
+import {ERC8262Oracle} from "../../src/ERC8262Oracle.sol";
+import {SettlementRegistry} from "../../src/SettlementRegistry.sol";
+
+/// @title RecordLogic -- write the address file from verified on-chain state
+/// @notice Deploy and Bootstrap run their logic during forge's local simulation, before
+///         any transaction is sent, so they cannot know whether the broadcast landed.
+///         This logic runs afterwards against the live chain: it recomputes the CREATE2
+///         addresses from the chain config and role env, requires code at every one,
+///         re-checks the post-deploy wiring, and records only providers whose publisher,
+///         credential signer and signer pubkey hash are all registered on-chain.
+abstract contract RecordLogic is DeployLogic {
+    /// @dev Forge routes `new X{salt: s}` through the deterministic CREATE2 deployer.
+    function _create2(bytes32 salt, bytes memory initCode) internal pure returns (address) {
+        return vm.computeCreate2Address(salt, keccak256(initCode), CREATE2_FACTORY);
+    }
+
+    /// @dev Expected addresses for `cfg` + `roles`; reverts unless each has code.
+    function _locate(ChainConfig memory cfg, Roles memory roles) internal view returns (Deployment memory d) {
+        bytes32 salt = cfg.deploySalt;
+        d.verifier = ERC8262Verifier(
+            _create2(salt, abi.encodePacked(type(ERC8262Verifier).creationCode, abi.encode(roles.deployer)))
+        );
+        _requireCode(address(d.verifier), "ERC8262Verifier");
+        d.oracle = ERC8262Oracle(
+            _create2(
+                keccak256(abi.encodePacked(salt, "oracle")),
+                abi.encodePacked(
+                    type(ERC8262Oracle).creationCode,
+                    abi.encode(address(d.verifier), roles.deployer, cfg.initialConfigHash, cfg.providerIds)
+                )
+            )
+        );
+        _requireCode(address(d.oracle), "ERC8262Oracle");
+        d.settlementRegistry = SettlementRegistry(
+            _create2(
+                keccak256(abi.encodePacked(salt, "settlement-registry")),
+                abi.encodePacked(type(SettlementRegistry).creationCode, abi.encode(address(d.oracle)))
+            )
+        );
+        _requireCode(address(d.settlementRegistry), "SettlementRegistry");
+        for (uint8 t = 1; t <= 9; t++) {
+            d.typeVerifiers[t - 1] = d.verifier.getVerifier(t);
+            _requireCode(d.typeVerifiers[t - 1], "proof-type verifier");
+        }
+        if (cfg.useTimelock) {
+            address pending = d.oracle.pendingOwner();
+            d.timelock = pending != address(0) ? pending : d.oracle.owner();
+            require(d.timelock != roles.deployer, "useTimelock set but no timelock handoff on-chain");
+            _requireCode(d.timelock, "Timelock");
+        }
+    }
+
+    function _requireCode(address a, string memory what) internal view {
+        require(a.code.length > 0, string.concat(what, " has no code at its expected address: not deployed"));
+    }
+
+    /// @dev Providers fully registered on-chain, or none. A partial set means Bootstrap has
+    ///      not finished (or a key was rotated/revoked since); refuse rather than record it.
+    function _registeredProviders(ERC8262Oracle oracle, ProviderKeys[] memory p)
+        internal
+        view
+        returns (ProviderKeys[] memory)
+    {
+        uint256 registered;
+        for (uint256 i; i < p.length; i++) {
+            if (
+                oracle.getProviderPublisher(p[i].id) == p[i].publisher
+                    && oracle.getCredentialSigner(p[i].id) == p[i].credentialSigner
+                    && oracle.signerProvider(p[i].signerPubkeyHash) == p[i].id
+            ) registered++;
+        }
+        if (registered == 0) return new ProviderKeys[](0);
+        require(registered == p.length, "providers partially registered on-chain; finish Bootstrap first");
+        return p;
+    }
+
+    function _writeAddressFile(
+        string memory path,
+        Deployment memory d,
+        ChainConfig memory cfg,
+        Roles memory roles,
+        ProviderKeys[] memory providers,
+        string memory gitCommit
+    ) internal {
+        vm.createDir(_dirname(path), true);
+        string[9] memory names = [
+            "COMPLIANCE",
+            "RISK_SCORE",
+            "PATTERN",
+            "ATTESTATION",
+            "MEMBERSHIP",
+            "NON_MEMBERSHIP",
+            "COMPLIANCE_SIGNED",
+            "RISK_SCORE_SIGNED",
+            "COMPLIANCE_MULTI_SIGNED"
+        ];
+        string memory verifiersJson;
+        for (uint256 i; i < names.length; i++) {
+            verifiersJson = vm.serializeAddress("verifiers", names[i], d.typeVerifiers[i]);
+        }
+
+        vm.serializeAddress("contracts", "ERC8262Verifier", address(d.verifier));
+        vm.serializeAddress("contracts", "ERC8262Oracle", address(d.oracle));
+        vm.serializeAddress("contracts", "SettlementRegistry", address(d.settlementRegistry));
+        vm.serializeAddress("contracts", "Timelock", d.timelock);
+        string memory contractsJson = vm.serializeString("contracts", "proofTypeVerifiers", verifiersJson);
+
+        vm.serializeAddress("roles", "owner", d.oracle.owner());
+        vm.serializeAddress("roles", "pendingOwner", d.oracle.pendingOwner());
+        vm.serializeAddress("roles", "registrar", roles.registrar);
+        vm.serializeAddress("roles", "config", roles.config);
+        string memory rolesJson = vm.serializeAddress("roles", "guardian", roles.guardian);
+
+        vm.serializeBytes32("providerConfig", "configHash", cfg.initialConfigHash);
+        string memory pcJson = vm.serializeUint("providerConfig", "providerIds", cfg.providerIds);
+
+        string memory root = "deployment";
+        vm.serializeJson(root, string.concat("{\"providers\":", _providersJson(providers), "}"));
+        vm.serializeUint(root, "schemaVersion", 1);
+        vm.serializeUint(root, "chainId", cfg.chainId);
+        vm.serializeString(root, "network", cfg.network);
+        vm.serializeString(root, "explorer", cfg.explorer);
+        vm.serializeString(root, "gitCommit", gitCommit);
+        vm.serializeUint(root, "recordedAtBlock", block.number);
+        vm.serializeBytes32(root, "deploySalt", cfg.deploySalt);
+        vm.serializeString(root, "contracts", contractsJson);
+        vm.serializeString(root, "roles", rolesJson);
+        vm.serializeUint(root, "reportingThresholds", cfg.reportingThresholds);
+        vm.writeJson(vm.serializeString(root, "providerConfig", pcJson), path);
+        console.log("Wrote", path);
+    }
+
+    function _providersJson(ProviderKeys[] memory p) internal returns (string memory arr) {
+        arr = "[";
+        for (uint256 i; i < p.length; i++) {
+            string memory key = string.concat("provider-", vm.toString(p[i].id));
+            vm.serializeUint(key, "id", p[i].id);
+            vm.serializeAddress(key, "publisher", p[i].publisher);
+            vm.serializeAddress(key, "credentialSigner", p[i].credentialSigner);
+            string memory obj = vm.serializeBytes32(key, "signerPubkeyHash", p[i].signerPubkeyHash);
+            arr = string.concat(arr, i == 0 ? "" : ",", obj);
+        }
+        arr = string.concat(arr, "]");
+    }
+
+    /// @dev HEAD, suffixed `-dirty` when the working tree differs from it.
+    function _gitCommitLabel() internal returns (string memory) {
+        (string memory commit, bool dirty) = _gitState();
+        return dirty ? string.concat(commit, "-dirty") : commit;
+    }
+}

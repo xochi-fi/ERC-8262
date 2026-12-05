@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC0-1.0
 pragma solidity ^0.8.28;
 
-import {console} from "forge-std/Script.sol";
+import {console, VmSafe} from "forge-std/Script.sol";
 import {DeploymentConfig} from "./DeploymentConfig.sol";
 import {ERC8262Verifier} from "../../src/ERC8262Verifier.sol";
 import {ERC8262Oracle} from "../../src/ERC8262Oracle.sol";
@@ -34,6 +34,7 @@ abstract contract DeployLogic is DeploymentConfig {
 
     function _deploy(ChainConfig memory cfg, Roles memory roles) internal returns (Deployment memory d) {
         _requireDistinctRoles(roles);
+        _refuseDirtyBroadcast();
         bytes32 salt = cfg.deploySalt;
 
         console.log("Network:", cfg.network, cfg.chainId);
@@ -65,10 +66,11 @@ abstract contract DeployLogic is DeploymentConfig {
         console.log("ERC8262Oracle:", address(d.oracle));
         console.log("SettlementRegistry:", address(d.settlementRegistry));
 
-        // Forge scripts halt on revert, so a failed assertion aborts before the deployer
-        // hands off or the address file is written (audit F-1).
-        _assertPostConditions(d, cfg, roles);
-        _writeDeployment(d, cfg, roles);
+        // Forge scripts halt on revert, so a failed assertion aborts before anything is
+        // broadcast (audit F-1). The address file is NOT written here: this runs during
+        // simulation, before any transaction lands. RecordDeployment.s.sol writes it
+        // afterwards from verified on-chain state.
+        _assertPostConditions(d, cfg, roles, true);
     }
 
     function _deployAndRegisterVerifiers(ERC8262Verifier verifier, bytes32 salt)
@@ -125,7 +127,25 @@ abstract contract DeployLogic is DeploymentConfig {
         return address(timelock);
     }
 
-    function _assertPostConditions(Deployment memory d, ChainConfig memory cfg, Roles memory roles) internal view {
+    /// @dev Refuse to broadcast from a working tree that differs from HEAD, so the
+    ///      commit recorded in the address file is the code that was deployed.
+    function _refuseDirtyBroadcast() internal {
+        if (!vm.isContext(VmSafe.ForgeContext.ScriptBroadcast) && !vm.isContext(VmSafe.ForgeContext.ScriptResume)) {
+            return;
+        }
+        (, bool dirty) = _gitState();
+        require(!dirty, "refusing to broadcast from a dirty working tree; commit or stash first");
+    }
+
+    /// @dev `strictOwnership`: right after Deploy, owner is the deployer and pendingOwner the
+    ///      timelock (or zero). RecordDeployment may run after the handoff, when the
+    ///      timelock already owns both contracts.
+    function _assertPostConditions(
+        Deployment memory d,
+        ChainConfig memory cfg,
+        Roles memory roles,
+        bool strictOwnership
+    ) internal view {
         require(address(d.oracle.verifier()) == address(d.verifier), "post-deploy: oracle.verifier mismatch");
         require(address(d.settlementRegistry.oracle()) == address(d.oracle), "post-deploy: settlement registry oracle");
         for (uint8 t = 1; t <= 9; t++) {
@@ -152,71 +172,16 @@ abstract contract DeployLogic is DeploymentConfig {
         require(!d.oracle.hasRole(d.oracle.REGISTRAR_ROLE(), roles.guardian), "post-deploy: guardian has REGISTRAR");
         require(!d.oracle.hasRole(d.oracle.CONFIG_ROLE(), roles.guardian), "post-deploy: guardian has CONFIG");
 
-        require(d.verifier.owner() == roles.deployer, "post-deploy: verifier owner");
-        require(d.oracle.owner() == roles.deployer, "post-deploy: oracle owner");
-        require(d.verifier.pendingOwner() == d.timelock, "post-deploy: verifier pendingOwner");
-        require(d.oracle.pendingOwner() == d.timelock, "post-deploy: oracle pendingOwner");
-
-        console.log("Post-deploy assertions: PASS");
-    }
-
-    /// @dev Writes the machine-readable address file (schema: deployments/README.md).
-    ///      `providers` starts empty; Bootstrap fills it once the registries hold them.
-    function _writeDeployment(Deployment memory d, ChainConfig memory cfg, Roles memory roles) internal {
-        string memory path = _outputPath(cfg.chainId);
-        if (bytes(path).length == 0) return;
-        vm.createDir(_dirname(path), true);
-
-        string memory verifiers = "verifiers";
-        string[9] memory names = [
-            "COMPLIANCE",
-            "RISK_SCORE",
-            "PATTERN",
-            "ATTESTATION",
-            "MEMBERSHIP",
-            "NON_MEMBERSHIP",
-            "COMPLIANCE_SIGNED",
-            "RISK_SCORE_SIGNED",
-            "COMPLIANCE_MULTI_SIGNED"
-        ];
-        string memory verifiersJson;
-        for (uint256 i; i < names.length; i++) {
-            verifiersJson = vm.serializeAddress(verifiers, names[i], d.typeVerifiers[i]);
+        if (strictOwnership || d.timelock == address(0) || d.oracle.owner() == roles.deployer) {
+            require(d.verifier.owner() == roles.deployer, "post-deploy: verifier owner");
+            require(d.oracle.owner() == roles.deployer, "post-deploy: oracle owner");
+            require(d.verifier.pendingOwner() == d.timelock, "post-deploy: verifier pendingOwner");
+            require(d.oracle.pendingOwner() == d.timelock, "post-deploy: oracle pendingOwner");
+        } else {
+            require(d.oracle.owner() == d.timelock, "post-deploy: oracle owner is neither deployer nor timelock");
         }
 
-        string memory contracts = "contracts";
-        vm.serializeAddress(contracts, "ERC8262Verifier", address(d.verifier));
-        vm.serializeAddress(contracts, "ERC8262Oracle", address(d.oracle));
-        vm.serializeAddress(contracts, "SettlementRegistry", address(d.settlementRegistry));
-        vm.serializeAddress(contracts, "Timelock", d.timelock);
-        string memory contractsJson = vm.serializeString(contracts, "proofTypeVerifiers", verifiersJson);
-
-        string memory rolesKey = "roles";
-        vm.serializeAddress(rolesKey, "owner", roles.deployer);
-        vm.serializeAddress(rolesKey, "pendingOwner", d.timelock);
-        vm.serializeAddress(rolesKey, "registrar", roles.registrar);
-        vm.serializeAddress(rolesKey, "config", roles.config);
-        string memory rolesJson = vm.serializeAddress(rolesKey, "guardian", roles.guardian);
-
-        string memory pc = "providerConfig";
-        vm.serializeBytes32(pc, "configHash", cfg.initialConfigHash);
-        string memory pcJson = vm.serializeUint(pc, "providerIds", cfg.providerIds);
-
-        string memory root = "deployment";
-        vm.serializeJson(root, "{\"providers\":[]}");
-        vm.serializeUint(root, "schemaVersion", 1);
-        vm.serializeUint(root, "chainId", cfg.chainId);
-        vm.serializeString(root, "network", cfg.network);
-        vm.serializeString(root, "explorer", cfg.explorer);
-        vm.serializeString(root, "gitCommit", _gitCommit());
-        vm.serializeUint(root, "deployBlock", block.number);
-        vm.serializeBytes32(root, "deploySalt", cfg.deploySalt);
-        vm.serializeString(root, "contracts", contractsJson);
-        vm.serializeString(root, "roles", rolesJson);
-        vm.serializeUint(root, "reportingThresholds", cfg.reportingThresholds);
-        string memory json = vm.serializeString(root, "providerConfig", pcJson);
-        vm.writeJson(json, path);
-        console.log("Wrote", path);
+        console.log("Post-deploy assertions: PASS");
     }
 
     function _dirname(string memory path) internal pure returns (string memory) {
@@ -228,19 +193,5 @@ abstract contract DeployLogic is DeploymentConfig {
             out[i] = b[i];
         }
         return string(out);
-    }
-
-    function _gitCommit() internal returns (string memory) {
-        string[] memory cmd = new string[](3);
-        cmd[0] = "git";
-        cmd[1] = "rev-parse";
-        cmd[2] = "HEAD";
-        try vm.ffi(cmd) returns (bytes memory out) {
-            // ffi hex-decodes the 40-char SHA; drop the 0x vm.toString adds back.
-            return vm.replace(vm.toString(out), "0x", "");
-        } catch {
-            console.log("git rev-parse failed; gitCommit left empty");
-            return "";
-        }
     }
 }

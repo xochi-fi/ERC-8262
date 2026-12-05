@@ -5,8 +5,9 @@ import {DeployLogic} from "./lib/DeployLogic.sol";
 
 /// @title Deploy -- deploy ERC-8262 on the chain behind --rpc-url
 /// @notice Chain-specific inputs come from `deployments/config/<block.chainid>.json`;
-///         role holders come from env. Writes `deployments/<chainId>.json` when
-///         broadcasting (schema: deployments/README.md). Run order: docs/DEPLOYMENT.md.
+///         role holders come from env. Refuses to broadcast from a dirty working tree.
+///         It writes no address file: its logic runs during the local simulation, before
+///         anything lands. Run RecordDeployment.s.sol afterwards. Run order: docs/DEPLOYMENT.md.
 ///
 /// Usage (the sender must be DEPLOYER_ADDRESS; pass its wallet with --account / --ledger):
 ///   forge script script/Deploy.s.sol --rpc-url base_sepolia --account deployer \

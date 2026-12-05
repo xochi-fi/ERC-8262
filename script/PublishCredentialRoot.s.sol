@@ -26,7 +26,7 @@ import {ERC8262Oracle} from "../src/ERC8262Oracle.sol";
 ///   CREDENTIAL_SIGNATURE      -- 65-byte r || s || v hex from the signer daemon
 ///   ORACLE_ADDRESS            -- overrides contracts.ERC8262Oracle from deployments/<chainId>.json
 ///   CREDENTIAL_SIGNER_DEV_KEY -- DEV ONLY raw signing key, used when CREDENTIAL_SIGNATURE
-///                                is unset; refused on chains 1 and 8453
+///                                is unset; allowed only on 84532, 11155111, 31337
 contract PublishCredentialRoot is PublishLogic {
     function run() public {
         ERC8262Oracle oracle = ERC8262Oracle(_oracleAddress());
@@ -54,7 +54,7 @@ contract PublishCredentialRoot is PublishLogic {
     function _oracleAddress() internal view returns (address) {
         address fromEnv = vm.envOr("ORACLE_ADDRESS", address(0));
         if (fromEnv != address(0)) return fromEnv;
-        string memory path = string.concat("deployments/", vm.toString(block.chainid), ".json");
+        string memory path = _deploymentPath(block.chainid);
         require(vm.isFile(path), "no deployments/<chainId>.json; set ORACLE_ADDRESS");
         return vm.parseJsonAddress(vm.readFile(path), ".contracts.ERC8262Oracle");
     }
