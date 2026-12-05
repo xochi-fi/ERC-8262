@@ -3,49 +3,428 @@ pragma solidity ^0.8.28;
 
 import {Test, Vm} from "forge-std/Test.sol";
 import {Deploy} from "../script/Deploy.s.sol";
+import {DeploymentConfig} from "../script/lib/DeploymentConfig.sol";
+import {DeployLogic} from "../script/lib/DeployLogic.sol";
+import {RecordLogic} from "../script/lib/RecordLogic.sol";
+import {BootstrapLogic} from "../script/lib/BootstrapLogic.sol";
+import {PublishLogic} from "../script/lib/PublishLogic.sol";
 import {ERC8262Verifier} from "../src/ERC8262Verifier.sol";
 import {ERC8262Oracle} from "../src/ERC8262Oracle.sol";
 import {Timelock} from "../src/Timelock.sol";
 import {ProofTypes} from "../src/libraries/ProofTypes.sol";
 
-/// @notice USE_TIMELOCK deploy: guardian pauses both contracts instantly, before and after handoff.
-contract DeployTimelockTest is Test {
-    uint256 internal constant DEPLOYER_KEY = 0xD3; // arbitrary test key
-    address internal proposer = makeAddr("proposer");
-    address internal guardian = makeAddr("guardian");
+/// @dev Exposes the script logic with explicit parameters. forge runs tests in parallel in
+///      one process, so tests must not set env vars to differing values; every test sets
+///      the same operator env (`_setEnv`) and varies inputs through this harness instead.
+contract ScriptHarness is RecordLogic, BootstrapLogic, PublishLogic {
+    function deploy(bool useTimelock, bytes32 salt) external returns (Deployment memory) {
+        ChainConfig memory cfg = _loadChainConfig();
+        cfg.useTimelock = useTimelock;
+        cfg.deploySalt = salt;
+        return _deploy(cfg, _loadRoles());
+    }
 
+    function deployWithRoles(Roles memory roles) external returns (Deployment memory) {
+        return _deploy(_loadChainConfig(), roles);
+    }
+
+    function bootstrap(ERC8262Oracle oracle) external {
+        ChainConfig memory cfg = _loadChainConfig();
+        _bootstrap(oracle, cfg, _loadRoles(), _loadProviders(cfg), false);
+    }
+
+    function bootstrapResume(ERC8262Oracle oracle) external {
+        ChainConfig memory cfg = _loadChainConfig();
+        _bootstrap(oracle, cfg, _loadRoles(), _loadProviders(cfg), true);
+    }
+
+    function bootstrapWith(ERC8262Oracle oracle, ProviderKeys[] memory p) external {
+        _bootstrap(oracle, _loadChainConfig(), _loadRoles(), p, false);
+    }
+
+    function locate(bytes32 salt) external view returns (Deployment memory) {
+        ChainConfig memory cfg = _loadChainConfig();
+        cfg.deploySalt = salt;
+        return _locate(cfg, _loadRoles());
+    }
+
+    function registeredProviders(ERC8262Oracle oracle) external view returns (ProviderKeys[] memory) {
+        return _registeredProviders(oracle, _loadProviders(_loadChainConfig()));
+    }
+
+    function providers() external view returns (ProviderKeys[] memory) {
+        return _loadProviders(_loadChainConfig());
+    }
+
+    function publish(ERC8262Oracle oracle, Publication memory pub, bytes memory sig) external {
+        _publishCredentialRoot(oracle, pub, sig);
+    }
+
+    function devSign(uint256 key, bytes32 digest) external view returns (bytes memory) {
+        return _devSign(key, digest);
+    }
+
+    function digest(address oracle, Publication memory pub) external view returns (bytes32) {
+        return _credentialRootDigest(oracle, pub);
+    }
+}
+
+/// @dev Env plumbing shared by the deploy-script tests.
+abstract contract DeployScriptsBase is Test {
+    uint256 internal constant BASE_SEPOLIA = 84532;
+    uint256 internal constant SEPOLIA = 11155111;
+    bytes32 internal constant CONFIG_HASH = 0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405;
+
+    address internal deployer = makeAddr("deployer");
+    address internal registrar = makeAddr("registrar");
+    address internal configHolder = makeAddr("config");
+    address internal guardian = makeAddr("guardian");
+    address internal proposer = makeAddr("proposer");
+    ScriptHarness internal h;
+
+    function _publisher(uint256 id) internal returns (address) {
+        return makeAddr(string.concat("publisher-", vm.toString(id)));
+    }
+
+    function _credentialSignerKey(uint256 id) internal pure returns (uint256) {
+        return uint256(keccak256(abi.encodePacked("credential-signer", id)));
+    }
+
+    uint256 internal constant FR_MODULUS =
+        21888242871839275222246405745257275088548364400416034343698204186575808495617;
+
+    /// @dev Real signer hashes and roots are Pedersen outputs, i.e. field elements.
+    function _field(bytes32 v) internal pure returns (bytes32) {
+        return bytes32(uint256(v) % FR_MODULUS);
+    }
+
+    function _signerPubkeyHash(uint256 id) internal pure returns (bytes32) {
+        return _field(keccak256(abi.encodePacked("signer-pubkey", id)));
+    }
+
+    /// @dev Identical in every test (see ScriptHarness).
+    function _setEnv() internal {
+        vm.setEnv("DEPLOYER_ADDRESS", vm.toString(deployer));
+        vm.setEnv("REGISTRAR_ADDRESS", vm.toString(registrar));
+        vm.setEnv("CONFIG_ADDRESS", vm.toString(configHolder));
+        vm.setEnv("GUARDIAN_ADDRESS", vm.toString(guardian));
+        vm.setEnv("TIMELOCK_PROPOSER", vm.toString(proposer));
+        for (uint256 id = 1; id <= 3; id++) {
+            string memory p = string.concat("PROVIDER_", vm.toString(id), "_");
+            vm.setEnv(string.concat(p, "PUBLISHER"), vm.toString(_publisher(id)));
+            vm.setEnv(string.concat(p, "CREDENTIAL_SIGNER"), vm.toString(vm.addr(_credentialSignerKey(id))));
+            vm.setEnv(string.concat(p, "SIGNER_PUBKEY_HASH"), vm.toString(_signerPubkeyHash(id)));
+        }
+        h = new ScriptHarness();
+    }
+
+    function _deploy(uint256 chainId, bool useTimelock) internal returns (DeployLogic.Deployment memory) {
+        vm.chainId(chainId);
+        return h.deploy(useTimelock, bytes32("test-salt"));
+    }
+
+    function _pub(uint256 providerId, bytes32 root) internal view returns (PublishLogic.Publication memory) {
+        return PublishLogic.Publication({
+            providerId: providerId,
+            root: root,
+            cid: "bafy-test",
+            notBefore: uint64(block.timestamp),
+            notAfter: uint64(block.timestamp + 1 hours)
+        });
+    }
+
+    function _sign(uint256 key, address oracle, PublishLogic.Publication memory pub)
+        internal
+        view
+        returns (bytes memory)
+    {
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(key, h.digest(oracle, pub));
+        return abi.encodePacked(r, s, v);
+    }
+}
+
+/// @notice Deploy -> Bootstrap -> publish a credential root on both testnet chain configs.
+contract DeployScriptsTest is DeployScriptsBase {
+    function setUp() public {
+        _setEnv();
+    }
+
+    function _fullRun(uint256 chainId) internal {
+        DeployLogic.Deployment memory d = _deploy(chainId, false);
+        ERC8262Oracle oracle = d.oracle;
+
+        assertEq(oracle.providerConfigHash(), CONFIG_HASH);
+        assertEq(oracle.getProviderConfigExpansion(CONFIG_HASH).length, 3);
+        assertTrue(oracle.hasRole(oracle.REGISTRAR_ROLE(), registrar));
+        assertTrue(oracle.hasRole(oracle.CONFIG_ROLE(), configHolder));
+        assertTrue(oracle.hasRole(oracle.GUARDIAN_ROLE(), guardian));
+        assertFalse(oracle.hasRole(oracle.REGISTRAR_ROLE(), guardian));
+        assertTrue(d.verifier.hasRole(d.verifier.CONFIG_ROLE(), configHolder));
+        assertEq(address(d.settlementRegistry.oracle()), address(oracle));
+        assertEq(d.verifier.owner(), deployer);
+
+        h.bootstrap(oracle);
+        for (uint256 id = 1; id <= 3; id++) {
+            assertEq(oracle.getProviderPublisher(id), _publisher(id));
+            assertEq(oracle.getCredentialSigner(id), vm.addr(_credentialSignerKey(id)));
+            assertEq(oracle.signerProvider(_signerPubkeyHash(id)), id);
+        }
+        assertTrue(oracle.isValidReportingThreshold(bytes32(uint256(10000))));
+
+        PublishLogic.Publication memory pub = _pub(2, _field(keccak256("root")));
+        h.publish(oracle, pub, _sign(_credentialSignerKey(2), address(oracle), pub));
+        assertTrue(oracle.isValidCredentialRoot(pub.root));
+        assertEq(oracle.getCredentialRoot(pub.root).providerId, 2);
+    }
+
+    function test_baseSepolia_deployBootstrapPublish() public {
+        _fullRun(BASE_SEPOLIA);
+    }
+
+    function test_sepolia_deployBootstrapPublish() public {
+        _fullRun(SEPOLIA);
+    }
+
+    /// @dev The entry points read the same env; Deploy.run() must match the harness path.
+    function test_deployScriptEntryPoint() public {
+        vm.chainId(BASE_SEPOLIA);
+        DeployLogic.Deployment memory d = new Deploy().run();
+        assertEq(d.oracle.providerConfigHash(), CONFIG_HASH);
+        assertTrue(d.oracle.hasRole(d.oracle.REGISTRAR_ROLE(), registrar));
+    }
+
+    function test_bootstrap_isRerunnable() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        h.bootstrap(d.oracle);
+        h.bootstrap(d.oracle);
+    }
+
+    function test_deploy_revertsOnChainWithoutConfig() public {
+        vm.chainId(8453);
+        vm.expectRevert(bytes("no deployment config for this chain: deployments/config/8453.json"));
+        h.deploy(false, bytes32("x"));
+    }
+
+    function test_deploy_revertsWhenRolesShareAnAddress() public {
+        vm.chainId(BASE_SEPOLIA);
+        DeployLogic.Roles memory roles =
+            DeploymentConfig.Roles({deployer: deployer, registrar: registrar, config: registrar, guardian: guardian});
+        vm.expectRevert(bytes("role holders must be distinct"));
+        h.deployWithRoles(roles);
+    }
+
+    function test_bootstrap_revertsWhenPublisherIsCredentialSigner() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        DeploymentConfig.ProviderKeys[] memory p = h.providers();
+        p[0].publisher = p[0].credentialSigner;
+        vm.expectRevert(bytes("publisher and credential signer must differ"));
+        h.bootstrapWith(d.oracle, p);
+    }
+
+    function test_bootstrap_revertsWhenProviderKeyIsRoleHolder() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        DeploymentConfig.ProviderKeys[] memory p = h.providers();
+        p[2].publisher = registrar;
+        vm.expectRevert(bytes("provider key must not be a role holder"));
+        h.bootstrapWith(d.oracle, p);
+    }
+
+    function test_bootstrap_revertsWhenKeyIsSharedAcrossProviders() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        DeploymentConfig.ProviderKeys[] memory p = h.providers();
+        p[1].credentialSigner = p[0].credentialSigner;
+        vm.expectRevert(bytes("provider keys must not be shared across providers"));
+        h.bootstrapWith(d.oracle, p);
+    }
+
+    function test_publish_rejectsSignatureFromWrongKey() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        h.bootstrap(d.oracle);
+        PublishLogic.Publication memory pub = _pub(1, _field(keccak256("root")));
+        // Provider 2's signer cannot publish for provider 1.
+        bytes memory sig = _sign(_credentialSignerKey(2), address(d.oracle), pub);
+        vm.expectRevert(bytes("signature does not recover to the registered credential signer"));
+        h.publish(d.oracle, pub, sig);
+    }
+
+    function test_publish_devKeyFallback() public {
+        DeployLogic.Deployment memory d = _deploy(SEPOLIA, false);
+        h.bootstrap(d.oracle);
+        PublishLogic.Publication memory pub = _pub(3, _field(keccak256("root")));
+        h.publish(d.oracle, pub, h.devSign(_credentialSignerKey(3), h.digest(address(d.oracle), pub)));
+        assertTrue(d.oracle.isValidCredentialRoot(pub.root));
+    }
+
+    function test_publish_devKeyRefusedOffAllowlist() public {
+        uint256[5] memory chains = [uint256(1), 8453, 10, 42161, 11155420];
+        for (uint256 i; i < chains.length; i++) {
+            vm.chainId(chains[i]);
+            vm.expectRevert(bytes("dev credential signer refused: chain is not an allowlisted test chain"));
+            h.devSign(1, bytes32(uint256(1)));
+        }
+    }
+
+    function test_publish_devKeyAllowedOnTestChains() public {
+        uint256[3] memory chains = [uint256(84532), 11155111, 31337];
+        for (uint256 i; i < chains.length; i++) {
+            vm.chainId(chains[i]);
+            assertEq(h.devSign(1, bytes32(uint256(1))).length, 65);
+        }
+    }
+
+    function test_publish_rejectsNonFieldRoot() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        h.bootstrap(d.oracle);
+        PublishLogic.Publication memory pub = _pub(1, bytes32(FR_MODULUS));
+        bytes memory sig = _sign(_credentialSignerKey(1), address(d.oracle), pub);
+        vm.expectRevert(bytes("credential root must be a BN254 field element (< r)"));
+        h.publish(d.oracle, pub, sig);
+    }
+
+    function test_bootstrap_rejectsNonFieldSignerHash() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        DeploymentConfig.ProviderKeys[] memory p = h.providers();
+        p[1].signerPubkeyHash = bytes32(uint256(_signerPubkeyHash(2)) + FR_MODULUS);
+        vm.expectRevert(bytes("provider signer pubkey hash must be a BN254 field element (< r)"));
+        h.bootstrapWith(d.oracle, p);
+    }
+
+    // ---- Re-running Bootstrap never undoes a revocation or rotation (review finding) ----
+
+    /// @dev The reviewer's case: revoke provider 2's signer hash and the threshold, then
+    ///      re-run Bootstrap with the same env. It must refuse, and nothing comes back.
+    function test_bootstrap_rerunDoesNotRestoreRevokedEntries() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        h.bootstrap(d.oracle);
+        vm.startPrank(registrar);
+        d.oracle.revokeSignerPubkeyHash(_signerPubkeyHash(2));
+        d.oracle.revokeReportingThreshold(bytes32(uint256(10000)));
+        vm.stopPrank();
+
+        vm.expectRevert(bytes("provider 2 signer pubkey hash is not registered (revoked?); not restoring"));
+        h.bootstrap(d.oracle);
+        assertEq(d.oracle.signerProvider(_signerPubkeyHash(2)), 0);
+        assertFalse(d.oracle.isValidReportingThreshold(bytes32(uint256(10000))));
+    }
+
+    function test_bootstrap_rerunDoesNotRestoreRevokedThreshold() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        h.bootstrap(d.oracle);
+        vm.prank(registrar);
+        d.oracle.revokeReportingThreshold(bytes32(uint256(10000)));
+
+        vm.expectRevert(bytes("reporting threshold is not registered (revoked?); not restoring"));
+        h.bootstrap(d.oracle);
+        assertFalse(d.oracle.isValidReportingThreshold(bytes32(uint256(10000))));
+    }
+
+    /// @dev The dev credential signer rotated to the HSM key must stay rotated.
+    function test_bootstrap_rerunDoesNotUndoCredentialSignerRotation() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        h.bootstrap(d.oracle);
+        address hsmSigner = makeAddr("hsm-signer-1");
+        vm.prank(registrar);
+        d.oracle.setCredentialSigner(1, hsmSigner);
+
+        vm.expectRevert(bytes("provider 1 credential signer differs on-chain (rotated?); not overwriting"));
+        h.bootstrap(d.oracle);
+        assertEq(d.oracle.getCredentialSigner(1), hsmSigner);
+    }
+
+    function test_bootstrap_rerunDoesNotRestoreClearedPublisher() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        h.bootstrap(d.oracle);
+        vm.prank(registrar);
+        d.oracle.setProviderPublisher(3, address(0));
+
+        vm.expectRevert(bytes("provider 3 publisher is unset on a bootstrapped Oracle; not restoring"));
+        h.bootstrap(d.oracle);
+        assertEq(d.oracle.getProviderPublisher(3), address(0));
+    }
+
+    /// @dev A first run that stopped partway is refused without resume, finished with it.
+    function test_bootstrap_resumeFinishesPartialFirstRun() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        vm.prank(registrar);
+        d.oracle.setProviderPublisher(1, _publisher(1));
+
+        vm.expectRevert(bytes("provider 1 credential signer is unset on a bootstrapped Oracle; not restoring"));
+        h.bootstrap(d.oracle);
+
+        h.bootstrapResume(d.oracle);
+        assertEq(d.oracle.signerProvider(_signerPubkeyHash(3)), 3);
+    }
+
+    /// @dev Resume still refuses a value that differs from env.
+    function test_bootstrap_resumeDoesNotOverwrite() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        address other = makeAddr("other-publisher");
+        vm.prank(registrar);
+        d.oracle.setProviderPublisher(2, other);
+
+        vm.expectRevert(bytes("provider 2 publisher differs on-chain; not overwriting"));
+        h.bootstrapResume(d.oracle);
+    }
+
+    // ---- The address file is built from live state only (review finding) ----
+
+    function test_record_locatesDeployedContracts() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        DeployLogic.Deployment memory located = h.locate(bytes32("test-salt"));
+        assertEq(address(located.verifier), address(d.verifier));
+        assertEq(address(located.oracle), address(d.oracle));
+        assertEq(address(located.settlementRegistry), address(d.settlementRegistry));
+        for (uint256 i; i < 9; i++) {
+            assertEq(located.typeVerifiers[i], d.typeVerifiers[i]);
+        }
+    }
+
+    /// @dev Nothing deployed under this salt: no address file can be produced.
+    function test_record_refusesWithoutCode() public {
+        vm.chainId(BASE_SEPOLIA);
+        vm.expectRevert(bytes("ERC8262Verifier has no code at its expected address: not deployed"));
+        h.locate(bytes32("never-deployed"));
+    }
+
+    function test_record_providersEmptyBeforeBootstrapAndFullAfter() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        assertEq(h.registeredProviders(d.oracle).length, 0);
+        h.bootstrap(d.oracle);
+        assertEq(h.registeredProviders(d.oracle).length, 3);
+    }
+
+    function test_record_refusesPartialProviders() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        h.bootstrap(d.oracle);
+        vm.prank(registrar);
+        d.oracle.revokeSignerPubkeyHash(_signerPubkeyHash(2));
+        vm.expectRevert(bytes("providers partially registered on-chain; finish Bootstrap first"));
+        h.registeredProviders(d.oracle);
+    }
+}
+
+/// @notice useTimelock deploy: guardian pauses both contracts instantly, before and after handoff.
+contract DeployTimelockTest is DeployScriptsBase {
     ERC8262Verifier internal verifier;
     ERC8262Oracle internal oracle;
     Timelock internal timelock;
 
     function setUp() public {
-        vm.setEnv("PRIVATE_KEY", vm.toString(DEPLOYER_KEY));
-        vm.setEnv("INITIAL_CONFIG_HASH", vm.toString(keccak256("config")));
-        vm.setEnv("INITIAL_PROVIDER_IDS", "1,2,3");
-        vm.setEnv("USE_TIMELOCK", "true");
-        vm.setEnv("TIMELOCK_PROPOSER", vm.toString(proposer));
-        vm.setEnv("GUARDIAN_ADDRESS", vm.toString(guardian));
-
-        vm.recordLogs();
-        new Deploy().run();
-
-        // Recover deployed addresses from the ownership-transfer events.
-        (address v, address o) = _findOwnables();
-        verifier = ERC8262Verifier(v);
-        oracle = ERC8262Oracle(o);
-        timelock = Timelock(payable(verifier.pendingOwner()));
+        _setEnv();
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, true);
+        verifier = d.verifier;
+        oracle = d.oracle;
+        timelock = Timelock(payable(d.timelock));
+        assertEq(verifier.pendingOwner(), address(timelock));
+        assertEq(oracle.pendingOwner(), address(timelock));
     }
 
-    /// @dev Deploy emits OwnershipTransferStarted for the verifier, then the oracle.
-    function _findOwnables() internal view returns (address v, address o) {
-        Vm.Log[] memory logs = vm.getRecordedLogs();
-        bytes32 sig = keccak256("OwnershipTransferStarted(address,address)");
-        for (uint256 i; i < logs.length; i++) {
-            if (logs[i].topics.length == 0 || logs[i].topics[0] != sig) continue;
-            if (v == address(0)) v = logs[i].emitter;
-            else if (o == address(0)) o = logs[i].emitter;
-        }
-        require(v != address(0) && o != address(0), "ownables not found");
+    function _acceptOwnership(address target) internal {
+        bytes memory data = abi.encodeWithSignature("acceptOwnership()");
+        vm.prank(proposer);
+        timelock.schedule(target, 0, data, bytes32(0));
+        vm.warp(block.timestamp + timelock.HIGH_DELAY());
+        timelock.execute(target, 0, data, bytes32(0));
     }
 
     function _assertGuardianPausesImmediately() internal {
@@ -64,25 +443,17 @@ contract DeployTimelockTest is Test {
     }
 
     function test_guardianCanPauseAfterTimelockAcceptsOwnership() public {
-        bytes memory data = abi.encodeWithSignature("acceptOwnership()");
-        vm.startPrank(proposer);
-        timelock.schedule(address(verifier), 0, data, bytes32(0));
-        timelock.schedule(address(oracle), 0, data, bytes32(0));
-        vm.stopPrank();
-        vm.warp(block.timestamp + timelock.HIGH_DELAY());
-        timelock.execute(address(verifier), 0, data, bytes32(0));
-        timelock.execute(address(oracle), 0, data, bytes32(0));
+        _acceptOwnership(address(verifier));
+        _acceptOwnership(address(oracle));
         assertEq(verifier.owner(), address(timelock));
         assertEq(oracle.owner(), address(timelock));
-
         _assertGuardianPausesImmediately();
     }
 
-    function test_revertsWhenGuardianUnset() public {
-        vm.setEnv("GUARDIAN_ADDRESS", vm.toString(address(0)));
-        vm.setEnv("DEPLOY_SALT", vm.toString(bytes32("other-salt")));
-        Deploy d = new Deploy();
-        vm.expectRevert(bytes("GUARDIAN_ADDRESS must be set when USE_TIMELOCK=true"));
-        d.run();
+    /// @dev REGISTRAR needs no owner, so Bootstrap works after the timelock owns the Oracle.
+    function test_bootstrapWorksAfterTimelockHandoff() public {
+        _acceptOwnership(address(oracle));
+        h.bootstrap(oracle);
+        assertEq(oracle.getProviderPublisher(1), _publisher(1));
     }
 }

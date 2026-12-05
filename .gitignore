@@ -1,7 +1,15 @@
 # Foundry
 out/
 cache/
-broadcast/
+# Broadcast artifacts for the testnet deploy scripts are committed (ERC-8262#27);
+# dry runs, local chains and every other script stay ignored.
+broadcast/*
+!broadcast/Deploy.s.sol/
+!broadcast/Bootstrap.s.sol/
+!broadcast/PublishCredentialRoot.s.sol/
+broadcast/**/dry-run/
+broadcast/**/31337/
+deployments/dry-run/
 
 # Noir
 circuits/target/
@@ -9,7 +17,7 @@ circuits/*/target/
 circuits/shared/target/
 
 # Dependencies
-lib/
+/lib/
 node_modules/
 
 # TypeScript
