@@ -1,4 +1,4 @@
-.PHONY: build test test-sol test-noir test-sdk test-xochi-sdk test-all mutate fmt fmt-check lint slither snapshot benchmark fixtures check-toolchain parity-check deploy-dry-run clean help
+.PHONY: build test test-sol test-noir test-sdk test-xochi-sdk test-all mutate fmt fmt-check lint slither snapshot benchmark fixtures check-toolchain parity-check test-scripts deploy-dry-run clean help
 
 FOUNDRY_BIN := $(HOME)/.config/.foundry/bin
 FORGE := $(FOUNDRY_BIN)/forge
@@ -78,6 +78,9 @@ check-toolchain: ## Verify pinned nargo + bb versions match .tool-versions
 
 parity-check: ## Verify circuit <-> Solidity public-input arity parity (audit F-8)
 	python3 scripts/parity-check.py .
+
+test-scripts: ## Test shell script helpers (no chain needed)
+	./scripts/test-cast-uint.sh
 
 fixtures: check-toolchain ## Generate proof fixtures for all circuits
 	./scripts/generate-fixtures.sh

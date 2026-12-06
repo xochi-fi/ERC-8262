@@ -33,6 +33,9 @@ jobs:
       - name: EIP draft <-> src/interfaces drift check
         run: python3 scripts/eip-interface-drift.py .
 
+      - name: Script helpers (cast uint parsing)
+        run: scripts/test-cast-uint.sh
+
       - name: Build contracts
         run: |
           forge build --sizes 2>&1 | tee /tmp/sizes.txt || true

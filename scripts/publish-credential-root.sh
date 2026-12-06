@@ -45,6 +45,8 @@ check_only=false
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO_ROOT"
+# shellcheck source=scripts/lib/cast-uint.sh
+source scripts/lib/cast-uint.sh
 FORGE="${FORGE:-forge}"
 
 require_env PROVIDER_ID CREDENTIAL_ROOT CREDENTIAL_CID PUBLISHER_KEYSTORE PUBLISHER_PASSWORD_FILE \
@@ -119,7 +121,7 @@ valid="$(cast call "$oracle" 'isValidCredentialRoot(bytes32)(bool)' "$CREDENTIAL
 # CredentialRootInfo is (providerId, registeredAt, revoked); registeredAt is the second word.
 info="$(cast call "$oracle" 'getCredentialRoot(bytes32)' "$CREDENTIAL_ROOT" --rpc-url "$rpc")"
 registered="$(cast to-dec "0x${info:66:64}")"
-ttl="$(cast call "$oracle" 'CREDENTIAL_ROOT_TTL()(uint256)' --rpc-url "$rpc")"
+ttl="$(cast_uint "$(cast call "$oracle" 'CREDENTIAL_ROOT_TTL()(uint256)' --rpc-url "$rpc")")"
 [[ "$valid" == true ]] || die "published in $tx but isValidCredentialRoot is $valid"
 printf 'tx %s\nisValidCredentialRoot true; expires %s (unix %s)\n' \
     "$tx" "$(date -u -r $((registered + ttl)) '+%Y-%m-%d %H:%M UTC' 2>/dev/null || date -u -d "@$((registered + ttl))" '+%Y-%m-%d %H:%M UTC')" \
