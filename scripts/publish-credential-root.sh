@@ -34,6 +34,18 @@ require_env() {
     done
 }
 
+# curl_auth_config <key file>: print a curl config line carrying the bearer key
+# from <key file> (one trailing newline ignored), for `curl --config -`.
+curl_auth_config() {
+    local key
+    key="$(tr -d '\n' <"$1")" || return 1
+    [[ -n "$key" && "$key" != *[[:space:]\"\\]* ]] || {
+        printf 'curl_auth_config: %s is empty or holds whitespace, quotes or backslashes\n' "$1" >&2
+        return 1
+    }
+    printf 'header = "Authorization: Bearer %s"\n' "$key"
+}
+
 lower() {
     printf '%s' "$1" | tr '[:upper:]' '[:lower:]'
 }
@@ -45,6 +57,8 @@ check_only=false
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO_ROOT"
+# shellcheck source=scripts/lib/cast-uint.sh
+source scripts/lib/cast-uint.sh
 FORGE="${FORGE:-forge}"
 
 require_env PROVIDER_ID CREDENTIAL_ROOT CREDENTIAL_CID PUBLISHER_KEYSTORE PUBLISHER_PASSWORD_FILE \
@@ -53,6 +67,7 @@ publisher_var="PROVIDER_${PROVIDER_ID}_PUBLISHER"
 require_env "$publisher_var"
 publisher="${!publisher_var}"
 [[ -r "$SIGNER_ROOT_API_KEY_FILE" ]] || die "cannot read SIGNER_ROOT_API_KEY_FILE"
+curl_auth_config "$SIGNER_ROOT_API_KEY_FILE" >/dev/null || die "SIGNER_ROOT_API_KEY_FILE does not hold a usable bearer key"
 
 chain_id="$(cast chain-id --rpc-url "$rpc")"
 case "$chain_id" in
@@ -91,9 +106,11 @@ body="$(printf '%s\n' "$request" | grep -A1 'POST /sign-credential-root body:' |
 [[ -n "$digest" && -n "$body" ]] || die "could not read the digest or request body"
 
 # Step b: the daemon signs (each digest at most once; a repeat is 409 REPLAY_REFUSED).
-response="$(curl -fsS -X POST "$SIGNER_DAEMON_URL/sign-credential-root" \
-    -H "Authorization: Bearer $(tr -d '\n' <"$SIGNER_ROOT_API_KEY_FILE")" \
-    -H 'Content-Type: application/json' -d "$body")" || die "daemon refused to sign"
+# The bearer key goes to curl as a config file on stdin, never on its command line
+# (where any local user could read it from the process list).
+response="$(curl_auth_config "$SIGNER_ROOT_API_KEY_FILE" |
+    curl -fsS --config - -X POST "$SIGNER_DAEMON_URL/sign-credential-root" \
+        -H 'Content-Type: application/json' -d "$body")" || die "daemon refused to sign"
 [[ "$(jq -r .digest <<<"$response")" == "$digest" ]] || die "daemon signed a different digest"
 [[ "$(lower "$(jq -r .signer <<<"$response")")" == "$(lower "$onchain_signer")" ]] ||
     die "daemon key is $(jq -r .signer <<<"$response"), on-chain credential signer is $onchain_signer"
@@ -114,13 +131,28 @@ fi
     die "broadcast failed; see broadcast/PublishCredentialRoot.s.sol/$chain_id/run-latest.json"
 
 run="broadcast/PublishCredentialRoot.s.sol/$chain_id/run-latest.json"
-tx="$(jq -r '.receipts[-1].transactionHash' "$run")"
-valid="$(cast call "$oracle" 'isValidCredentialRoot(bytes32)(bool)' "$CREDENTIAL_ROOT" --rpc-url "$rpc")"
-# CredentialRootInfo is (providerId, registeredAt, revoked); registeredAt is the second word.
-info="$(cast call "$oracle" 'getCredentialRoot(bytes32)' "$CREDENTIAL_ROOT" --rpc-url "$rpc")"
-registered="$(cast to-dec "0x${info:66:64}")"
-ttl="$(cast call "$oracle" 'CREDENTIAL_ROOT_TTL()(uint256)' --rpc-url "$rpc")"
+tx="$(jq -r '.receipts[-1].transactionHash // empty' "$run" 2>/dev/null || true)"
+[[ "$tx" =~ ^0x[0-9a-fA-F]{64}$ ]] ||
+    die "broadcast reported success but $run has no transaction hash; check the publisher's latest transaction"
+# Print the hash first: everything below is a read, and a failed read must not hide it.
+printf 'tx %s\n' "$tx"
+
+after_broadcast() {
+    die "published in $tx, but $1; the root may already be live: check isValidCredentialRoot($CREDENTIAL_ROOT) on $chain_id"
+}
+valid="$(cast call "$oracle" 'isValidCredentialRoot(bytes32)(bool)' "$CREDENTIAL_ROOT" --rpc-url "$rpc")" ||
+    after_broadcast "reading isValidCredentialRoot failed (RPC)"
 [[ "$valid" == true ]] || die "published in $tx but isValidCredentialRoot is $valid"
-printf 'tx %s\nisValidCredentialRoot true; expires %s (unix %s)\n' \
-    "$tx" "$(date -u -r $((registered + ttl)) '+%Y-%m-%d %H:%M UTC' 2>/dev/null || date -u -d "@$((registered + ttl))" '+%Y-%m-%d %H:%M UTC')" \
-    "$((registered + ttl))"
+# CredentialRootInfo is (providerId, registeredAt, revoked); registeredAt is the second word.
+info="$(cast call "$oracle" 'getCredentialRoot(bytes32)' "$CREDENTIAL_ROOT" --rpc-url "$rpc")" ||
+    after_broadcast "reading getCredentialRoot failed (RPC)"
+[[ "$info" =~ ^0x[0-9a-fA-F]{192}$ ]] || after_broadcast "getCredentialRoot returned an unexpected value"
+registered="$(cast to-dec "0x${info:66:64}")" || after_broadcast "decoding registeredAt failed"
+ttl_raw="$(cast call "$oracle" 'CREDENTIAL_ROOT_TTL()(uint256)' --rpc-url "$rpc")" ||
+    after_broadcast "reading CREDENTIAL_ROOT_TTL failed (RPC)"
+ttl="$(cast_uint "$ttl_raw")" || after_broadcast "CREDENTIAL_ROOT_TTL is not a uint: $ttl_raw"
+registered="$(cast_uint "$registered")" || after_broadcast "registeredAt is not a uint"
+expires=$((registered + ttl))
+printf 'isValidCredentialRoot true; expires %s (unix %s)\n' \
+    "$(date -u -r "$expires" '+%Y-%m-%d %H:%M UTC' 2>/dev/null || date -u -d "@$expires" '+%Y-%m-%d %H:%M UTC')" \
+    "$expires"
