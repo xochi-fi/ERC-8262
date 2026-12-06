@@ -37,12 +37,14 @@ ownership handoff; the proposer must schedule and execute `acceptOwnership()`
 for both contracts within 48 hours (README, "Post-deployment ownership
 handoff"). Bootstrap needs only `REGISTRAR_ROLE`, so it works either way.
 
-### Current testnet holders (`erc8262-testnet-v1`)
+### Current testnet holders (`erc8262-testnet-v2`)
 
 The same holders on Base Sepolia and Ethereum Sepolia; contract addresses are
-in `deployments/84532.json` and `deployments/11155111.json`. Testnet-only keys:
+in `deployments/84532.json` and `deployments/11155111.json` (v2 Oracle
+`0x88CC9cd6C5df1E83f1629052d4E6610E9A4D4a18` on both chains). Testnet-only keys:
 the role and publisher keys are Foundry encrypted keystores, the provider
-signer keys live on a SoftHSM token behind the `@xochi/provider` daemon.
+signer keys live on SoftHSM tokens behind the `@xochi/provider` daemons that
+axol-io/ansible-riddler runs on ovh-solver.
 
 | Role                | Address                                      |
 | ------------------- | -------------------------------------------- |
@@ -54,22 +56,17 @@ signer keys live on a SoftHSM token behind the `@xochi/provider` daemon.
 | Provider | Publisher                                    | Credential signer (HSM)                      | Signer pubkey hash                                                   |
 | -------- | -------------------------------------------- | -------------------------------------------- | -------------------------------------------------------------------- |
 | 1        | `0x295549B486Ace7ca2DA74CAFc03A0D25245da9D3` | `0x2d14898c63FddD059632B709A6ffeCdBD3f23D1f` | `0x304c6649b766797ff9be48b538458543ff2063ac0cce009bf4cda198cac6ad33` |
-| 2        | `0x5616E6C334453212ae740BB2eCa7028A06862c78` | `0x1A2A4024ae6D751d0612bB3982f87e6B4018067F` | `0x2d5a39cd07a56c8c4d25e28d22c74359808a81806f3dc00cd8df0a955741cb07` |
-| 3        | `0x47B9840F96e7D0DBB111811E3C807ec28DCA8e75` | `0x84a9EA25445c6Bf001420E04abcC6FC68f8D0123` | `0x22fe804d6ae7cb25191f33df6e85fb80ce2f70691b0b2083421d02ac1e48e522` |
+| 2        | `0x5616E6C334453212ae740BB2eCa7028A06862c78` | `0xF427B4547b85C2AF8D74e189a6f7e7Fee0b1d289` | `0x04956ec810208952312b4fab57db1636d44b29ecaf9e2f29b32e50c85b13c6e7` |
+| 3        | `0x47B9840F96e7D0DBB111811E3C807ec28DCA8e75` | `0x98daE27513C52580C0A798d2e575d5d33A1F039E` | `0x02773061ff97d0ffbad6611e63685ec8487a927acb6799f36254c984e0f4d996` |
 
-Provider 1 was rotated on 2026-12-06 from its Bootstrap keys (publisher
-`0xAffc9D9e748558d4D6D03A609F964C4839Bda99B`, credential signer
-`0x24b84E4fC873E0741f0F5dcDfB1B82a1750C66A4`) to keys held by the
-riddler-hosted test issuer on ovh-solver: a SoftHSM signer and a Foundry
-publisher keystore generated there. The REGISTRAR sent `setCredentialSigner`,
-`setProviderPublisher` and `registerSignerPubkeyHash` on both chains; the
-transaction hashes are in axol-io/ansible-riddler `docs/runbook-erc8262-issuer.md`, "Rotation record". The old signer pubkey hash
-`0x0c627941eac4571b4134346107702976522b66fc804ace87c4a6cc288cdbfe5f` is still
-registered to provider 1 until that runbook's revoke step
-(`revokeSignerPubkeyHash`, after the last root the old key signed has expired).
-Update `.env` (`PROVIDER_1_PUBLISHER`, `PROVIDER_1_CREDENTIAL_SIGNER`,
-`PROVIDER_1_SIGNER_PUBKEY_HASH`) to these values, or Bootstrap's reconcile
-refuses the deployment.
+Bootstrap registered these hosted keys directly (axol-io/ansible-riddler
+`docs/runbook-erc8262-issuer.md`, "Hosted signer keys, all providers"); none of
+the workstation or revoked v1 keys is registered on v2. Providers 2 and 3's
+publishers are the workstation keystores and are unused.
+
+The `erc8262-testnet-v1` Oracle `0xC07a6Cb873135474674c3eFb4769573583558386`
+stays deployed on both chains with the provider 1 rotation and the provider 2
+and 3 rotations recorded in that runbook; nothing points at it any more.
 
 ### Funding and key use (v1)
 
@@ -431,32 +428,24 @@ A public-input layout change or an Oracle code change needs a fresh deployment
 router's bytecode is unchanged, so under the old salt its CREATE2 address is
 already taken.
 
-### Pending: provider-set binding and the single-provider floor
+### v2: provider-set binding and the single-provider floor (2026-12-06)
 
-The Oracle now binds `provider_set_hash` to a REGISTRAR-managed registry and
-refuses single-provider COMPLIANCE / COMPLIANCE_SIGNED where the jurisdiction's
-multi-provider floor is above 1 (US, SG, UAE). Both change Oracle bytecode, so
-the `erc8262-testnet-v1` Oracle (`0xC07a6Cb873135474674c3eFb4769573583558386`
-on Base Sepolia and Ethereum Sepolia) does not enforce them and cannot be
-upgraded in place. Until a redeploy, that Oracle keeps accepting any provider
-set whose caller argument matches, and keeps writing
-`checkComplianceByType(subject, US|SG, 0x07)` for one signer.
+ERC-8262#47 bound `provider_set_hash` to a REGISTRAR-managed registry and made
+the Oracle refuse single-provider COMPLIANCE / COMPLIANCE_SIGNED where the
+jurisdiction's multi-provider floor is above 1 (US, SG, UAE). Both changed
+Oracle bytecode, so `erc8262-testnet-v1` was redeployed as `erc8262-testnet-v2`
+(schema-2 address files) at commit `23f7b98`, the #47 head with only the salt
+bumped. Every 0x07-0x09 proof binds `oracle_address`, so attestations,
+credential roots, signer and provider registrations did not carry over: v2
+Bootstrap registered the hosted keys and both provider sets; the test
+issuer publishes its credential roots on v2 from then on.
 
-A redeploy (new salt, e.g. `erc8262-testnet-v2`) gives a new Oracle address and
-schema-2 address files. Every 0x07-0x09 proof binds `oracle_address`, and
-attestations, credential roots, signer and provider registrations do not carry
-over. The places that pin the v1 Oracle today:
+| Chain | Deploy blocks | Bootstrap blocks |
+| ----- | ------------- | ---------------- |
+| Base Sepolia (84532) | 68373465-68373559 (26 tx) | 68374877-68374916 (12 tx) |
+| Sepolia (11155111) | 12285013-12285040 (26 tx) | 12285057-12285069 (12 tx) |
 
-| Repo | Place | Change |
-| ---- | ----- | ------ |
-| ERC-8262 | `deployments/config/{84532,11155111}.json` `deploySalt`; `deployments/{84532,11155111}.json`; this runbook's v1 holder tables | New salt; re-run Deploy, Bootstrap (registers the provider sets), RecordDeployment; re-publish credential roots |
-| xochi-fi/xochi-sdk | `packages/sdk/src/deployments.published.ts` (`PUBLISHED_DEPLOYMENTS`, both chains) and `packages/sdk/test/deployments.test.ts` | New Oracle (and SettlementRegistry, verifier router) addresses; read `providerConfig.providerSetHashes` from schema 2 |
-| xochi-fi/xochi-sdk | `packages/sdk/src/abis.ts` and the typed errors | Add `registerProviderSetHash`, `revokeProviderSetHash`, `isValidProviderSetHash`, `isRevokedProviderSetHash`, errors `InvalidProviderSetHash(bytes32,bytes32)`, `ProviderSetPermanentlyRevoked(bytes32,bytes32)`, `SignerProviderNotInConfig(uint256,bytes32)`, `MultiProviderRequired(uint8,uint8,uint8)`, events `ProviderSetHashRegistered` / `ProviderSetHashRevoked`; map the submission errors like `SignedSignalsRequiredError` |
-| xochi-fi/xochi-sdk | ProofBundler (#320) and tier-proof callers | Never submit 0x07 for US/SG/UAE (it now reverts); strict jurisdictions need 0x09 with M >= 2. Keep `TIER_PROVIDER_SET_HASH` (`0x14b6...94b2`) in the Oracle's registered sets, or register the set the SDK uses |
-| xochi-fi/xochi-sdk | `packages/issuer` (`config.deployment.contracts.ERC8262Oracle`; `test/store.test.ts`) | Point the issuer's deployment at the new Oracle; republish credential roots there |
-| xochi-fi/xochi-sdk | `packages/widget/src/credential/` tests (`settings.test.ts`, `OracleReceipt.test.tsx`, `receipt.rpc.test.ts`) | Update the pinned testnet Oracle address |
-| xochi-fi/xochi-sdk | `packages/provider` daemon `SIGNER_ORACLE_ADDRESS` (every running signer) | New address: signatures over the v1 address fail the v2 Oracle's `oracle_address` check |
-| xochi-fi/xochi | `workers/api/wrangler.toml` `ORACLE_ADDRESS` (staging), `workers/api/src/oracle.config.test.ts`, `packages/worker-lib` tests (`erc8262-unlock.test.ts`, `handlers/capabilities.test.ts`) | New Oracle address; any XochiLedger whose configured `oracle` is v1 must be re-pointed |
-| axol-io/ansible-riddler | `roles/erc8262_issuer/defaults/main.yml` (both chains) and `docs/runbook-erc8262-issuer.md` | New Oracle address for the test issuer; re-run its signer/publisher registration against v2 |
-
-Do not redeploy as part of the code change; the redeploy is its own tracked step.
+All 12 contracts are verified on Basescan and Etherscan. The consumers that
+pinned v1 (xochi-sdk deployments, ABIs and typed errors, the issuer and every
+provider daemon's `SIGNER_ORACLE_ADDRESS` in axol-io/ansible-riddler, Xochi
+staging `ORACLE_ADDRESS`) move to the v2 address in their own repos.
