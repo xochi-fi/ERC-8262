@@ -19,7 +19,7 @@
   },
   "deploySalt": "0x657263383236322d746573746e65742d76310000000000000000000000000000",
   "explorer": "https://sepolia.basescan.org",
-  "gitCommit": "3165865bf18693b510186862db3c8d6d7178671f",
+  "gitCommit": "c9555b15f62157846264f077dd3ee4090ec70c69",
   "network": "base-sepolia",
   "providerConfig": {
     "configHash": "0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405",
@@ -31,25 +31,25 @@
   },
   "providers": [
     {
-      "credentialSigner": "0x24b84E4fC873E0741f0F5dcDfB1B82a1750C66A4",
+      "credentialSigner": "0x2d14898c63FddD059632B709A6ffeCdBD3f23D1f",
       "id": 1,
-      "publisher": "0xAffc9D9e748558d4D6D03A609F964C4839Bda99B",
-      "signerPubkeyHash": "0x0c627941eac4571b4134346107702976522b66fc804ace87c4a6cc288cdbfe5f"
+      "publisher": "0x295549B486Ace7ca2DA74CAFc03A0D25245da9D3",
+      "signerPubkeyHash": "0x304c6649b766797ff9be48b538458543ff2063ac0cce009bf4cda198cac6ad33"
     },
     {
-      "credentialSigner": "0x1A2A4024ae6D751d0612bB3982f87e6B4018067F",
+      "credentialSigner": "0xF427B4547b85C2AF8D74e189a6f7e7Fee0b1d289",
       "id": 2,
       "publisher": "0x5616E6C334453212ae740BB2eCa7028A06862c78",
-      "signerPubkeyHash": "0x2d5a39cd07a56c8c4d25e28d22c74359808a81806f3dc00cd8df0a955741cb07"
+      "signerPubkeyHash": "0x04956ec810208952312b4fab57db1636d44b29ecaf9e2f29b32e50c85b13c6e7"
     },
     {
-      "credentialSigner": "0x84a9EA25445c6Bf001420E04abcC6FC68f8D0123",
+      "credentialSigner": "0x98daE27513C52580C0A798d2e575d5d33A1F039E",
       "id": 3,
       "publisher": "0x47B9840F96e7D0DBB111811E3C807ec28DCA8e75",
-      "signerPubkeyHash": "0x22fe804d6ae7cb25191f33df6e85fb80ce2f70691b0b2083421d02ac1e48e522"
+      "signerPubkeyHash": "0x02773061ff97d0ffbad6611e63685ec8487a927acb6799f36254c984e0f4d996"
     }
   ],
-  "recordedAtBlock": 67832991,
+  "recordedAtBlock": 68333683,
   "reportingThresholds": [
     10000
   ],
