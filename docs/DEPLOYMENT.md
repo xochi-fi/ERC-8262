@@ -53,9 +53,23 @@ signer keys live on a SoftHSM token behind the `@xochi/provider` daemon.
 
 | Provider | Publisher                                    | Credential signer (HSM)                      | Signer pubkey hash                                                   |
 | -------- | -------------------------------------------- | -------------------------------------------- | -------------------------------------------------------------------- |
-| 1        | `0xAffc9D9e748558d4D6D03A609F964C4839Bda99B` | `0x24b84E4fC873E0741f0F5dcDfB1B82a1750C66A4` | `0x0c627941eac4571b4134346107702976522b66fc804ace87c4a6cc288cdbfe5f` |
+| 1        | `0x295549B486Ace7ca2DA74CAFc03A0D25245da9D3` | `0x2d14898c63FddD059632B709A6ffeCdBD3f23D1f` | `0x304c6649b766797ff9be48b538458543ff2063ac0cce009bf4cda198cac6ad33` |
 | 2        | `0x5616E6C334453212ae740BB2eCa7028A06862c78` | `0x1A2A4024ae6D751d0612bB3982f87e6B4018067F` | `0x2d5a39cd07a56c8c4d25e28d22c74359808a81806f3dc00cd8df0a955741cb07` |
 | 3        | `0x47B9840F96e7D0DBB111811E3C807ec28DCA8e75` | `0x84a9EA25445c6Bf001420E04abcC6FC68f8D0123` | `0x22fe804d6ae7cb25191f33df6e85fb80ce2f70691b0b2083421d02ac1e48e522` |
+
+Provider 1 was rotated on 2026-12-06 from its Bootstrap keys (publisher
+`0xAffc9D9e748558d4D6D03A609F964C4839Bda99B`, credential signer
+`0x24b84E4fC873E0741f0F5dcDfB1B82a1750C66A4`) to keys held by the
+riddler-hosted test issuer on ovh-solver: a SoftHSM signer and a Foundry
+publisher keystore generated there. The REGISTRAR sent `setCredentialSigner`,
+`setProviderPublisher` and `registerSignerPubkeyHash` on both chains; the
+transaction hashes are in axol-io/ansible-riddler `docs/runbook-erc8262-issuer.md`, "Rotation record". The old signer pubkey hash
+`0x0c627941eac4571b4134346107702976522b66fc804ace87c4a6cc288cdbfe5f` is still
+registered to provider 1 until that runbook's revoke step
+(`revokeSignerPubkeyHash`, after the last root the old key signed has expired).
+Update `.env` (`PROVIDER_1_PUBLISHER`, `PROVIDER_1_CREDENTIAL_SIGNER`,
+`PROVIDER_1_SIGNER_PUBKEY_HASH`) to these values, or Bootstrap's reconcile
+refuses the deployment.
 
 ### Funding and key use (v1)
 
@@ -259,9 +273,13 @@ on Sepolia).
 
 ### Test issuer (provider 1)
 
-Provider 1 is the test issuer on both testnets. Its credential signer is the
-SoftHSM key `provider1-signer` behind the `@xochi/provider` daemon, and its
-publisher is `PROVIDER_1_PUBLISHER`. A credential is a leaf in a depth-20
+Provider 1 is the test issuer on both testnets. Since 2026-12-06 it runs on
+ovh-solver, deployed by axol-io/ansible-riddler (`erc8262-issuer.yml`, role
+`erc8262_issuer`): its credential signer is the SoftHSM key
+`provider1-signer-ovh` behind one `@xochi/provider` daemon per chain, and its
+publisher is a Foundry keystore on the same host (addresses in the table
+above). The hosted issuer service at `https://issuer-stg.xochi.fi` issues
+credentials to holders on request. A credential is a leaf in a depth-20
 Pedersen tree that the attestation circuit checks (`circuits/attestation`).
 `scripts/credential-tree.ts` builds that tree. `test/sdk/credential-tree.test.ts`
 pins it to the circuit: it reproduces the attestation fixture root and executes
@@ -310,17 +328,17 @@ its witnesses in the compiled circuit.
    wallet after every refresh. The path changes every epoch, and a path only
    proves against the root of its own epoch.
 
-**Who refreshes, and when.** The holder of the testnet custody directory
-(`~/.erc8262-testnet/` on the owner's workstation: keystores, SoftHSM token,
-daemon ledgers) refreshes provider 1's root. No hosted daemon or scheduler
-exists yet, so refreshing is manual. Do it at least every 24 h. A root lives
-48 h, so a daily refresh leaves a 24 h overlap in which proofs against the old
-root still verify while staging switches to the new witness. Missing two days
-in a row leaves no valid root and every 0x04 proof fails. Adding a holder (e.g.
-a new staging wallet) is the same procedure with the extended issuance file.
-To withdraw a root early, the owner or the publisher calls
-`revokeCredentialRoot(root)`. The first refresh is due before the placeholder
-expires on 2026-12-07 16:35 UTC, if staging needs a valid root past then.
+**Who refreshes, and when.** The riddler-hosted issuer does. A systemd timer
+on ovh-solver (`erc8262-issuer-refresh.timer`, 03:00 and 15:00 UTC) builds a
+new epoch tree from the operator holders plus every holder the issuer service
+has issued, has each chain's daemon sign, and publishes with this script; an
+hourly check alerts (SigNoz, `ERC8262Issuer*` rules) when a root has under 12 h
+left, a daemon is unhealthy or the publisher runs low. A root lives 48 h, so a
+twice-daily refresh keeps the newest root at least 36 h from expiry. Operations,
+a manual refresh, adding a holder and key rotation are in axol-io/ansible-riddler `docs/runbook-erc8262-issuer.md`. The steps above
+remain the procedure for a provider run elsewhere, and the record of how the
+hosted job works. To withdraw a root early, the owner or the publisher calls
+`revokeCredentialRoot(root)`.
 
 ## Dev-only fallback: raw credential-signer key
 

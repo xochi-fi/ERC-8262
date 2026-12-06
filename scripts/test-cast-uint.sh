@@ -40,11 +40,68 @@ expect_error '[1.728e5]'
 expect_error '0x2a300'
 expect_error 'true'
 expect_error '-1'
+# Leading zeros: bash arithmetic would read "010" as octal 8 and fail on "09".
+expect_error '010'
+expect_error '09 [9]'
+expect_error '00'
 
-# publish-credential-root.sh must not do arithmetic on raw cast uint output: every
-# call that decodes a uint return value (`...)(uint<N>)'`) goes through cast_uint.
-if grep -nE "cast call [^)]*\\)\\(uint[0-9]*\\)'" scripts/publish-credential-root.sh | grep -v cast_uint; then
-    printf 'FAIL publish-credential-root.sh reads a uint from cast without cast_uint\n'
+# unwrapped_uint_reads <file>: print every `cast call` whose return spec decodes a
+# uint (`...)(uint256)'`, `...)(uint256,bool)'`, ...) and whose result does not
+# reach cast_uint, either inline or through the variable it is assigned to.
+# Backslash-continued lines are joined first, so a call split over lines counts.
+unwrapped_uint_reads() {
+    local joined line var
+    joined="$(sed -e ':a' -e '/\\$/N; s/\\\n[[:space:]]*/ /; ta' "$1")"
+    while IFS= read -r line; do
+        [[ "$line" == *cast_uint* ]] && continue
+        var="$(sed -nE 's/^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)="\$\(cast call.*/\1/p' <<<"$line")"
+        if [[ -n "$var" ]] && grep -qE "cast_uint \"\\\$$var\"" <<<"$joined"; then
+            continue
+        fi
+        printf '%s\n' "$line"
+    done < <(grep -E "cast call .*\)\([^)']*uint[0-9]*[^)']*\)'" <<<"$joined" || true)
+}
+
+expect_guard() {
+    local name="$1" want="$2" fixture found
+    fixture="$(mktemp)"
+    cat >"$fixture"
+    found="$(unwrapped_uint_reads "$fixture")"
+    rm -f "$fixture"
+    if [[ ("$want" == flag && -n "$found") || ("$want" == clean && -z "$found") ]]; then
+        printf 'ok   guard %s -> %s\n' "$name" "$want"
+    else
+        printf 'FAIL guard %s: want %s, found %q\n' "$name" "$want" "$found"
+        failures=$((failures + 1))
+    fi
+}
+
+expect_guard single-line flag <<'SH'
+ttl="$(cast call "$oracle" 'CREDENTIAL_ROOT_TTL()(uint256)' --rpc-url "$rpc")"
+SH
+expect_guard multi-line flag <<'SH'
+ttl="$(cast call "$oracle" \
+    'CREDENTIAL_ROOT_TTL()(uint256)' --rpc-url "$rpc")"
+SH
+expect_guard tuple flag <<'SH'
+info="$(cast call "$oracle" 'getInfo(bytes32)(uint256,bool)' "$root" --rpc-url "$rpc")"
+SH
+expect_guard inline-wrapped clean <<'SH'
+ttl="$(cast_uint "$(cast call "$oracle" 'CREDENTIAL_ROOT_TTL()(uint256)' --rpc-url "$rpc")")"
+SH
+expect_guard wrapped-via-variable clean <<'SH'
+ttl_raw="$(cast call "$oracle" \
+    'CREDENTIAL_ROOT_TTL()(uint256)' --rpc-url "$rpc")" || die "rpc"
+ttl="$(cast_uint "$ttl_raw")"
+SH
+expect_guard address-return clean <<'SH'
+p="$(cast call "$oracle" 'getProviderPublisher(uint256)(address)' "$id" --rpc-url "$rpc")"
+SH
+
+# The real script: every uint it reads from cast goes through cast_uint.
+found="$(unwrapped_uint_reads scripts/publish-credential-root.sh)"
+if [[ -n "$found" ]]; then
+    printf 'FAIL publish-credential-root.sh reads a uint from cast without cast_uint:\n%s\n' "$found"
     failures=$((failures + 1))
 else
     printf 'ok   publish-credential-root.sh reads uints through cast_uint\n'

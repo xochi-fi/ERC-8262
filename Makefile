@@ -37,7 +37,7 @@ test-sdk: ## Run TS consumer SDK tests (noir_js + bb.js + anvil)
 test-xochi-sdk: ## Run @xochi/sdk cross-repo tests (requires ../xochi-sdk, built: packages/sdk/dist)
 	npx vitest run --config vitest.cross-repo.config.ts
 
-test-all: test-sol test-noir test-sdk ## Run all tests
+test-all: test-sol test-noir test-sdk test-scripts ## Run all tests
 
 mutate: ## Fail if removing any Oracle validator check leaves the Solidity suite green
 	FORGE=$(FORGE) python3 scripts/mutate-validators.py .
@@ -79,8 +79,9 @@ check-toolchain: ## Verify pinned nargo + bb versions match .tool-versions
 parity-check: ## Verify circuit <-> Solidity public-input arity parity (audit F-8)
 	python3 scripts/parity-check.py .
 
-test-scripts: ## Test shell script helpers (no chain needed)
+test-scripts: ## Test the publish script and its helpers with stub cast/forge/curl (no chain needed)
 	./scripts/test-cast-uint.sh
+	./scripts/test-publish-credential-root.sh
 
 fixtures: check-toolchain ## Generate proof fixtures for all circuits
 	./scripts/generate-fixtures.sh
