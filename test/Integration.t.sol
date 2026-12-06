@@ -745,6 +745,40 @@ contract IntegrationTest is Test {
         oracle.submitCompliance(1, ProofTypes.COMPLIANCE_MULTI_SIGNED, proof, publicInputs, CANONICAL_PROVIDER_SET_HASH);
     }
 
+    /// Review F1: the quorum's signers must be providers the config (and so its canonical
+    /// set) names. Re-homing slot 2's key to provider 4, outside the fixture config's
+    /// {1, 2, 3}, makes the same verifying proof fail.
+    function test_realProof_complianceMultiSigned_revert_signerOutsideConfig() public {
+        (bytes memory proof, bytes memory publicInputs) = _loadFixture("compliance_multi_signed");
+
+        vm.startPrank(owner);
+        oracle.revokeSignerPubkeyHash(FIXTURE_SIGNER_B_PUBKEY_HASH);
+        oracle.registerSignerPubkeyHash(FIXTURE_SIGNER_B_PUBKEY_HASH, 4);
+        vm.stopPrank();
+
+        vm.prank(FIXTURE_SUBMITTER);
+        vm.expectRevert(
+            abi.encodeWithSelector(ERC8262Oracle.SignerProviderNotInConfig.selector, 4, FIXTURE_CONFIG_HASH)
+        );
+        oracle.submitCompliance(1, ProofTypes.COMPLIANCE_MULTI_SIGNED, proof, publicInputs, CANONICAL_PROVIDER_SET_HASH);
+    }
+
+    /// Review F1 for 0x07: the single signer's provider must be in the config's expansion.
+    function test_realProof_complianceSigned_revert_signerOutsideConfig() public {
+        (bytes memory proof, bytes memory publicInputs) = _loadFixture("compliance_signed");
+
+        vm.startPrank(owner);
+        oracle.revokeSignerPubkeyHash(FIXTURE_SIGNER_PUBKEY_HASH);
+        oracle.registerSignerPubkeyHash(FIXTURE_SIGNER_PUBKEY_HASH, 4);
+        vm.stopPrank();
+
+        vm.prank(FIXTURE_SUBMITTER);
+        vm.expectRevert(
+            abi.encodeWithSelector(ERC8262Oracle.SignerProviderNotInConfig.selector, 4, FIXTURE_CONFIG_HASH)
+        );
+        oracle.submitCompliance(0, ProofTypes.COMPLIANCE_SIGNED, proof, publicInputs, FIXTURE_PROVIDER_SET_HASH);
+    }
+
     function test_realProof_complianceMultiSigned_revert_sameProviderSigners() public {
         (bytes memory proof, bytes memory publicInputs) = _loadFixture("compliance_multi_signed");
 

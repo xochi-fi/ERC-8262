@@ -48,12 +48,20 @@ abstract contract OracleTestBase is ERC8262TestBase {
     ///      different tests would collide.
     uint256 internal _proofNonce;
 
-    /// @dev Default 1-element provider expansion used by tests that do not exercise
-    ///      `denyProvider` semantics. Tests that need a different layout build their
-    ///      own array inline and pass it to the Oracle constructor directly.
+    /// @dev Default provider expansion: the attestation provider plus every provider the
+    ///      suites register signer keys to (1-5, 7, 9). The Oracle requires a signed proof's
+    ///      signer provider to be in its config's expansion (review F1). Tests that need a
+    ///      different layout build their own array inline.
     function _defaultProviders() internal pure returns (uint256[] memory ps) {
-        ps = new uint256[](1);
+        ps = new uint256[](8);
         ps[0] = DEFAULT_PROVIDER_ID;
+        ps[1] = 1;
+        ps[2] = 2;
+        ps[3] = 3;
+        ps[4] = 4;
+        ps[5] = 5;
+        ps[6] = 7;
+        ps[7] = 9;
     }
 
     /// @dev Standard setUp: deploy verifier + oracle, register the stub verifier for

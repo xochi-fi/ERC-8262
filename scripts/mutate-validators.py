@@ -53,6 +53,7 @@ HELPER_CALL_RE = re.compile(r"(_(?:validate|assert|require)\w*)\s*\(")
 # when the helper's checks are removed. `{args}` is the call's argument list.
 UNCHECKED_EQUIVALENT = {
     "_assertSignerAuthorized": "_signerProvider[{args}]",
+    "_validateRiskScoreCore": "uint256(bytes32({args}[224:256]))",
 }
 SOLC_ERROR_RE = re.compile(r"^Error \(\d+\)", re.MULTILINE)
 FORGE_ARGS = ["test", "--no-match-contract", "InvariantTest", "--fuzz-seed", "0x8262", "--fail-fast"]

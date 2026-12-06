@@ -160,6 +160,35 @@ contract TimelockTest is Test {
         assertEq(timelock.getDelay(bytes4(keccak256("transferOwnership(address)"))), 24 hours);
     }
 
+    /// Review F5: provider-set bindings change what the Oracle accepts as much as a signer key
+    /// does, so they share the signer registry's 24h tier rather than the 6h config tier.
+    function test_delay_highDelay_registryBindings() public view {
+        assertEq(timelock.getDelay(bytes4(keccak256("registerProviderSetHash(bytes32,bytes32)"))), 24 hours);
+        assertEq(timelock.getDelay(bytes4(keccak256("revokeProviderSetHash(bytes32,bytes32)"))), 24 hours);
+        assertEq(timelock.getDelay(bytes4(keccak256("registerSignerPubkeyHash(bytes32,uint256)"))), 24 hours);
+        assertEq(timelock.getDelay(bytes4(keccak256("revokeSignerPubkeyHash(bytes32)"))), 24 hours);
+    }
+
+    /// A provider-set registration through the timelock lands only after 24h.
+    function test_schedule_execute_registerProviderSetHash_highDelay() public {
+        bytes32 setHash = bytes32(uint256(0x5e7));
+        bytes memory data = abi.encodeCall(ERC8262Oracle.registerProviderSetHash, (CONFIG_HASH, setHash));
+        bytes32 salt = bytes32(uint256(0x5e7));
+
+        vm.prank(multisig);
+        timelock.schedule(address(oracle), 0, data, salt);
+        bytes32 id = timelock.hashOperation(address(oracle), 0, data, salt);
+
+        vm.warp(block.timestamp + 6 hours);
+        vm.expectRevert(abi.encodeWithSelector(Timelock.OperationNotReady.selector, id, block.timestamp + 18 hours));
+        timelock.execute(address(oracle), 0, data, salt);
+        assertFalse(oracle.isValidProviderSetHash(CONFIG_HASH, setHash));
+
+        vm.warp(block.timestamp + 18 hours);
+        timelock.execute(address(oracle), 0, data, salt);
+        assertTrue(oracle.isValidProviderSetHash(CONFIG_HASH, setHash));
+    }
+
     function test_delay_unknownSelector_defaultsHigh() public view {
         assertEq(timelock.getDelay(bytes4(keccak256("unknownFunction()"))), 24 hours);
     }

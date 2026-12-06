@@ -308,6 +308,7 @@ revert data, the ABI is in `out/ERC8262Oracle.sol/ERC8262Oracle.json`):
 | Error | When | Fix |
 | ----- | ---- | --- |
 | `InvalidProviderSetHash(bytes32 configHash, bytes32 providerSetHash)` | The proof's (`config_hash`, `provider_set_hash`) pair is not registered (0x01, 0x02, 0x07, 0x08, 0x09) | Use a provider set the deployment lists (`providerConfig.providerSetHashes` in `deployments/<chainId>.json`), or have the REGISTRAR register it; check with `isValidProviderSetHash(configHash, providerSetHash)` |
+| `SignerProviderNotInConfig(uint256 providerId, bytes32 configHash)` | A signer of a 0x07, 0x08 or 0x09 proof belongs to a provider outside its config's expansion (`getProviderConfigExpansion(configHash)`) | Sign with keys of the config's providers |
 | `MultiProviderRequired(uint8 jurisdictionId, uint8 proofType, uint8 floor)` | COMPLIANCE_SIGNED (or COMPLIANCE) for a jurisdiction whose provider minimum is above 1 (US, SG, UAE) | Submit COMPLIANCE_MULTI_SIGNED (0x09) with `threshold_m >= floor` |
 | `SignedSignalsRequired(uint8 jurisdictionId, uint8 proofType)` | Unsigned COMPLIANCE / RISK_SCORE for US, SG or UAE | Use the signed variant (0x09 for compliance) |
 

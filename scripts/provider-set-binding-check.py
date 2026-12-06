@@ -16,7 +16,8 @@ parameter:
    already gates logical == physical arity).
 2. The validator is the function `_validateAndExtractTimestamp` dispatches
    `ProofTypes.<CIRCUIT_NAME_UPPER>` to in `src/ERC8262Oracle.sol`.
-3. That validator must call `_assertProviderSetRegistered(config, set)` where each
+3. That validator, or a `_validate*` helper it calls, must call
+   `_assertProviderSetRegistered(config, set)` where each
    argument is `bytes32(publicInputs[S:E])` or a local assigned from one, with
    `S == 32 * index`.
 
@@ -87,6 +88,18 @@ def function_body(source: str, name: str) -> str:
     return _balanced(source, source.index("{", match.end()))
 
 
+def expanded_body(source: str, name: str, seen: frozenset[str] = frozenset()) -> str:
+    """`name`'s body followed by the bodies of the `_validate*` helpers it calls (recursively),
+    so a check made in a shared helper (e.g. `_validateRiskScoreCore`) counts for each caller.
+    Helpers read `publicInputs` under the same name, so slice indices stay comparable."""
+    body = function_body(source, name)
+    parts = [body]
+    for helper in sorted(set(re.findall(r"\b(_validate\w+)\s*\(", body)) - seen - {name}):
+        if re.search(rf"\bfunction\s+{helper}\s*\(", source):
+            parts.append(expanded_body(source, helper, seen | {name, helper}))
+    return "\n".join(parts)
+
+
 def dispatch_table(source: str) -> dict[str, str]:
     """ProofTypes constant -> validator function name."""
     table = dict(DISPATCH_RE.findall(function_body(source, DISPATCHER)))
@@ -151,7 +164,7 @@ def check(root: Path) -> list[Row]:
         if validator is None:
             rows.append(Row(circuit, "?", expected, None, "DRIFT(no validator dispatched)"))
             continue
-        body = function_body(source, validator)
+        body = expanded_body(source, validator)
         found = [
             (word_index(body, args[0]), word_index(body, args[1]))
             for args in _call_args(body, BINDING_CALL)

@@ -49,6 +49,11 @@ contract Handler is Test {
     bytes32 internal constant DEFAULT_PROVIDER_SET_HASH = bytes32(uint256(0xaabb));
     bytes32 internal constant UNREGISTERED_PROVIDER_SET_HASH = bytes32(uint256(0xbadbad));
     bytes32 internal constant SIGNER_PUBKEY_HASH = bytes32(uint256(0x51A));
+    /// @dev Registered to provider 99, which no config's expansion contains.
+    bytes32 internal constant OUTSIDER_SIGNER_PUBKEY_HASH = bytes32(uint256(0x51C));
+
+    /// @notice Accepted signed proofs whose signer's provider is outside the config. Must stay 0.
+    uint256 public outsiderSignerAccepted;
 
     /// @notice Accepted submissions whose (config, provider set) pair was not registered at
     ///         submission time. Must stay 0.
@@ -104,6 +109,16 @@ contract Handler is Test {
 
     /// @dev Single-signer COMPLIANCE_SIGNED over every jurisdiction, strict ones included.
     function submitSignedComplianceProof(uint8 jurisdictionSeed) external {
+        _submitSigned(jurisdictionSeed, false);
+    }
+
+    /// @dev The same, signed with a key whose provider no config names. Its own selector, so
+    ///      the honest signed path keeps its share of calls (non-vacuity, `afterInvariant`).
+    function submitOutsiderSignedComplianceProof(uint8 jurisdictionSeed) external {
+        _submitSigned(jurisdictionSeed, true);
+    }
+
+    function _submitSigned(uint8 jurisdictionSeed, bool outsider) internal {
         uint8 jurisdictionId = uint8(jurisdictionSeed % 5);
         bytes32 config = oracle.providerConfigHash();
         bool setRegistered = oracle.isValidProviderSetHash(config, DEFAULT_PROVIDER_SET_HASH);
@@ -114,7 +129,7 @@ contract Handler is Test {
             config,
             bytes32(block.timestamp),
             bytes32(uint256(1)),
-            SIGNER_PUBKEY_HASH,
+            outsider ? OUTSIDER_SIGNER_PUBKEY_HASH : SIGNER_PUBKEY_HASH,
             bytes32(block.chainid),
             bytes32(uint256(uint160(address(oracle)))),
             bytes32(uint256(uint160(address(this))))
@@ -123,6 +138,7 @@ contract Handler is Test {
             jurisdictionId, ProofTypes.COMPLIANCE_SIGNED, proof, publicInputs, DEFAULT_PROVIDER_SET_HASH
         );
         if (!setRegistered) unregisteredSetAccepted++;
+        if (outsider) outsiderSignerAccepted++;
         if (jurisdictionId == 1 || jurisdictionId == 3 || jurisdictionId == 4) singleProviderAcceptedInStrict++;
         if (block.timestamp > maxProofTimestamp[jurisdictionId]) maxProofTimestamp[jurisdictionId] = block.timestamp;
         signedCount++;
@@ -260,6 +276,7 @@ contract InvariantTest is Test {
         }
         oracle.registerProviderSetHash(INITIAL_CONFIG, bytes32(uint256(0xaabb)));
         oracle.registerSignerPubkeyHash(bytes32(uint256(0x51A)), 1);
+        oracle.registerSignerPubkeyHash(bytes32(uint256(0x51C)), 99);
 
         handler = new Handler(oracle, verifier);
 
@@ -276,6 +293,11 @@ contract InvariantTest is Test {
     /// @notice No proof is accepted whose (config_hash, provider_set_hash) was not registered.
     function invariant_acceptedProofsUseRegisteredProviderSets() public view {
         assertEq(handler.unregisteredSetAccepted(), 0);
+    }
+
+    /// @notice No signed proof is accepted from a signer whose provider is outside its config.
+    function invariant_signersBelongToTheirConfig() public view {
+        assertEq(handler.outsiderSignerAccepted(), 0);
     }
 
     /// @notice A strict jurisdiction (multi-provider floor > 1) never records a single-provider

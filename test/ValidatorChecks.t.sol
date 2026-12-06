@@ -14,9 +14,9 @@ import {OracleTestBase} from "./utils/OracleTestBase.sol";
 contract ValidatorChecksTest is OracleTestBase {
     address internal mallory = makeAddr("mallory");
 
-    /// @dev Signer keys for the signed types, registered to providers outside
-    ///      INITIAL_CONFIG's expansion ({DEFAULT_PROVIDER_ID}), so denying the config's
-    ///      provider leaves the signers authorized.
+    /// @dev Signer keys for the signed types, registered to providers 1 and 2, which are in
+    ///      INITIAL_CONFIG's expansion (a signer must be, review F1) but are not
+    ///      DEFAULT_PROVIDER_ID, so denying that provider leaves the signers authorized.
     bytes32 internal constant SIGNER_A = bytes32(uint256(0x51A));
     bytes32 internal constant SIGNER_B = bytes32(uint256(0x51B));
 
@@ -336,6 +336,53 @@ contract ValidatorChecksTest is OracleTestBase {
 
         _expectUnregisteredSet(OTHER_PROVIDER_SET);
         _submit(0, ProofTypes.COMPLIANCE, _complianceInputsFor(0, OTHER_PROVIDER_SET), OTHER_PROVIDER_SET);
+    }
+
+    // -------------------------------------------------------------------------
+    // Signer bound to the config (review F1): a signed proof's signer must belong to a
+    // provider in its config's on-chain expansion, the providers its provider set names.
+    // -------------------------------------------------------------------------
+
+    /// @dev Registered and undenied, but its provider (99) is not in INITIAL_CONFIG's expansion.
+    bytes32 internal constant OUTSIDER_SIGNER = bytes32(uint256(0x51C));
+    uint256 internal constant OUTSIDER_PROVIDER = 99;
+
+    function _registerOutsider() internal {
+        vm.prank(owner);
+        oracle.registerSignerPubkeyHash(OUTSIDER_SIGNER, OUTSIDER_PROVIDER);
+    }
+
+    function _expectOutsider() internal {
+        vm.expectRevert(
+            abi.encodeWithSelector(ERC8262Oracle.SignerProviderNotInConfig.selector, OUTSIDER_PROVIDER, INITIAL_CONFIG)
+        );
+    }
+
+    function test_complianceSigned_revert_signerOutsideConfig() public {
+        _registerOutsider();
+        bytes memory inputs = _complianceSignedInputs(0, DEFAULT_PROVIDER_SET_HASH, OUTSIDER_SIGNER, alice);
+        _expectOutsider();
+        _submit(0, ProofTypes.COMPLIANCE_SIGNED, inputs, DEFAULT_PROVIDER_SET_HASH);
+    }
+
+    function test_riskScoreSigned_revert_signerOutsideConfig() public {
+        _registerOutsider();
+        _expectOutsider();
+        _submit(
+            0, ProofTypes.RISK_SCORE_SIGNED, _riskScoreSignedInputs(INITIAL_CONFIG, OUTSIDER_SIGNER, alice), bytes32(0)
+        );
+    }
+
+    /// Review F1 PoC: a US 2-of-2 whose second signer's provider is outside the config used to
+    /// be accepted and to answer checkCompliance(US).
+    function test_multiSigned_revert_signerOutsideConfig() public {
+        _registerOutsider();
+        bytes32[5] memory signers = [SIGNER_A, OUTSIDER_SIGNER, bytes32(0), bytes32(0), bytes32(0)];
+        bytes memory inputs = _complianceMultiSignedInputs(1, DEFAULT_PROVIDER_SET_HASH, 2, signers, alice);
+        _expectOutsider();
+        _submit(1, ProofTypes.COMPLIANCE_MULTI_SIGNED, inputs, DEFAULT_PROVIDER_SET_HASH);
+        (bool valid,) = oracle.checkCompliance(alice, 1);
+        assertFalse(valid);
     }
 
     // -------------------------------------------------------------------------

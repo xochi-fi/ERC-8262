@@ -143,7 +143,17 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
     ///      carries `provider_set_hash` (0x01, 0x02, 0x07, 0x08, 0x09) must present a pair
     ///      registered here, so a proof over an unpublished provider set is refused even when
     ///      the caller's `providerSetHash` argument matches it.
-    mapping(bytes32 configHash => mapping(bytes32 providerSetHash => bool valid)) internal _validProviderSets;
+    ///      Value: 0 unregistered; `_configGeneration[configHash] + 1` registered (a binding
+    ///      from an earlier generation is stale: `_evictOldestConfig` bumps the generation, so
+    ///      re-registering an evicted config does not revive its old bindings);
+    ///      `PROVIDER_SET_REVOKED` permanently revoked (tombstone, survives eviction).
+    mapping(bytes32 configHash => mapping(bytes32 providerSetHash => uint256 state)) internal _providerSets;
+
+    /// @notice Bumped each time a config is evicted from history; scopes `_providerSets`.
+    mapping(bytes32 configHash => uint256 generation) internal _configGeneration;
+
+    /// @dev `_providerSets` tombstone: a revoked binding can never be registered again.
+    uint256 internal constant PROVIDER_SET_REVOKED = type(uint256).max;
 
     /// @notice Attestations a guardian has invalidated after issue (key, config or root compromise).
     mapping(bytes32 proofHash => bool invalidated) internal _invalidatedProofs;
@@ -205,9 +215,14 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
     ///         Distinct from `AlreadyRegistered` so consumers can distinguish
     ///         "double-revoke" from "duplicate registration".
     error CredentialRootAlreadyRevoked(bytes32 root);
-    /// @notice The proof's (config_hash, provider_set_hash) pair is not a registered binding,
-    ///         or a zero / unregistered value was passed to the registry.
+    /// @notice A submitted proof's (config_hash, provider_set_hash) pair is not a registered
+    ///         binding, or `registerProviderSetHash` was given a zero provider set hash.
+    ///         (Revoking a pair that is not registered reverts `NotRegistered`.)
     error InvalidProviderSetHash(bytes32 configHash, bytes32 providerSetHash);
+    /// @notice Re-registering a revoked (config, provider set) binding; revocation is permanent.
+    error ProviderSetPermanentlyRevoked(bytes32 configHash, bytes32 providerSetHash);
+    /// @notice A signed proof's signer belongs to a provider outside its config's expansion.
+    error SignerProviderNotInConfig(uint256 providerId, bytes32 configHash);
     /// @notice A single-provider compliance type (0x01, 0x07) submitted for a jurisdiction whose
     ///         multi-provider floor is above 1; use COMPLIANCE_MULTI_SIGNED (0x09) there.
     error MultiProviderRequired(uint8 jurisdictionId, uint8 proofType, uint8 floor);
@@ -528,7 +543,8 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
     }
 
     /// @dev Evict `_configHistory[0]` (never current: current is last, full history holds >= 2).
-    ///      Not marked revoked; expansion cleared so re-registration starts clean.
+    ///      Not marked revoked; expansion cleared and generation bumped (which retires every
+    ///      provider-set binding of the config) so re-registration starts clean.
     function _evictOldestConfig() internal {
         bytes32 evicted = _configHistory[0];
         uint256 len = _configHistory.length;
@@ -541,6 +557,9 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
         _configHistory.pop();
         _validConfigs[evicted] = false;
         delete _configProviders[evicted];
+        unchecked {
+            ++_configGeneration[evicted];
+        }
         emit ConfigEvicted(evicted);
     }
 
@@ -682,21 +701,33 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
         return _configProviders[configHash];
     }
 
-    /// @dev True if the registered expansion for `configHash` contains any denied provider.
-    ///      Every valid config has a non-empty expansion (audit F-2): the constructor
-    ///      and `updateProviderConfig` both write atomically, so the `length == 0` branch
-    ///      can only fire for configs that were never registered, which the caller has
-    ///      already excluded via `_validConfigs`.
-    function _configContainsDeniedProvider(bytes32 configHash) internal view returns (bool) {
+    /// @dev First denied provider in `configHash`'s expansion, or 0 if none (provider IDs are
+    ///      non-zero, audit F-2). Every valid config has a non-empty expansion: the
+    ///      constructor and `updateProviderConfig` both write it atomically.
+    function _firstDeniedProviderInConfig(bytes32 configHash) internal view returns (uint256) {
         uint256[] storage providers = _configProviders[configHash];
         uint256 length = providers.length;
         for (uint256 i; i < length;) {
-            if (_deniedProviders[providers[i]]) return true;
+            if (_deniedProviders[providers[i]]) return providers[i];
             unchecked {
                 ++i;
             }
         }
-        return false;
+        return 0;
+    }
+
+    /// @dev Reverts unless `providerId` is in `configHash`'s on-chain expansion. Binds a signed
+    ///      proof's signer to the providers its config (and so its provider set) names.
+    function _assertProviderInConfig(uint256 providerId, bytes32 configHash) internal view {
+        uint256[] storage providers = _configProviders[configHash];
+        uint256 length = providers.length;
+        for (uint256 i; i < length;) {
+            if (providers[i] == providerId) return;
+            unchecked {
+                ++i;
+            }
+        }
+        revert SignerProviderNotInConfig(providerId, configHash);
     }
 
     /// @dev Toggle a `bytes32 => bool` registry entry on. Reverts if already set --
@@ -939,11 +970,13 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
         return _signerProvider[signerPubkeyHash];
     }
 
-    /// @dev Resolve an authorized, non-denied signer to its provider, or revert.
+    /// @dev Resolve an authorized signer to its provider, or revert. Denial is enforced by the
+    ///      caller: every signed validator also requires the provider to be in the config
+    ///      (`_assertProviderInConfig`) and the config to hold no denied provider
+    ///      (`_assertConfigNotDenied`), so a denied provider's keys are refused there.
     function _assertSignerAuthorized(bytes32 signerPubkeyHash) internal view returns (uint256 providerId) {
         providerId = _signerProvider[signerPubkeyHash];
         if (providerId == 0) revert InvalidSignerPubkeyHash(signerPubkeyHash);
-        if (_deniedProviders[providerId]) revert ProviderDenied(providerId);
     }
 
     // -------------------------------------------------------------------------
@@ -963,25 +996,42 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
     function registerProviderSetHash(bytes32 configHash, bytes32 providerSetHash) external onlyRole(REGISTRAR_ROLE) {
         if (providerSetHash == bytes32(0)) revert InvalidProviderSetHash(configHash, providerSetHash);
         _assertValidConfig(configHash);
-        _addBoolEntry(_validProviderSets[configHash], providerSetHash);
+        uint256 state = _providerSets[configHash][providerSetHash];
+        if (state == PROVIDER_SET_REVOKED) revert ProviderSetPermanentlyRevoked(configHash, providerSetHash);
+        uint256 current = _configGeneration[configHash] + 1;
+        if (state == current) revert AlreadyRegistered();
+        _providerSets[configHash][providerSetHash] = current;
         emit ProviderSetHashRegistered(configHash, providerSetHash);
     }
 
-    /// @notice Stop accepting proofs that commit to `providerSetHash` under `configHash`.
-    /// @dev Blocks new submissions only; `invalidateAttestation` handles issued ones.
+    /// @notice Permanently stop accepting proofs that commit to `providerSetHash` under `configHash`.
+    /// @dev Blocks new submissions only: attestations already issued under the set stay live
+    ///      until they expire or a GUARDIAN calls `invalidateAttestation` on each (their
+    ///      `providerSetHash` field names the set). The binding is tombstoned, so it can never
+    ///      be registered again; a mistaken revocation rolls forward with a new config.
     function revokeProviderSetHash(bytes32 configHash, bytes32 providerSetHash) external onlyRole(REGISTRAR_ROLE) {
-        _removeBoolEntry(_validProviderSets[configHash], providerSetHash);
+        if (!_isProviderSetRegistered(configHash, providerSetHash)) revert NotRegistered();
+        _providerSets[configHash][providerSetHash] = PROVIDER_SET_REVOKED;
         emit ProviderSetHashRevoked(configHash, providerSetHash);
     }
 
     /// @notice Whether proofs committing to `providerSetHash` under `configHash` are accepted.
     function isValidProviderSetHash(bytes32 configHash, bytes32 providerSetHash) external view returns (bool valid) {
-        return _validProviderSets[configHash][providerSetHash];
+        return _isProviderSetRegistered(configHash, providerSetHash);
+    }
+
+    /// @notice Whether the (configHash, providerSetHash) binding was revoked (permanent).
+    function isRevokedProviderSetHash(bytes32 configHash, bytes32 providerSetHash) external view returns (bool) {
+        return _providerSets[configHash][providerSetHash] == PROVIDER_SET_REVOKED;
+    }
+
+    function _isProviderSetRegistered(bytes32 configHash, bytes32 providerSetHash) internal view returns (bool) {
+        return _providerSets[configHash][providerSetHash] == _configGeneration[configHash] + 1;
     }
 
     /// @dev Reverts unless the proof's (config_hash, provider_set_hash) pair is registered.
     function _assertProviderSetRegistered(bytes32 configHash, bytes32 providerSetHash) internal view {
-        if (!_validProviderSets[configHash][providerSetHash]) {
+        if (!_isProviderSetRegistered(configHash, providerSetHash)) {
             revert InvalidProviderSetHash(configHash, providerSetHash);
         }
     }
@@ -1226,10 +1276,8 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
             return _validatePatternInputs(publicInputs);
         } else if (proofType == ProofTypes.ATTESTATION) {
             return _validateAttestationInputs(publicInputs);
-        } else if (proofType == ProofTypes.MEMBERSHIP) {
-            return _validateMembershipInputs(publicInputs);
-        } else if (proofType == ProofTypes.NON_MEMBERSHIP) {
-            return _validateNonMembershipInputs(publicInputs);
+        } else if (proofType == ProofTypes.MEMBERSHIP || proofType == ProofTypes.NON_MEMBERSHIP) {
+            return _validateSetMembershipInputs(proofType, publicInputs);
         } else if (proofType == ProofTypes.COMPLIANCE_SIGNED) {
             return _validateComplianceSignedInputs(jurisdictionId, providerSetHash, publicInputs);
         } else if (proofType == ProofTypes.RISK_SCORE_SIGNED) {
@@ -1313,13 +1361,10 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
     }
 
     /// @dev Assert that none of the providers expanded from `configHash` have been denied.
-    ///      Centralizes the `_configContainsDeniedProvider` -> `_firstDeniedProviderInConfig`
-    ///      revert pattern shared by every validator that consumes a `config_hash`
-    ///      (0x01, 0x02, 0x07, 0x08, 0x09).
+    ///      Shared by every validator that consumes a `config_hash` (0x01, 0x02, 0x07, 0x08, 0x09).
     function _assertConfigNotDenied(bytes32 configHash) internal view {
-        if (_configContainsDeniedProvider(configHash)) {
-            revert ProviderDenied(_firstDeniedProviderInConfig(configHash));
-        }
+        uint256 denied = _firstDeniedProviderInConfig(configHash);
+        if (denied != 0) revert ProviderDenied(denied);
     }
 
     /// @dev Assert that the two 32-byte words at `publicInputs[offset:offset+64]` are
@@ -1396,20 +1441,6 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
         _validateProofTimestamp(proofTimestamp);
     }
 
-    /// @dev Return the first denied provider ID found in `configHash`'s expansion.
-    ///      Caller must have already verified at least one denied provider exists.
-    function _firstDeniedProviderInConfig(bytes32 configHash) internal view returns (uint256) {
-        uint256[] storage providers = _configProviders[configHash];
-        uint256 length = providers.length;
-        for (uint256 i; i < length;) {
-            if (_deniedProviders[providers[i]]) return providers[i];
-            unchecked {
-                ++i;
-            }
-        }
-        return 0; // unreachable when caller has confirmed via _configContainsDeniedProvider
-    }
-
     /// @dev Validate that the config_hash in RISK_SCORE public inputs is a known config
     ///      with provider_set_hash registered under it,
     ///      that semantic public inputs (proof_type, direction, bounds) are well-formed
@@ -1426,11 +1457,18 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
         //   [6]: provider_set_hash
         //   [7]: timestamp
         //   [8]: submitter
+        _assertSubmitter(bytes32(publicInputs[256:288]));
+        proofTimestamp = _validateRiskScoreCore(publicInputs);
+    }
+
+    /// @dev Checks on words [0]-[7], whose layout RISK_SCORE and RISK_SCORE_SIGNED share:
+    ///      positive result, registered and undenied config, registered provider set,
+    ///      non-trivial bounds, fresh timestamp. Returns the proof timestamp.
+    function _validateRiskScoreCore(bytes calldata publicInputs) internal view returns (uint256 proofTimestamp) {
         _assertResultPositive(bytes32(publicInputs[128:160]));
         _assertValidConfig(bytes32(publicInputs[160:192]));
         _assertProviderSetRegistered(bytes32(publicInputs[160:192]), bytes32(publicInputs[192:224]));
         _assertConfigNotDenied(bytes32(publicInputs[160:192]));
-        _assertSubmitter(bytes32(publicInputs[256:288]));
         _validateRiskBounds(
             uint256(bytes32(publicInputs[0:32])),
             uint256(bytes32(publicInputs[32:64])),
@@ -1517,34 +1555,22 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
         _assertSubmitter(bytes32(publicInputs[160:192]));
     }
 
-    /// @dev Validate MEMBERSHIP public inputs.
-    ///      Ensures is_member is true, merkle_root is registered, and submitter matches msg.sender.
-    function _validateMembershipInputs(bytes calldata publicInputs) internal view returns (uint256 proofTimestamp) {
-        // MEMBERSHIP public inputs layout (each 32 bytes):
+    /// @dev Validate MEMBERSHIP / NON_MEMBERSHIP public inputs (one layout, `proofType` picks
+    ///      the root registry). Ensures the merkle_root is registered for that type, the
+    ///      timestamp is fresh, is_member / is_non_member is true, and submitter == msg.sender.
+    function _validateSetMembershipInputs(uint8 proofType, bytes calldata publicInputs)
+        internal
+        view
+        returns (uint256 proofTimestamp)
+    {
+        // MEMBERSHIP / NON_MEMBERSHIP public inputs layout (each 32 bytes):
         //   [0]: merkle_root
         //   [1]: set_id
         //   [2]: timestamp
-        //   [3]: is_member
+        //   [3]: is_member / is_non_member
         //   [4]: submitter
         bytes32 merkleRoot = bytes32(publicInputs[0:32]);
-        if (!_validMerkleRoots[ProofTypes.MEMBERSHIP][merkleRoot]) revert InvalidMerkleRoot(merkleRoot);
-        proofTimestamp = uint256(bytes32(publicInputs[64:96]));
-        _validateProofTimestamp(proofTimestamp);
-        _assertResultPositive(bytes32(publicInputs[96:128]));
-        _assertSubmitter(bytes32(publicInputs[128:160]));
-    }
-
-    /// @dev Validate NON_MEMBERSHIP public inputs.
-    ///      Ensures is_non_member is true, merkle_root is registered, and submitter matches msg.sender.
-    function _validateNonMembershipInputs(bytes calldata publicInputs) internal view returns (uint256 proofTimestamp) {
-        // NON_MEMBERSHIP public inputs layout (each 32 bytes):
-        //   [0]: merkle_root
-        //   [1]: set_id
-        //   [2]: timestamp
-        //   [3]: is_non_member
-        //   [4]: submitter
-        bytes32 merkleRoot = bytes32(publicInputs[0:32]);
-        if (!_validMerkleRoots[ProofTypes.NON_MEMBERSHIP][merkleRoot]) revert InvalidMerkleRoot(merkleRoot);
+        if (!_validMerkleRoots[proofType][merkleRoot]) revert InvalidMerkleRoot(merkleRoot);
         proofTimestamp = uint256(bytes32(publicInputs[64:96]));
         _validateProofTimestamp(proofTimestamp);
         _assertResultPositive(bytes32(publicInputs[96:128]));
@@ -1581,7 +1607,8 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
         _assertValidConfig(proofConfigHash);
         _assertProviderSetRegistered(proofConfigHash, proofProviderSet);
         _assertResultPositive(bytes32(publicInputs[128:160]));
-        _assertSignerAuthorized(proofSignerPubkeyHash);
+        uint256 signerProviderId = _assertSignerAuthorized(proofSignerPubkeyHash);
+        _assertProviderInConfig(signerProviderId, proofConfigHash);
         _assertChainAndOracleBinding(publicInputs, 192);
         _assertSubmitter(bytes32(publicInputs[256:288]));
         _assertConfigNotDenied(proofConfigHash);
@@ -1643,6 +1670,7 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
             bytes32 h = signerHashes[i];
             if (h == bytes32(0)) continue;
             uint256 providerId = _assertSignerAuthorized(h);
+            _assertProviderInConfig(providerId, proofConfigHash);
             for (uint256 j; j < i; ++j) {
                 if (signerHashes[j] == h) revert DuplicateSigner(h);
                 if (slotProviders[j] == providerId) revert DuplicateSignerProvider(providerId);
@@ -1690,21 +1718,11 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
         //   [11]: submitter
         bytes32 proofSignerPubkeyHash = bytes32(publicInputs[256:288]);
 
-        _assertResultPositive(bytes32(publicInputs[128:160]));
-        _assertValidConfig(bytes32(publicInputs[160:192]));
-        _assertProviderSetRegistered(bytes32(publicInputs[160:192]), bytes32(publicInputs[192:224]));
-        _assertConfigNotDenied(bytes32(publicInputs[160:192]));
-        _assertSignerAuthorized(proofSignerPubkeyHash);
+        proofTimestamp = _validateRiskScoreCore(publicInputs);
+        uint256 signerProviderId = _assertSignerAuthorized(proofSignerPubkeyHash);
+        _assertProviderInConfig(signerProviderId, bytes32(publicInputs[160:192]));
         _assertChainAndOracleBinding(publicInputs, 288);
         _assertSubmitter(bytes32(publicInputs[352:384]));
-        _validateRiskBounds(
-            uint256(bytes32(publicInputs[0:32])),
-            uint256(bytes32(publicInputs[32:64])),
-            uint256(bytes32(publicInputs[64:96])),
-            uint256(bytes32(publicInputs[96:128]))
-        );
-        proofTimestamp = uint256(bytes32(publicInputs[224:256]));
-        _validateProofTimestamp(proofTimestamp);
     }
 
     // -------------------------------------------------------------------------

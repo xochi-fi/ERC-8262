@@ -3654,4 +3654,74 @@ contract ERC8262OracleTest is OracleTestBase {
         assertTrue(oracle.isValidProviderSetHash(INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH));
         assertFalse(oracle.isValidProviderSetHash(next, DEFAULT_PROVIDER_SET_HASH));
     }
+
+    // -------------------------------------------------------------------------
+    // Provider-set lifecycle (review F2, F4)
+    // -------------------------------------------------------------------------
+
+    /// Review F4: revocation is permanent; the binding cannot be registered again.
+    function test_revokeProviderSetHash_isPermanent() public {
+        vm.startPrank(owner);
+        oracle.revokeProviderSetHash(INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH);
+        assertTrue(oracle.isRevokedProviderSetHash(INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                ERC8262Oracle.ProviderSetPermanentlyRevoked.selector, INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH
+            )
+        );
+        oracle.registerProviderSetHash(INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH);
+        vm.expectRevert(ERC8262Oracle.NotRegistered.selector);
+        oracle.revokeProviderSetHash(INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH);
+        vm.stopPrank();
+        assertFalse(oracle.isValidProviderSetHash(INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH));
+    }
+
+    /// Review F4 (documented behaviour): revoking a set blocks new submissions only; an issued
+    /// attestation stays live until it expires or the GUARDIAN invalidates it.
+    function test_revokeProviderSetHash_issuedAttestationNeedsInvalidation() public {
+        bytes memory proof = _uniqueProof();
+        bytes32 proofHash = oracle.computeProofHash(proof, ProofTypes.COMPLIANCE);
+        _submitForAliceWith(0, proof);
+
+        vm.prank(owner);
+        oracle.revokeProviderSetHash(INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH);
+        (bool valid, IERC8262Oracle.ComplianceAttestation memory att) = oracle.checkCompliance(alice, 0);
+        assertTrue(valid);
+        assertEq(att.providerSetHash, DEFAULT_PROVIDER_SET_HASH);
+
+        vm.prank(owner);
+        oracle.invalidateAttestation(proofHash);
+        (valid,) = oracle.checkCompliance(alice, 0);
+        assertFalse(valid);
+    }
+
+    /// Review F2 PoC: an evicted config re-registered by CONFIG used to revive the REGISTRAR's
+    /// old provider-set bindings. Eviction now retires them; the REGISTRAR must bind again.
+    function test_evictedConfig_doesNotReviveProviderSets() public {
+        bytes32 c0 = INITIAL_CONFIG;
+        bytes32 revokedSet = bytes32(uint256(0x7e7));
+        uint256 max = oracle.MAX_CONFIG_HISTORY();
+        vm.startPrank(owner);
+        oracle.registerProviderSetHash(c0, revokedSet);
+        oracle.revokeProviderSetHash(c0, revokedSet);
+        for (uint256 i = 1; i <= max; i++) {
+            oracle.updateProviderConfig(bytes32(i), "", _defaultProviders());
+        }
+        assertFalse(oracle.isValidConfig(c0));
+        oracle.updateProviderConfig(c0, "", _defaultProviders());
+        assertTrue(oracle.isValidConfig(c0));
+        assertFalse(oracle.isValidProviderSetHash(c0, DEFAULT_PROVIDER_SET_HASH));
+        assertFalse(oracle.isValidProviderSetHash(c0, RISK_PROVIDER_SET_HASH));
+
+        // A tombstone outlives eviction.
+        assertTrue(oracle.isRevokedProviderSetHash(c0, revokedSet));
+        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.ProviderSetPermanentlyRevoked.selector, c0, revokedSet));
+        oracle.registerProviderSetHash(c0, revokedSet);
+
+        // Re-binding is an explicit REGISTRAR act, and it works.
+        oracle.registerProviderSetHash(c0, DEFAULT_PROVIDER_SET_HASH);
+        vm.stopPrank();
+        assertTrue(oracle.isValidProviderSetHash(c0, DEFAULT_PROVIDER_SET_HASH));
+        _submitForAlice(0);
+    }
 }

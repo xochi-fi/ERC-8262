@@ -370,6 +370,58 @@ to the xochi-sdk raw-key loaders (`PrivateKeyLoader`, `loadLocalSigner`), which
 xochi-sdk documents as development-only. `make deploy-dry-run` always uses
 throwaway dev keys and cannot broadcast.
 
+## Rotating the provider config
+
+A new config (`updateProviderConfig`, CONFIG) starts with no provider sets bound.
+Every proof that carries `provider_set_hash` (0x01, 0x02, 0x07, 0x08, 0x09)
+under it reverts `InvalidProviderSetHash` until the REGISTRAR binds its sets,
+and `registerProviderSetHash` refuses a config that is not yet valid. So the
+REGISTRAR step always follows CONFIG's.
+
+1. **CONFIG** rotates. The expansion must list every provider whose keys sign
+   0x07 / 0x08 / 0x09 under the new config: a signer outside it reverts
+   `SignerProviderNotInConfig`.
+
+   ```bash
+   cast send "$ORACLE" "updateProviderConfig(bytes32,string,uint256[])" \
+     "$NEW_CONFIG_HASH" "$METADATA_URI" "[1,2,3]" --account config
+   ```
+
+2. **Compute the sets.** `H_provider_set(provider_ids, weights)` over the
+   new config's weights. Always include the config's canonical set
+   (`provider_ids` = the expansion in order, padded to 8), which every 0x09
+   proof carries, plus each single-provider witness that 0x01, 0x02, 0x07
+   and 0x08 provers use. `circuits/shared/src/providers.nr` has the vectors
+   for the testnet config; add a test vector for the new one the same way.
+
+3. **REGISTRAR** binds them (checks everything before broadcasting, skips sets
+   already bound, refuses a revoked one):
+
+   ```bash
+   CONFIG_HASH="$NEW_CONFIG_HASH" \
+   PROVIDER_SETS="provider-1-single=0x...,providers-1-2-3-canonical=0x..." \
+   forge script script/RegisterProviderSets.s.sol --rpc-url <rpc> --account registrar \
+     --sender "$REGISTRAR_ADDRESS" --broadcast
+   ```
+
+   Behind the Timelock this is a 24 h (HIGH) operation, while the rotation
+   itself is 6 h (LOW). Schedule `registerProviderSetHash` as soon as the
+   rotation executes, or expect up to 24 h in which the new config accepts no
+   provider-set-carrying proof. Proofs under the previous config keep working
+   meanwhile, since it stays valid until revoked.
+
+4. Update `providerSetHashes` in `deployments/config/<chainId>.json` and
+   re-run `RecordDeployment.s.sol` so consumers see the new sets.
+
+Revoking a set (`revokeProviderSetHash`) is permanent: the pair can never be
+registered again, and a mistaken revocation rolls forward with a new config.
+It blocks new submissions only. Attestations already issued under the set stay
+live until they expire unless the GUARDIAN calls `invalidateAttestation` on
+each (each attestation records its `providerSetHash`). If a config is evicted
+from the 256-entry history and later re-registered, its old bindings do not
+come back (they are scoped to a per-config generation), but its revocations
+still hold.
+
 ## Redeploying
 
 A public-input layout change or an Oracle code change needs a fresh deployment
@@ -399,7 +451,7 @@ over. The places that pin the v1 Oracle today:
 | ---- | ----- | ------ |
 | ERC-8262 | `deployments/config/{84532,11155111}.json` `deploySalt`; `deployments/{84532,11155111}.json`; this runbook's v1 holder tables | New salt; re-run Deploy, Bootstrap (registers the provider sets), RecordDeployment; re-publish credential roots |
 | xochi-fi/xochi-sdk | `packages/sdk/src/deployments.published.ts` (`PUBLISHED_DEPLOYMENTS`, both chains) and `packages/sdk/test/deployments.test.ts` | New Oracle (and SettlementRegistry, verifier router) addresses; read `providerConfig.providerSetHashes` from schema 2 |
-| xochi-fi/xochi-sdk | `packages/sdk/src/abis.ts` and the typed errors | Add `registerProviderSetHash`, `revokeProviderSetHash`, `isValidProviderSetHash`, `InvalidProviderSetHash(bytes32,bytes32)`, `MultiProviderRequired(uint8,uint8,uint8)`, events `ProviderSetHashRegistered` / `ProviderSetHashRevoked`; map the two errors like `SignedSignalsRequiredError` |
+| xochi-fi/xochi-sdk | `packages/sdk/src/abis.ts` and the typed errors | Add `registerProviderSetHash`, `revokeProviderSetHash`, `isValidProviderSetHash`, `isRevokedProviderSetHash`, errors `InvalidProviderSetHash(bytes32,bytes32)`, `ProviderSetPermanentlyRevoked(bytes32,bytes32)`, `SignerProviderNotInConfig(uint256,bytes32)`, `MultiProviderRequired(uint8,uint8,uint8)`, events `ProviderSetHashRegistered` / `ProviderSetHashRevoked`; map the submission errors like `SignedSignalsRequiredError` |
 | xochi-fi/xochi-sdk | ProofBundler (#320) and tier-proof callers | Never submit 0x07 for US/SG/UAE (it now reverts); strict jurisdictions need 0x09 with M >= 2. Keep `TIER_PROVIDER_SET_HASH` (`0x14b6...94b2`) in the Oracle's registered sets, or register the set the SDK uses |
 | xochi-fi/xochi-sdk | `packages/issuer` (`config.deployment.contracts.ERC8262Oracle`; `test/store.test.ts`) | Point the issuer's deployment at the new Oracle; republish credential roots there |
 | xochi-fi/xochi-sdk | `packages/widget/src/credential/` tests (`settings.test.ts`, `OracleReceipt.test.tsx`, `receipt.rpc.test.ts`) | Update the pinned testnet Oracle address |
