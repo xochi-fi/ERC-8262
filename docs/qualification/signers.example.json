@@ -1,0 +1,92 @@
+{
+  "rpc": {
+    "84532": "https://sepolia.base.org",
+    "11155111": "https://sepolia.gateway.tenderly.co"
+  },
+  "keystores": {
+    "dir": "<keystore dir>",
+    "passwordFile": "<keystore password file>",
+    "submitter": "qualifier",
+    "registrar": "registrar",
+    "guardian": "guardian"
+  },
+  "signers": {
+    "p1": {
+      "providerId": 1,
+      "chainId": 84532,
+      "oracle": "0xC07a6Cb873135474674c3eFb4769573583558386",
+      "command": [
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "<user>@<provider-1-host>",
+        "<remote command that POSTs stdin to the provider-1 daemon's {route} with its bearer key and prints the JSON response>"
+      ],
+      "daemonRef": "<40-hex xochi-sdk commit the daemon runs>"
+    },
+    "p1old": {
+      "providerId": 1,
+      "chainId": 84532,
+      "oracle": "0xC07a6Cb873135474674c3eFb4769573583558386",
+      "http": "http://127.0.0.1:8561",
+      "apiKeyFile": "<signals API key file>",
+      "daemonRef": "<40-hex xochi-sdk commit the daemon runs>"
+    },
+    "p2": {
+      "providerId": 2,
+      "chainId": 84532,
+      "oracle": "0xC07a6Cb873135474674c3eFb4769573583558386",
+      "http": "http://127.0.0.1:8562",
+      "apiKeyFile": "<signals API key file>",
+      "daemonRef": "<40-hex xochi-sdk commit the daemon runs>"
+    },
+    "p3": {
+      "providerId": 3,
+      "chainId": 84532,
+      "oracle": "0xC07a6Cb873135474674c3eFb4769573583558386",
+      "http": "http://127.0.0.1:8563",
+      "apiKeyFile": "<signals API key file>",
+      "daemonRef": "<40-hex xochi-sdk commit the daemon runs>"
+    },
+    "p2rot": {
+      "providerId": 2,
+      "chainId": 84532,
+      "oracle": "0xC07a6Cb873135474674c3eFb4769573583558386",
+      "http": "http://127.0.0.1:8564",
+      "apiKeyFile": "<signals API key file>",
+      "daemonRef": "<40-hex xochi-sdk commit the daemon runs>"
+    },
+    "p2s": {
+      "providerId": 2,
+      "chainId": 11155111,
+      "oracle": "0xC07a6Cb873135474674c3eFb4769573583558386",
+      "http": "http://127.0.0.1:8572",
+      "apiKeyFile": "<signals API key file>",
+      "daemonRef": "<40-hex xochi-sdk commit the daemon runs>"
+    },
+    "p3s": {
+      "providerId": 3,
+      "chainId": 11155111,
+      "oracle": "0xC07a6Cb873135474674c3eFb4769573583558386",
+      "http": "http://127.0.0.1:8573",
+      "apiKeyFile": "<signals API key file>",
+      "daemonRef": "<40-hex xochi-sdk commit the daemon runs>"
+    },
+    "p2alt": {
+      "providerId": 2,
+      "chainId": 84532,
+      "oracle": "0xD70b6e1CB23A9A91f5A1fC287b148bb3Ebf4DC9e",
+      "http": "http://127.0.0.1:8582",
+      "apiKeyFile": "<signals API key file>",
+      "daemonRef": "<40-hex xochi-sdk commit the daemon runs>"
+    },
+    "p3alt": {
+      "providerId": 3,
+      "chainId": 84532,
+      "oracle": "0xD70b6e1CB23A9A91f5A1fC287b148bb3Ebf4DC9e",
+      "http": "http://127.0.0.1:8583",
+      "apiKeyFile": "<signals API key file>",
+      "daemonRef": "<40-hex xochi-sdk commit the daemon runs>"
+    }
+  }
+}

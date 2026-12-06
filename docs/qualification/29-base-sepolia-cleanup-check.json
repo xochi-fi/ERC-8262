@@ -1,0 +1,105 @@
+{
+  "chainId": 84532,
+  "oracle": "0xC07a6Cb873135474674c3eFb4769573583558386",
+  "submitter": "0x30B4dbC3264aeCdc6ccA4648f3C682412860804F",
+  "xochiSdkCommit": "7f76420f2afaebde9f7628ecfb53c760c257b658",
+  "daemonRefs": {
+    "p1": "c1163a3d693bd10ab67d3a3ae32e96eb184aabce",
+    "p1old": "49c975b116d9d016e65fa2c7228721cf8c0a953d",
+    "p2": "49c975b116d9d016e65fa2c7228721cf8c0a953d",
+    "p3": "49c975b116d9d016e65fa2c7228721cf8c0a953d",
+    "p2rot": "49c975b116d9d016e65fa2c7228721cf8c0a953d",
+    "p2s": "49c975b116d9d016e65fa2c7228721cf8c0a953d",
+    "p3s": "49c975b116d9d016e65fa2c7228721cf8c0a953d",
+    "p2alt": "49c975b116d9d016e65fa2c7228721cf8c0a953d",
+    "p3alt": "49c975b116d9d016e65fa2c7228721cf8c0a953d"
+  },
+  "signers": {
+    "p1": "0x304c6649b766797ff9be48b538458543ff2063ac0cce009bf4cda198cac6ad33",
+    "p1old": "0x0c627941eac4571b4134346107702976522b66fc804ace87c4a6cc288cdbfe5f",
+    "p2": "0x2d5a39cd07a56c8c4d25e28d22c74359808a81806f3dc00cd8df0a955741cb07",
+    "p3": "0x22fe804d6ae7cb25191f33df6e85fb80ce2f70691b0b2083421d02ac1e48e522",
+    "p2rot": "0x2cea550c05346cb0d8ee9162e4fa1a506bf967f79c1c45d7f461c0f3b19e3a15",
+    "p2s": "0x2d5a39cd07a56c8c4d25e28d22c74359808a81806f3dc00cd8df0a955741cb07",
+    "p3s": "0x22fe804d6ae7cb25191f33df6e85fb80ce2f70691b0b2083421d02ac1e48e522",
+    "p2alt": "0x2d5a39cd07a56c8c4d25e28d22c74359808a81806f3dc00cd8df0a955741cb07",
+    "p3alt": "0x22fe804d6ae7cb25191f33df6e85fb80ce2f70691b0b2083421d02ac1e48e522"
+  },
+  "finishedAt": "2026-12-06T18:56:16.965Z",
+  "results": [
+    {
+      "id": "C1",
+      "criterion": "duplicate",
+      "title": "0x09 provider 1 twice (current + pre-rotation key), US",
+      "expected": "DuplicateSignerProvider(1)",
+      "observed": "eth_call: DuplicateSignerProvider(1)",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "S1",
+      "criterion": "setup",
+      "title": "registerSignerPubkeyHash(p2rot 0x2cea550c05346cb0d8ee9162e4fa1a506bf967f79c1c45d7f461c0f3b19e3a15, 2)",
+      "expected": "status 1",
+      "observed": "status 1",
+      "outcome": "pass",
+      "tx": "0x3b2fbcb48ec388eebbcc79ca0f31cb14793b548b0ffc0a6354a5790794ecefbc",
+      "path": "admin"
+    },
+    {
+      "id": "C2",
+      "criterion": "duplicate",
+      "title": "0x09 provider 2 twice (registered key + rotation key), US",
+      "expected": "DuplicateSignerProvider(2)",
+      "observed": "eth_call: DuplicateSignerProvider(2)",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "C3",
+      "criterion": "duplicate",
+      "title": "0x09 same signer id in slots 0 and 1: SDK builder",
+      "expected": "duplicate signerPubkeyHash",
+      "observed": "slot 1: duplicate signerPubkeyHash 0x2d5a39cd07a56c8c4d25e28d22c74359808a81806f3dc00cd8df0a955741cb07 across active slots",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "C4",
+      "criterion": "duplicate",
+      "title": "0x09 same signer id in slots 0 and 1: witness",
+      "expected": "duplicate signer across active slots",
+      "observed": "Circuit execution failed: duplicate signer across active slots",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "C5",
+      "criterion": "duplicate",
+      "title": "0x09 {p2, p3} proof with slot 1 hash set to slot 0's: Oracle",
+      "expected": "DuplicateSigner(",
+      "observed": "eth_call: DuplicateSigner(0x2d5a39cd07a56c8c4d25e28d22c74359808a81806f3dc00cd8df0a955741cb07)",
+      "outcome": "pass",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "S2",
+      "criterion": "setup",
+      "title": "revokeSignerPubkeyHash(p2rot 0x2cea550c05346cb0d8ee9162e4fa1a506bf967f79c1c45d7f461c0f3b19e3a15)",
+      "expected": "status 1",
+      "observed": "status 1",
+      "outcome": "pass",
+      "tx": "0x1041c5c45c29abb851d7dfa9a1d2b6fd4f49e81dfe957d1811bff564e7e8b4d0",
+      "path": "admin"
+    },
+    {
+      "id": "S2b",
+      "criterion": "setup",
+      "title": "p2rot 0x2cea550c05346cb0d8ee9162e4fa1a506bf967f79c1c45d7f461c0f3b19e3a15 revoked at the end of the run: signerProvider",
+      "expected": "0",
+      "observed": "0",
+      "outcome": "pass",
+      "path": "admin"
+    }
+  ]
+}
