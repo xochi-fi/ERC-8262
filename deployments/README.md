@@ -84,9 +84,11 @@ Keys are emitted in alphabetical order. Addresses are EIP-55 checksummed; bytes3
 values are lowercase `0x` hex. A field is only ever added in a later schema
 version, never renamed or removed without bumping `schemaVersion`.
 
-The committed `84532.json` and `11155111.json` are schema version 1: they record the
-`erc8262-testnet-v1` Oracle, which predates the provider-set registry and so has no
-`providerSetHashes`. A redeploy of the current Oracle rewrites them at version 2.
+The committed `84532.json` and `11155111.json` are schema version 2 and record
+the `erc8262-testnet-v2` Oracle. The `erc8262-testnet-v1` Oracle
+(`0xC07a6Cb873135474674c3eFb4769573583558386`, schema 1, no provider-set
+registry) is still deployed but no longer recorded here; its files are in git
+history.
 
 Credential roots are not in this file: each lives 48 hours and is replaced by a
 new one, so read the Oracle's `CredentialRootPublished` events (see
