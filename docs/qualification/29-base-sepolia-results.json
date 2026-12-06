@@ -1,0 +1,494 @@
+{
+  "chainId": 84532,
+  "oracle": "0xC07a6Cb873135474674c3eFb4769573583558386",
+  "submitter": "0x30B4dbC3264aeCdc6ccA4648f3C682412860804F",
+  "signers": {
+    "p1": "0x304c6649b766797ff9be48b538458543ff2063ac0cce009bf4cda198cac6ad33",
+    "p1old": "0x0c627941eac4571b4134346107702976522b66fc804ace87c4a6cc288cdbfe5f",
+    "p2": "0x2d5a39cd07a56c8c4d25e28d22c74359808a81806f3dc00cd8df0a955741cb07",
+    "p3": "0x22fe804d6ae7cb25191f33df6e85fb80ce2f70691b0b2083421d02ac1e48e522",
+    "p2rot": "0x2cea550c05346cb0d8ee9162e4fa1a506bf967f79c1c45d7f461c0f3b19e3a15",
+    "p2s": "0x2d5a39cd07a56c8c4d25e28d22c74359808a81806f3dc00cd8df0a955741cb07",
+    "p3s": "0x22fe804d6ae7cb25191f33df6e85fb80ce2f70691b0b2083421d02ac1e48e522",
+    "p2alt": "0x2d5a39cd07a56c8c4d25e28d22c74359808a81806f3dc00cd8df0a955741cb07",
+    "p3alt": "0x22fe804d6ae7cb25191f33df6e85fb80ce2f70691b0b2083421d02ac1e48e522"
+  },
+  "finishedAt": "2026-12-06T18:44:17.276Z",
+  "results": [
+    {
+      "id": "A1",
+      "criterion": "single",
+      "title": "0x07 provider 2 alone, EU (floor 1)",
+      "expected": "accepted",
+      "observed": "status 1, attestation live",
+      "outcome": "pass",
+      "tx": "0x09e24ffc3248c0c224ead84bc8df449278f20742740ace6ee221e8598b3460f9",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "A1b",
+      "criterion": "single",
+      "title": "checkCompliance(EU) after A1",
+      "expected": "true",
+      "observed": "true",
+      "outcome": "pass",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "A2",
+      "criterion": "single",
+      "title": "0x07 p2 alone, US: typed slot only",
+      "expected": "accepted",
+      "observed": "status 1, attestation live",
+      "outcome": "pass",
+      "tx": "0xe7c3f16c76417fd34e4ddc5f8d30c2f0c91963cd68c46b611e38ab35ccee0d28",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "A2b",
+      "criterion": "single",
+      "title": "checkCompliance(US) after A2 (one provider alone)",
+      "expected": "false",
+      "observed": "false",
+      "outcome": "pass",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "A3",
+      "criterion": "single",
+      "title": "0x07 p3 alone, SG: typed slot only",
+      "expected": "accepted",
+      "observed": "status 1, attestation live",
+      "outcome": "pass",
+      "tx": "0x0487bca0148039f5996811bc9a89cbba89213e45ecfe1c5e9892a3847744a993",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "A3b",
+      "criterion": "single",
+      "title": "checkCompliance(SG) after A3 (one provider alone)",
+      "expected": "false",
+      "observed": "false",
+      "outcome": "pass",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "B1",
+      "criterion": "quorum",
+      "title": "0x09 2-of-3 {p1,p2} US",
+      "expected": "accepted",
+      "observed": "status 1, attestation live",
+      "outcome": "pass",
+      "tx": "0xe85fc0cfac1f8f097576e2e922bc809ec676690502981fda169c16a2d7ab6cff",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "B2",
+      "criterion": "quorum",
+      "title": "0x09 2-of-3 {p1,p3} US",
+      "expected": "accepted",
+      "observed": "status 1, attestation live",
+      "outcome": "pass",
+      "tx": "0x35fffa9af71f78184866a9791b947d6d279d48e3de426fcd9f33e2b82c8b159f",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "B3",
+      "criterion": "quorum",
+      "title": "0x09 2-of-3 {p2,p3} US",
+      "expected": "accepted",
+      "observed": "status 1, attestation live",
+      "outcome": "pass",
+      "tx": "0x9f379142d4c54c5600ad38f09a5373abd280d6641c945f4739cea5d290921632",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "B4",
+      "criterion": "quorum",
+      "title": "checkCompliance(US) after the pairs",
+      "expected": "true",
+      "observed": "true",
+      "outcome": "pass",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "B5",
+      "criterion": "quorum",
+      "title": "0x09 2-of-3 {p1,p2} SG",
+      "expected": "accepted",
+      "observed": "status 1, attestation live",
+      "outcome": "pass",
+      "tx": "0xf2e5174bf615fc340709f9761cbf5454e0cb1939c0c779791fcb7241c5cdae54",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "B6",
+      "criterion": "quorum",
+      "title": "0x09 2-of-3 {p1,p3} SG",
+      "expected": "accepted",
+      "observed": "status 1, attestation live",
+      "outcome": "pass",
+      "tx": "0x50632f3aca80cce5de6e7ca05f5fce5c18e6a6355a5047ccd0d2e5cb67b6687e",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "B7",
+      "criterion": "quorum",
+      "title": "0x09 2-of-3 {p2,p3} SG",
+      "expected": "accepted",
+      "observed": "status 1, attestation live",
+      "outcome": "pass",
+      "tx": "0xad176a0a60fefb19c394252e44a6ee341c174d1674cabadd1b84da38b9ad4602",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "B8",
+      "criterion": "quorum",
+      "title": "checkCompliance(SG) after the pairs",
+      "expected": "true",
+      "observed": "true",
+      "outcome": "pass",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "B9",
+      "criterion": "quorum",
+      "title": "0x09 all three active, M=2, US",
+      "expected": "accepted",
+      "observed": "status 1, attestation live",
+      "outcome": "pass",
+      "tx": "0x74309c9118ea84541f5cf9fbb60063d37248dd3b1ed98b1be26409d5c3c3bd3c",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "B10",
+      "criterion": "single",
+      "title": "0x09 p1 alone, M=1, US",
+      "expected": "BelowJurisdictionMinProviders(1, 1, 2)",
+      "observed": "eth_call: BelowJurisdictionMinProviders(1, 1, 2)",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "B11",
+      "criterion": "single",
+      "title": "0x09 p2 alone, M=1, SG",
+      "expected": "BelowJurisdictionMinProviders(3, 1, 2)",
+      "observed": "eth_call: BelowJurisdictionMinProviders(3, 1, 2)",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "B12",
+      "criterion": "single",
+      "title": "control: 0x09 p1 alone, M=1, EU (floor 1)",
+      "expected": "success (eth_call)",
+      "observed": "eth_call on 84532: success",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "B13",
+      "criterion": "single",
+      "title": "0x09 p1 alone claiming M=2, US: witness",
+      "expected": "fewer active signers than threshold_m",
+      "observed": "Circuit execution failed: fewer active signers than threshold_m",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "C1",
+      "criterion": "duplicate",
+      "title": "0x09 provider 1 twice (current + pre-rotation key), US",
+      "expected": "DuplicateSignerProvider(1)",
+      "observed": "eth_call: DuplicateSignerProvider(1)",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "S1",
+      "criterion": "setup",
+      "title": "registerSignerPubkeyHash(p2rot 0x2cea550c05346cb0d8ee9162e4fa1a506bf967f79c1c45d7f461c0f3b19e3a15, 2)",
+      "expected": "status 1",
+      "observed": "status 1",
+      "outcome": "pass",
+      "tx": "0xb9c46f81a725c45a42d438389796998d321dea54427937ba9061dd12b2827258",
+      "path": "admin"
+    },
+    {
+      "id": "C2",
+      "criterion": "duplicate",
+      "title": "0x09 provider 2 twice (registered key + rotation key), US",
+      "expected": "DuplicateSignerProvider(2)",
+      "observed": "eth_call: DuplicateSignerProvider(2)",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "C3",
+      "criterion": "duplicate",
+      "title": "0x09 same signer id in slots 0 and 1: SDK builder",
+      "expected": "duplicate signerPubkeyHash",
+      "observed": "slot 1: duplicate signerPubkeyHash 0x2d5a39cd07a56c8c4d25e28d22c74359808a81806f3dc00cd8df0a955741cb07 across active slots",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "C4",
+      "criterion": "duplicate",
+      "title": "0x09 same signer id in slots 0 and 1: witness",
+      "expected": "duplicate signer across active slots",
+      "observed": "Circuit execution failed: duplicate signer across active slots",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "C5",
+      "criterion": "duplicate",
+      "title": "0x09 B3 proof with slot 1 hash set to slot 0's: Oracle",
+      "expected": "DuplicateSigner(",
+      "observed": "eth_call: DuplicateSigner(0x2d5a39cd07a56c8c4d25e28d22c74359808a81806f3dc00cd8df0a955741cb07)",
+      "outcome": "pass",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "D1",
+      "criterion": "rotation",
+      "title": "0x09 {p1, p2rot} US with the rotation key registered",
+      "expected": "accepted",
+      "observed": "status 1, attestation live",
+      "outcome": "pass",
+      "tx": "0x261c8a3c03a49c0b6cc62babf6835764979073fe1ef8a713bb637c4863a08229",
+      "path": "raw witness"
+    },
+    {
+      "id": "D2",
+      "criterion": "rotation",
+      "title": "0x09 {p1, p2rot} US, held, before revocation",
+      "expected": "success (eth_call)",
+      "observed": "eth_call on 84532: success",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "S2",
+      "criterion": "setup",
+      "title": "revokeSignerPubkeyHash(p2rot 0x2cea550c05346cb0d8ee9162e4fa1a506bf967f79c1c45d7f461c0f3b19e3a15)",
+      "expected": "status 1",
+      "observed": "status 1",
+      "outcome": "pass",
+      "tx": "0xcde9f22bb14d7dd8a8b30fa744890a1e4db3d43569c2722d0e9087db31c6a09e",
+      "path": "admin"
+    },
+    {
+      "id": "D3",
+      "criterion": "rotation",
+      "title": "0x09 held {p1, p2rot} proof after revocation",
+      "expected": "InvalidSignerPubkeyHash(0x2cea550c05346cb0d8ee9162e4fa1a506bf967f79c1c45d7f461c0f3b19e3a15",
+      "observed": "eth_call: InvalidSignerPubkeyHash(0x2cea550c05346cb0d8ee9162e4fa1a506bf967f79c1c45d7f461c0f3b19e3a15)",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "D4",
+      "criterion": "rotation",
+      "title": "0x09 fresh {p1, p2rot} proof after revocation",
+      "expected": "InvalidSignerPubkeyHash(0x2cea550c05346cb0d8ee9162e4fa1a506bf967f79c1c45d7f461c0f3b19e3a15",
+      "observed": "eth_call: InvalidSignerPubkeyHash(0x2cea550c05346cb0d8ee9162e4fa1a506bf967f79c1c45d7f461c0f3b19e3a15)",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "D5",
+      "criterion": "rotation",
+      "title": "0x07 p2rot alone, EU, after revocation",
+      "expected": "InvalidSignerPubkeyHash(0x2cea550c05346cb0d8ee9162e4fa1a506bf967f79c1c45d7f461c0f3b19e3a15",
+      "observed": "eth_call: InvalidSignerPubkeyHash(0x2cea550c05346cb0d8ee9162e4fa1a506bf967f79c1c45d7f461c0f3b19e3a15)",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "D6",
+      "criterion": "rotation",
+      "title": "observation: {p1old, p2} US (provider 1's pre-rotation key is not yet revoked)",
+      "expected": "success (eth_call)",
+      "observed": "eth_call on 84532: success",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "S3",
+      "criterion": "setup",
+      "title": "denyProvider(3)",
+      "expected": "status 1",
+      "observed": "status 1",
+      "outcome": "pass",
+      "tx": "0x93939d15c432aeee29bc43e6f7add7f1b35358a43034c3fa5a7f47038aa09631",
+      "path": "admin"
+    },
+    {
+      "id": "E1",
+      "criterion": "denial",
+      "title": "0x09 {p2, p3} US while provider 3 is denied",
+      "expected": "ProviderDenied(3)",
+      "observed": "eth_call: ProviderDenied(3)",
+      "outcome": "pass",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "E2",
+      "criterion": "denial",
+      "title": "0x09 {p1, p2} US while provider 3 is denied (config includes 3)",
+      "expected": "ProviderDenied(3)",
+      "observed": "eth_call: ProviderDenied(3)",
+      "outcome": "pass",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "E3",
+      "criterion": "denial",
+      "title": "0x07 p2 EU while provider 3 is denied (config includes 3)",
+      "expected": "ProviderDenied(3)",
+      "observed": "eth_call: ProviderDenied(3)",
+      "outcome": "pass",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "S4",
+      "criterion": "setup",
+      "title": "undenyProvider(3)",
+      "expected": "status 1",
+      "observed": "status 1",
+      "outcome": "pass",
+      "tx": "0xe9daebec5304d8966de14a79b3cf357a9f4f5ef4656897ea64aeda80a3d72927",
+      "path": "admin"
+    },
+    {
+      "id": "E4",
+      "criterion": "denial",
+      "title": "0x09 {p2, p3} US after undeny (same proof as E1)",
+      "expected": "success (eth_call)",
+      "observed": "eth_call on 84532: success",
+      "outcome": "pass",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "F1",
+      "criterion": "drift",
+      "title": "0x09 {p2, p3} US submitted with another providerSetHash",
+      "expected": "PublicInputMismatch",
+      "observed": "eth_call: PublicInputMismatch()",
+      "outcome": "pass",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "F2",
+      "criterion": "drift",
+      "title": "0x07 p2 EU submitted with another providerSetHash",
+      "expected": "PublicInputMismatch",
+      "observed": "eth_call: PublicInputMismatch()",
+      "outcome": "pass",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "F3",
+      "criterion": "drift",
+      "title": "0x09 {p2, p3} US signed and proved over an unregistered config hash",
+      "expected": "InvalidConfigHash(0x0000000000000000000000000000000000000000000000000000000000c0ff1e",
+      "observed": "eth_call: InvalidConfigHash(0x0000000000000000000000000000000000000000000000000000000000c0ff1e)",
+      "outcome": "pass",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "F4",
+      "criterion": "drift",
+      "title": "0x07 p2 EU over an unregistered config hash: witness",
+      "expected": "Config hash mismatch",
+      "observed": "Circuit execution failed: Config hash mismatch",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "G1",
+      "criterion": "binding",
+      "title": "0x09 {p2, p3} signed and proved for chain 11155111, submitted on 84532",
+      "expected": "PublicInputMismatch",
+      "observed": "eth_call: PublicInputMismatch()",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "G2",
+      "criterion": "binding",
+      "title": "same G1 proof on its own chain (Sepolia Oracle)",
+      "expected": "success (eth_call)",
+      "observed": "eth_call on 11155111: success",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "G3",
+      "criterion": "binding",
+      "title": "0x07 p2 signed and proved for chain 11155111, submitted on 84532",
+      "expected": "PublicInputMismatch",
+      "observed": "eth_call: PublicInputMismatch()",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "G4",
+      "criterion": "binding",
+      "title": "0x09 {p2, p3} signed and proved for Oracle 0xD70b6e1CB23A9A91f5A1fC287b148bb3Ebf4DC9e, submitted to 0xC07a6Cb873135474674c3eFb4769573583558386",
+      "expected": "PublicInputMismatch",
+      "observed": "eth_call: PublicInputMismatch()",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "G5",
+      "criterion": "binding",
+      "title": "0x07 p2 signed and proved for the alternate Oracle",
+      "expected": "PublicInputMismatch",
+      "observed": "eth_call: PublicInputMismatch()",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "G6",
+      "criterion": "binding",
+      "title": "provider 1 daemon (84532) asked to sign for chain 11155111",
+      "expected": "CHAIN_MISMATCH",
+      "observed": "{\"error\":\"chainId 11155111 is not the pinned chain 84532\",\"code\":\"CHAIN_MISMATCH\"}",
+      "outcome": "pass",
+      "path": "daemon"
+    },
+    {
+      "id": "G7",
+      "criterion": "binding",
+      "title": "provider 1 daemon asked to sign for the alternate Oracle",
+      "expected": "ORACLE_MISMATCH",
+      "observed": "{\"error\":\"oracleAddress is not the pinned Oracle\",\"code\":\"ORACLE_MISMATCH\"}",
+      "outcome": "pass",
+      "path": "daemon"
+    },
+    {
+      "id": "G8",
+      "criterion": "binding",
+      "title": "provider 2 daemon (84532) asked to sign for chain 11155111",
+      "expected": "CHAIN_MISMATCH",
+      "observed": "403 {\"error\":\"chainId 11155111 is not the pinned chain 84532\",\"code\":\"CHAIN_MISMATCH\"}",
+      "outcome": "pass",
+      "path": "daemon"
+    },
+    {
+      "id": "G9",
+      "criterion": "binding",
+      "title": "0x09 {p1, p3} US bound to 84532 and this Oracle",
+      "expected": "accepted",
+      "observed": "status 1, attestation live",
+      "outcome": "pass",
+      "tx": "0xeda2851c17209f2c9030c12ab3ad637432ffad66ba30964897f8d92696a3069a",
+      "path": "ProofBundler"
+    }
+  ]
+}
