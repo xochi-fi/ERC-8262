@@ -86,13 +86,13 @@ abstract contract RecordLogic is DeployLogic {
     function _registeredProviderSets(ERC8262Oracle oracle, ChainConfig memory cfg)
         internal
         view
-        returns (bytes32[] memory)
+        returns (ProviderSet[] memory)
     {
         uint256 registered;
         for (uint256 i; i < cfg.providerSetHashes.length; i++) {
-            if (oracle.isValidProviderSetHash(cfg.initialConfigHash, cfg.providerSetHashes[i])) registered++;
+            if (oracle.isValidProviderSetHash(cfg.initialConfigHash, cfg.providerSetHashes[i].hash)) registered++;
         }
-        if (registered == 0) return new bytes32[](0);
+        if (registered == 0) return new ProviderSet[](0);
         require(
             registered == cfg.providerSetHashes.length,
             "provider sets partially registered on-chain; finish Bootstrap first"
@@ -137,8 +137,11 @@ abstract contract RecordLogic is DeployLogic {
         vm.serializeAddress("roles", "config", roles.config);
         string memory rolesJson = vm.serializeAddress("roles", "guardian", roles.guardian);
 
+        vm.serializeJson(
+            "providerConfig",
+            string.concat("{\"providerSetHashes\":", _providerSetsJson(_registeredProviderSets(d.oracle, cfg)), "}")
+        );
         vm.serializeBytes32("providerConfig", "configHash", cfg.initialConfigHash);
-        vm.serializeBytes32("providerConfig", "providerSetHashes", _registeredProviderSets(d.oracle, cfg));
         string memory pcJson = vm.serializeUint("providerConfig", "providerIds", cfg.providerIds);
 
         string memory root = "deployment";
@@ -156,6 +159,17 @@ abstract contract RecordLogic is DeployLogic {
         vm.writeJson(vm.serializeString(root, "providerConfig", pcJson), path);
         vm.writeLine(path, ""); // trailing newline
         console.log("Wrote", path);
+    }
+
+    function _providerSetsJson(ProviderSet[] memory sets) internal returns (string memory arr) {
+        arr = "[";
+        for (uint256 i; i < sets.length; i++) {
+            string memory key = string.concat("provider-set-", vm.toString(i));
+            vm.serializeBytes32(key, "hash", sets[i].hash);
+            string memory obj = vm.serializeString(key, "label", sets[i].label);
+            arr = string.concat(arr, i == 0 ? "" : ",", obj);
+        }
+        arr = string.concat(arr, "]");
     }
 
     function _providersJson(ProviderKeys[] memory p) internal returns (string memory arr) {

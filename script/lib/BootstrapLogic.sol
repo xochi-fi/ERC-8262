@@ -150,12 +150,12 @@ abstract contract BootstrapLogic is DeploymentConfig {
     ///      provider_set_hash (0x01, 0x02, 0x07, 0x08, 0x09) are refused until their set is bound.
     function _registerProviderSets(ERC8262Oracle oracle, ChainConfig memory cfg, bool mayWrite, bool write) internal {
         for (uint256 i; i < cfg.providerSetHashes.length; i++) {
-            bytes32 setHash = cfg.providerSetHashes[i];
+            bytes32 setHash = cfg.providerSetHashes[i].hash;
             if (!oracle.isValidProviderSetHash(cfg.initialConfigHash, setHash)) {
                 require(mayWrite, "provider set hash is not registered (revoked?); not restoring");
                 if (write) oracle.registerProviderSetHash(cfg.initialConfigHash, setHash);
             }
-            if (write) console.log("Provider set hash:", vm.toString(setHash));
+            if (write) console.log("Provider set", cfg.providerSetHashes[i].label, vm.toString(setHash));
         }
     }
 
@@ -202,7 +202,7 @@ abstract contract BootstrapLogic is DeploymentConfig {
         }
         for (uint256 i; i < cfg.providerSetHashes.length; i++) {
             require(
-                oracle.isValidProviderSetHash(cfg.initialConfigHash, cfg.providerSetHashes[i]),
+                oracle.isValidProviderSetHash(cfg.initialConfigHash, cfg.providerSetHashes[i].hash),
                 "post-bootstrap: provider set hash"
             );
         }

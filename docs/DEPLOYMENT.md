@@ -195,6 +195,8 @@ first (`set -a; source .env; set +a`).
    Reads the Oracle address from `deployments/<chainId>.json` (override with
    `ORACLE_ADDRESS`). Besides the provider keys, thresholds and roots, it binds
    each `providerSetHashes` entry of the chain config to `initialConfigHash`
+   (provider 1's single-provider set and the config's canonical {1, 2, 3} set,
+   which 0x09 proofs carry; see `deployments/README.md`)
    (`registerProviderSetHash`); until then the Oracle refuses every proof that
    carries a `provider_set_hash` (0x01, 0x02, 0x07, 0x08, 0x09) with
    `InvalidProviderSetHash`. Then run `RecordDeployment.s.sol` again to fill

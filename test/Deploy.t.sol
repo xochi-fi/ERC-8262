@@ -71,7 +71,7 @@ contract ScriptHarness is RecordLogic, BootstrapLogic, PublishLogic {
         return _registeredProviders(oracle, _loadProviders(_loadChainConfig()));
     }
 
-    function registeredProviderSets(ERC8262Oracle oracle) external view returns (bytes32[] memory) {
+    function registeredProviderSets(ERC8262Oracle oracle) external view returns (ProviderSet[] memory) {
         return _registeredProviderSets(oracle, _loadChainConfig());
     }
 
@@ -99,6 +99,10 @@ abstract contract DeployScriptsBase is Test {
     bytes32 internal constant CONFIG_HASH = 0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405;
     /// @dev deployments/config/<chainId>.json providerSetHashes[0]: the SDK single-provider set.
     bytes32 internal constant PROVIDER_SET_HASH = 0x14b6becf762f80a24078e62fc9a7eca246b8e406d19962dda817b173f30a94b2;
+    /// @dev providerSetHashes[1]: the config's canonical set, expansion {1, 2, 3} under its weights
+    ///      (circuits/shared providers.nr vector); what COMPLIANCE_MULTI_SIGNED proofs carry.
+    bytes32 internal constant CANONICAL_PROVIDER_SET_HASH =
+        0x1e31e80def51dadadb4125509d0359354b07c3b09f6ff28f555e0db6ff236f5b;
 
     address internal deployer = makeAddr("deployer");
     address internal registrar = makeAddr("registrar");
@@ -196,6 +200,7 @@ contract DeployScriptsTest is DeployScriptsBase {
         }
         assertTrue(oracle.isValidReportingThreshold(bytes32(uint256(10000))));
         assertTrue(oracle.isValidProviderSetHash(CONFIG_HASH, PROVIDER_SET_HASH));
+        assertTrue(oracle.isValidProviderSetHash(CONFIG_HASH, CANONICAL_PROVIDER_SET_HASH));
 
         PublishLogic.Publication memory pub = _pub(2, _field(keccak256("root")));
         h.publish(oracle, pub, _sign(_credentialSignerKey(2), address(oracle), pub));
@@ -457,9 +462,12 @@ contract DeployScriptsTest is DeployScriptsBase {
         DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
         assertEq(h.registeredProviderSets(d.oracle).length, 0);
         h.bootstrap(d.oracle);
-        bytes32[] memory sets = h.registeredProviderSets(d.oracle);
-        assertEq(sets.length, 1);
-        assertEq(sets[0], PROVIDER_SET_HASH);
+        DeploymentConfig.ProviderSet[] memory sets = h.registeredProviderSets(d.oracle);
+        assertEq(sets.length, 2);
+        assertEq(sets[0].hash, PROVIDER_SET_HASH);
+        assertEq(sets[0].label, "provider-1-single");
+        assertEq(sets[1].hash, CANONICAL_PROVIDER_SET_HASH);
+        assertEq(sets[1].label, "providers-1-2-3-canonical");
     }
 
     function test_record_refusesPartialProviders() public {

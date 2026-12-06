@@ -24,8 +24,16 @@ abstract contract DeploymentConfig is Script {
         bytes32 initialConfigHash;
         uint256[] providerIds;
         /// @dev provider_set_hash values Bootstrap binds to `initialConfigHash`
-        bytes32[] providerSetHashes;
+        ProviderSet[] providerSetHashes;
         uint256[] reportingThresholds;
+    }
+
+    /// @dev One registered provider set. Fields in alphabetical order: forge decodes JSON
+    ///      objects by sorted key. `label` names the set (e.g. "provider-1-single",
+    ///      "providers-1-2-3-canonical"); `hash` is H_provider_set(provider_ids, weights).
+    struct ProviderSet {
+        bytes32 hash;
+        string label;
     }
 
     /// @dev Distinct holders of the deployer/owner key and the three operational roles.
@@ -112,7 +120,8 @@ abstract contract DeploymentConfig is Script {
         cfg.useTimelock = vm.envOr("USE_TIMELOCK", vm.parseJsonBool(json, ".useTimelock"));
         cfg.initialConfigHash = vm.parseJsonBytes32(json, ".initialConfigHash");
         cfg.providerIds = vm.parseJsonUintArray(json, ".providerIds");
-        cfg.providerSetHashes = vm.parseJsonBytes32Array(json, ".providerSetHashes");
+        ProviderSet[] memory sets = abi.decode(vm.parseJson(json, ".providerSetHashes"), (ProviderSet[]));
+        cfg.providerSetHashes = sets;
         cfg.reportingThresholds = vm.parseJsonUintArray(json, ".reportingThresholds");
 
         require(cfg.initialConfigHash != bytes32(0), "initialConfigHash must be non-zero");
@@ -122,10 +131,12 @@ abstract contract DeploymentConfig is Script {
         }
         require(cfg.providerSetHashes.length > 0, "providerSetHashes must be non-empty");
         for (uint256 i; i < cfg.providerSetHashes.length; i++) {
-            require(cfg.providerSetHashes[i] != bytes32(0), "providerSetHashes must be non-zero");
-            _requireField(cfg.providerSetHashes[i], "providerSetHashes");
+            bytes32 h = cfg.providerSetHashes[i].hash;
+            require(h != bytes32(0), "providerSetHashes must be non-zero");
+            require(bytes(cfg.providerSetHashes[i].label).length > 0, "providerSetHashes need a label");
+            _requireField(h, "providerSetHashes");
             for (uint256 j; j < i; j++) {
-                require(cfg.providerSetHashes[i] != cfg.providerSetHashes[j], "providerSetHashes must be distinct");
+                require(h != cfg.providerSetHashes[j].hash, "providerSetHashes must be distinct");
             }
         }
         require(cfg.providerIds.length > 0, "providerIds must be non-empty");

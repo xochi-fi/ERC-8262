@@ -26,7 +26,7 @@ script run against any other chain reverts with
 | `useTimelock`         | bool      | Deploy the Timelock and start the ownership handoff; `USE_TIMELOCK` overrides              |
 | `initialConfigHash`   | bytes32   | Provider weight config hash (Pedersen over the weights; the default is the SDK default, weights `[100, 0, ...]`) |
 | `providerIds`         | number[]  | Provider expansion of `initialConfigHash`; each ID also gets publisher / signer keys in Bootstrap |
-| `providerSetHashes`   | bytes32[] | `provider_set_hash` values Bootstrap binds to `initialConfigHash` (`registerProviderSetHash`); proofs of 0x01, 0x02, 0x07, 0x08 and 0x09 must carry one. The default `0x14b6...94b2` is the SDK's single-provider witness (provider 1, weight 100) |
+| `providerSetHashes`   | `{label, hash}`[] | `provider_set_hash` values Bootstrap binds to `initialConfigHash` (`registerProviderSetHash`); proofs of 0x01, 0x02, 0x07, 0x08 and 0x09 must carry one. `provider-1-single` (`0x14b6...94b2`) is the SDK's single-provider witness, Pedersen over `[1, 100, 0, ...]`. `providers-1-2-3-canonical` (`0x1e31...6f5b`) is the config's canonical set, Pedersen over `[1, 100, 2, 0, 3, 0, 0, ...]` (expansion {1, 2, 3} under the config weights `[100, 0, ...]`), which every 0x09 proof carries whichever providers sign (ERC-8262.md, "Which set a proof commits to") |
 | `reportingThresholds` | number[]  | PATTERN reporting thresholds registered by Bootstrap                                        |
 
 Addresses of key holders are never stored here; they come from env (see
@@ -63,7 +63,10 @@ Addresses of key holders are never stored here; they come from env (see
   "providerConfig": {
     "configHash": "0x...",
     "providerIds": [1, 2, 3],
-    "providerSetHashes": ["0x..."] // provider_set_hash values accepted under configHash; empty until Bootstrap
+    "providerSetHashes": [       // accepted under configHash; empty until Bootstrap
+      { "hash": "0x...", "label": "provider-1-single" },
+      { "hash": "0x...", "label": "providers-1-2-3-canonical" }  // what 0x09 proofs carry
+    ]
   },
   "reportingThresholds": [10000],
   "providers": [                 // empty until every configured provider is registered on-chain
