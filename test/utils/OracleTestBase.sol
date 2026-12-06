@@ -29,6 +29,8 @@ abstract contract OracleTestBase is ERC8262TestBase {
     bytes32 internal constant INITIAL_CONFIG = bytes32(uint256(keccak256("initial-config")) % FR_MODULUS);
     uint256 internal constant DEFAULT_PROVIDER_ID = 42;
     bytes32 internal constant DEFAULT_PROVIDER_SET_HASH = bytes32(uint256(0xaabb));
+    /// @dev provider_set_hash the RISK_SCORE / RISK_SCORE_SIGNED input builders emit.
+    bytes32 internal constant RISK_PROVIDER_SET_HASH = bytes32(uint256(0xeeff));
 
     /// @dev Deterministic test signing key for credential-root signatures (audit C-1).
     ///      Registered as the credential signer for `DEFAULT_PROVIDER_ID` in `_setUpOracle`.
@@ -46,17 +48,26 @@ abstract contract OracleTestBase is ERC8262TestBase {
     ///      different tests would collide.
     uint256 internal _proofNonce;
 
-    /// @dev Default 1-element provider expansion used by tests that do not exercise
-    ///      `denyProvider` semantics. Tests that need a different layout build their
-    ///      own array inline and pass it to the Oracle constructor directly.
+    /// @dev Default provider expansion: the attestation provider plus every provider the
+    ///      suites register signer keys to (1-5, 7, 9). The Oracle requires a signed proof's
+    ///      signer provider to be in its config's expansion (review F1). Tests that need a
+    ///      different layout build their own array inline.
     function _defaultProviders() internal pure returns (uint256[] memory ps) {
-        ps = new uint256[](1);
+        ps = new uint256[](8);
         ps[0] = DEFAULT_PROVIDER_ID;
+        ps[1] = 1;
+        ps[2] = 2;
+        ps[3] = 3;
+        ps[4] = 4;
+        ps[5] = 5;
+        ps[6] = 7;
+        ps[7] = 9;
     }
 
     /// @dev Standard setUp: deploy verifier + oracle, register the stub verifier for
     ///      every proof type (including signed variants), register the default reporting
-    ///      threshold (for PATTERN tests), and seed the default attestation provider's
+    ///      threshold (for PATTERN tests), bind the default compliance and risk provider
+    ///      sets to `INITIAL_CONFIG`, and seed the default attestation provider's
     ///      publisher and credential signing key.
     function _setUpOracle() internal {
         verifier = new ERC8262Verifier(owner);
@@ -67,10 +78,17 @@ abstract contract OracleTestBase is ERC8262TestBase {
 
         vm.startPrank(owner);
         oracle.registerReportingThreshold(bytes32(uint256(10000)));
+        _registerDefaultProviderSets(INITIAL_CONFIG);
         oracle.setProviderPublisher(DEFAULT_PROVIDER_ID, publisher);
         credentialSignerAddr = vm.addr(CREDENTIAL_SIGNER_KEY);
         oracle.setCredentialSigner(DEFAULT_PROVIDER_ID, credentialSignerAddr);
         vm.stopPrank();
+    }
+
+    /// @dev Bind both default provider sets to `configHash` (caller pranks a REGISTRAR).
+    function _registerDefaultProviderSets(bytes32 configHash) internal {
+        oracle.registerProviderSetHash(configHash, DEFAULT_PROVIDER_SET_HASH);
+        oracle.registerProviderSetHash(configHash, RISK_PROVIDER_SET_HASH);
     }
 
     // -------------------------------------------------------------------------
@@ -249,7 +267,7 @@ abstract contract OracleTestBase is ERC8262TestBase {
             bytes32(uint256(0)), // bound_upper
             bytes32(uint256(1)), // result
             configHash,
-            bytes32(uint256(0xeeff)), // provider_set_hash
+            RISK_PROVIDER_SET_HASH,
             bytes32(timestamp),
             bytes32(uint256(uint160(submitter)))
         );
@@ -271,7 +289,7 @@ abstract contract OracleTestBase is ERC8262TestBase {
             bytes32(boundUpper),
             bytes32(uint256(1)), // result
             configHash,
-            bytes32(uint256(0xeeff)), // provider_set_hash
+            RISK_PROVIDER_SET_HASH,
             bytes32(block.timestamp),
             bytes32(uint256(uint160(submitter)))
         );
@@ -315,7 +333,7 @@ abstract contract OracleTestBase is ERC8262TestBase {
             bytes32(uint256(0)), // bound_upper
             bytes32(uint256(1)), // result
             configHash,
-            bytes32(uint256(0xeeff)), // provider_set_hash
+            RISK_PROVIDER_SET_HASH,
             bytes32(timestamp),
             signerPubkeyHash,
             bytes32(block.chainid),

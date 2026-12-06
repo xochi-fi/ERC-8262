@@ -8,6 +8,7 @@ import {DeployLogic} from "../script/lib/DeployLogic.sol";
 import {RecordLogic} from "../script/lib/RecordLogic.sol";
 import {BootstrapLogic} from "../script/lib/BootstrapLogic.sol";
 import {PublishLogic} from "../script/lib/PublishLogic.sol";
+import {ProviderSetLogic} from "../script/lib/ProviderSetLogic.sol";
 import {ERC8262Verifier} from "../src/ERC8262Verifier.sol";
 import {ERC8262Oracle} from "../src/ERC8262Oracle.sol";
 import {Timelock} from "../src/Timelock.sol";
@@ -16,7 +17,7 @@ import {ProofTypes} from "../src/libraries/ProofTypes.sol";
 /// @dev Exposes the script logic with explicit parameters. forge runs tests in parallel in
 ///      one process, so tests must not set env vars to differing values; every test sets
 ///      the same operator env (`_setEnv`) and varies inputs through this harness instead.
-contract ScriptHarness is RecordLogic, BootstrapLogic, PublishLogic {
+contract ScriptHarness is RecordLogic, BootstrapLogic, PublishLogic, ProviderSetLogic {
     /// @dev Never the committed deployments/<chainId>.json: those record the live testnet
     ///      Bootstrap, which would make every BOOTSTRAP_RESUME test hit the recorded refusal.
     string internal addressFile = "deployments/test-harness-none.json";
@@ -71,6 +72,14 @@ contract ScriptHarness is RecordLogic, BootstrapLogic, PublishLogic {
         return _registeredProviders(oracle, _loadProviders(_loadChainConfig()));
     }
 
+    function bindProviderSets(ERC8262Oracle oracle, bytes32 configHash, string memory raw) external {
+        _bindProviderSets(oracle, configHash, _parseProviderSets(raw), _loadRoles().registrar);
+    }
+
+    function registeredProviderSets(ERC8262Oracle oracle) external view returns (ProviderSet[] memory) {
+        return _registeredProviderSets(oracle, _loadChainConfig());
+    }
+
     function providers() external view returns (ProviderKeys[] memory) {
         return _loadProviders(_loadChainConfig());
     }
@@ -93,6 +102,12 @@ abstract contract DeployScriptsBase is Test {
     uint256 internal constant BASE_SEPOLIA = 84532;
     uint256 internal constant SEPOLIA = 11155111;
     bytes32 internal constant CONFIG_HASH = 0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405;
+    /// @dev deployments/config/<chainId>.json providerSetHashes[0]: the SDK single-provider set.
+    bytes32 internal constant PROVIDER_SET_HASH = 0x14b6becf762f80a24078e62fc9a7eca246b8e406d19962dda817b173f30a94b2;
+    /// @dev providerSetHashes[1]: the config's canonical set, expansion {1, 2, 3} under its weights
+    ///      (circuits/shared providers.nr vector); what COMPLIANCE_MULTI_SIGNED proofs carry.
+    bytes32 internal constant CANONICAL_PROVIDER_SET_HASH =
+        0x1e31e80def51dadadb4125509d0359354b07c3b09f6ff28f555e0db6ff236f5b;
 
     address internal deployer = makeAddr("deployer");
     address internal registrar = makeAddr("registrar");
@@ -189,6 +204,8 @@ contract DeployScriptsTest is DeployScriptsBase {
             assertEq(oracle.signerProvider(_signerPubkeyHash(id)), id);
         }
         assertTrue(oracle.isValidReportingThreshold(bytes32(uint256(10000))));
+        assertTrue(oracle.isValidProviderSetHash(CONFIG_HASH, PROVIDER_SET_HASH));
+        assertTrue(oracle.isValidProviderSetHash(CONFIG_HASH, CANONICAL_PROVIDER_SET_HASH));
 
         PublishLogic.Publication memory pub = _pub(2, _field(keccak256("root")));
         h.publish(oracle, pub, _sign(_credentialSignerKey(2), address(oracle), pub));
@@ -326,6 +343,17 @@ contract DeployScriptsTest is DeployScriptsBase {
         assertFalse(d.oracle.isValidReportingThreshold(bytes32(uint256(10000))));
     }
 
+    function test_bootstrap_rerunDoesNotRestoreRevokedProviderSet() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        h.bootstrap(d.oracle);
+        vm.prank(registrar);
+        d.oracle.revokeProviderSetHash(CONFIG_HASH, PROVIDER_SET_HASH);
+
+        vm.expectRevert(bytes("provider set hash is not registered (revoked?); not restoring"));
+        h.bootstrap(d.oracle);
+        assertFalse(d.oracle.isValidProviderSetHash(CONFIG_HASH, PROVIDER_SET_HASH));
+    }
+
     function test_bootstrap_rerunDoesNotRestoreRevokedThreshold() public {
         DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
         h.bootstrap(d.oracle);
@@ -435,6 +463,18 @@ contract DeployScriptsTest is DeployScriptsBase {
         assertEq(h.registeredProviders(d.oracle).length, 3);
     }
 
+    function test_record_providerSetsEmptyBeforeBootstrapAndFullAfter() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        assertEq(h.registeredProviderSets(d.oracle).length, 0);
+        h.bootstrap(d.oracle);
+        DeploymentConfig.ProviderSet[] memory sets = h.registeredProviderSets(d.oracle);
+        assertEq(sets.length, 2);
+        assertEq(sets[0].hash, PROVIDER_SET_HASH);
+        assertEq(sets[0].label, "provider-1-single");
+        assertEq(sets[1].hash, CANONICAL_PROVIDER_SET_HASH);
+        assertEq(sets[1].label, "providers-1-2-3-canonical");
+    }
+
     function test_record_refusesPartialProviders() public {
         DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
         h.bootstrap(d.oracle);
@@ -442,6 +482,67 @@ contract DeployScriptsTest is DeployScriptsBase {
         d.oracle.revokeSignerPubkeyHash(_signerPubkeyHash(2));
         vm.expectRevert(bytes("providers partially registered on-chain; finish Bootstrap first"));
         h.registeredProviders(d.oracle);
+    }
+
+    // ---- Config rotation: the REGISTRAR binds the new config's provider sets (review F3) ----
+
+    function _rotate(ERC8262Oracle oracle) internal returns (bytes32 next) {
+        next = _field(keccak256("rotated-config"));
+        vm.prank(configHolder);
+        oracle.updateProviderConfig(next, "ipfs://rotated", _ids());
+    }
+
+    function _ids() internal pure returns (uint256[] memory ids) {
+        ids = new uint256[](3);
+        ids[0] = 1;
+        ids[1] = 2;
+        ids[2] = 3;
+    }
+
+    string internal constant ROTATED_SETS = "provider-1-single=0x0000000000000000000000000000000000000000000000000000000000000a11,"
+        "providers-1-2-3-canonical=0x0000000000000000000000000000000000000000000000000000000000000b22";
+
+    function test_registerProviderSets_bindsRotatedConfig() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        h.bootstrap(d.oracle);
+        bytes32 next = _rotate(d.oracle);
+        bytes32 single = bytes32(uint256(0xa11));
+        bytes32 canonical = bytes32(uint256(0xb22));
+        assertFalse(d.oracle.isValidProviderSetHash(next, canonical));
+
+        h.bindProviderSets(d.oracle, next, ROTATED_SETS);
+        assertTrue(d.oracle.isValidProviderSetHash(next, single));
+        assertTrue(d.oracle.isValidProviderSetHash(next, canonical));
+        // The old config's bindings are untouched; a re-run is a no-op.
+        assertTrue(d.oracle.isValidProviderSetHash(CONFIG_HASH, CANONICAL_PROVIDER_SET_HASH));
+        h.bindProviderSets(d.oracle, next, ROTATED_SETS);
+    }
+
+    function test_registerProviderSets_refusesBeforeRotation() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        h.bootstrap(d.oracle);
+        vm.expectRevert(bytes("config hash is not a valid config on this Oracle"));
+        h.bindProviderSets(d.oracle, _field(keccak256("rotated-config")), ROTATED_SETS);
+    }
+
+    function test_registerProviderSets_refusesRevokedSet() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        h.bootstrap(d.oracle);
+        bytes32 next = _rotate(d.oracle);
+        h.bindProviderSets(d.oracle, next, ROTATED_SETS);
+        vm.prank(registrar);
+        d.oracle.revokeProviderSetHash(next, bytes32(uint256(0xb22)));
+
+        vm.expectRevert(
+            bytes("provider set providers-1-2-3-canonical is revoked under this config; not re-registering")
+        );
+        h.bindProviderSets(d.oracle, next, ROTATED_SETS);
+    }
+
+    function test_registerProviderSets_refusesMalformedEntry() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        vm.expectRevert(bytes("PROVIDER_SETS entries must be label=0xhash"));
+        h.bindProviderSets(d.oracle, CONFIG_HASH, "0x0000000000000000000000000000000000000000000000000000000000000a11");
     }
 }
 

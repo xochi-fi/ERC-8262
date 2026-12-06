@@ -118,4 +118,12 @@ library ProofTypes {
     function isUnsignedScreeningVariant(uint8 proofType) internal pure returns (bool isUnsigned) {
         return proofType == COMPLIANCE || proofType == RISK_SCORE;
     }
+
+    /// @notice Whether a proof type binds a jurisdiction but carries one provider's word:
+    ///         COMPLIANCE (prover-supplied signals) and COMPLIANCE_SIGNED (one signer).
+    /// @dev Used by the Oracle to refuse them where the jurisdiction's multi-provider
+    ///      floor is above 1; only COMPLIANCE_MULTI_SIGNED can meet such a floor.
+    function isSingleProviderComplianceVariant(uint8 proofType) internal pure returns (bool isSingle) {
+        return proofType == COMPLIANCE || proofType == COMPLIANCE_SIGNED;
+    }
 }

@@ -55,6 +55,8 @@ interface IERC8262Oracle {
     /// @param proof The ZK proof data
     /// @param publicInputs Public inputs matching the circuit's pub parameters
     /// @param providerSetHash Hash of provider IDs and weights used for screening
+    ///        (COMPLIANCE types); must equal the proof's provider_set_hash, which the
+    ///        Oracle accepts only if registered under the proof's config_hash
     /// @return attestation The recorded compliance attestation
     function submitCompliance(
         uint8 jurisdictionId,
@@ -65,8 +67,10 @@ interface IERC8262Oracle {
     ) external returns (ComplianceAttestation memory attestation);
 
     /// @notice Check if an address has a valid (non-expired) compliance attestation
-    /// @dev Reads the jurisdiction's compliance slot, which only COMPLIANCE_MULTI_SIGNED
-    ///      and, where the multi-provider floor is 1, COMPLIANCE / COMPLIANCE_SIGNED write.
+    /// @dev Reads the jurisdiction's compliance slot, which only COMPLIANCE,
+    ///      COMPLIANCE_SIGNED and COMPLIANCE_MULTI_SIGNED write. Where the multi-provider
+    ///      floor is above 1, submission refuses the first two, so the slot always holds
+    ///      a proof that met the jurisdiction's floor.
     /// @param subject The address to check
     /// @param jurisdictionId The jurisdiction to check against
     /// @return valid Whether a valid attestation exists

@@ -76,8 +76,9 @@ slither: ## Run Slither static analysis (requires slither-analyzer)
 check-toolchain: ## Verify pinned nargo + bb versions match .tool-versions
 	./scripts/check-toolchain.sh
 
-parity-check: ## Verify circuit <-> Solidity public-input arity parity (audit F-8)
+parity-check: ## Verify circuit <-> Solidity public-input arity parity (audit F-8) and provider-set binding
 	python3 scripts/parity-check.py .
+	python3 scripts/provider-set-binding-check.py .
 
 test-scripts: ## Test the publish script and its helpers with stub cast/forge/curl (no chain needed)
 	./scripts/test-cast-uint.sh

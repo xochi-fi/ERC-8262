@@ -13,7 +13,8 @@ import {SettlementRegistry} from "../../src/SettlementRegistry.sol";
 ///         This logic runs afterwards against the live chain: it recomputes the CREATE2
 ///         addresses from the chain config and role env, requires code at every one,
 ///         re-checks the post-deploy wiring, and records only providers whose publisher,
-///         credential signer and signer pubkey hash are all registered on-chain.
+///         credential signer and signer pubkey hash are all registered on-chain, and only
+///         provider sets bound on-chain to the initial config.
 abstract contract RecordLogic is DeployLogic {
     /// @dev Forge routes `new X{salt: s}` through the deterministic CREATE2 deployer.
     function _create2(bytes32 salt, bytes memory initCode) internal pure returns (address) {
@@ -80,6 +81,25 @@ abstract contract RecordLogic is DeployLogic {
         return p;
     }
 
+    /// @dev Configured provider sets bound on-chain to the initial config, all or none (like
+    ///      `_registeredProviders`): a partial set means Bootstrap has not finished.
+    function _registeredProviderSets(ERC8262Oracle oracle, ChainConfig memory cfg)
+        internal
+        view
+        returns (ProviderSet[] memory)
+    {
+        uint256 registered;
+        for (uint256 i; i < cfg.providerSetHashes.length; i++) {
+            if (oracle.isValidProviderSetHash(cfg.initialConfigHash, cfg.providerSetHashes[i].hash)) registered++;
+        }
+        if (registered == 0) return new ProviderSet[](0);
+        require(
+            registered == cfg.providerSetHashes.length,
+            "provider sets partially registered on-chain; finish Bootstrap first"
+        );
+        return cfg.providerSetHashes;
+    }
+
     function _writeAddressFile(
         string memory path,
         Deployment memory d,
@@ -117,12 +137,16 @@ abstract contract RecordLogic is DeployLogic {
         vm.serializeAddress("roles", "config", roles.config);
         string memory rolesJson = vm.serializeAddress("roles", "guardian", roles.guardian);
 
+        vm.serializeJson(
+            "providerConfig",
+            string.concat("{\"providerSetHashes\":", _providerSetsJson(_registeredProviderSets(d.oracle, cfg)), "}")
+        );
         vm.serializeBytes32("providerConfig", "configHash", cfg.initialConfigHash);
         string memory pcJson = vm.serializeUint("providerConfig", "providerIds", cfg.providerIds);
 
         string memory root = "deployment";
         vm.serializeJson(root, string.concat("{\"providers\":", _providersJson(providers), "}"));
-        vm.serializeUint(root, "schemaVersion", 1);
+        vm.serializeUint(root, "schemaVersion", 2);
         vm.serializeUint(root, "chainId", cfg.chainId);
         vm.serializeString(root, "network", cfg.network);
         vm.serializeString(root, "explorer", cfg.explorer);
@@ -135,6 +159,17 @@ abstract contract RecordLogic is DeployLogic {
         vm.writeJson(vm.serializeString(root, "providerConfig", pcJson), path);
         vm.writeLine(path, ""); // trailing newline
         console.log("Wrote", path);
+    }
+
+    function _providerSetsJson(ProviderSet[] memory sets) internal returns (string memory arr) {
+        arr = "[";
+        for (uint256 i; i < sets.length; i++) {
+            string memory key = string.concat("provider-set-", vm.toString(i));
+            vm.serializeBytes32(key, "hash", sets[i].hash);
+            string memory obj = vm.serializeString(key, "label", sets[i].label);
+            arr = string.concat(arr, i == 0 ? "" : ",", obj);
+        }
+        arr = string.concat(arr, "]");
     }
 
     function _providersJson(ProviderKeys[] memory p) internal returns (string memory arr) {

@@ -302,6 +302,16 @@ await api.destroy();
 
 A higher-level SDK is available at [`@xochi/sdk`](https://github.com/xochi-fi/xochi-sdk) with typed input builders and automatic validation.
 
+**Submission rules integrators hit first** (Oracle custom errors; decode them from the
+revert data, the ABI is in `out/ERC8262Oracle.sol/ERC8262Oracle.json`):
+
+| Error | When | Fix |
+| ----- | ---- | --- |
+| `InvalidProviderSetHash(bytes32 configHash, bytes32 providerSetHash)` | The proof's (`config_hash`, `provider_set_hash`) pair is not registered (0x01, 0x02, 0x07, 0x08, 0x09) | Use a provider set the deployment lists (`providerConfig.providerSetHashes` in `deployments/<chainId>.json`), or have the REGISTRAR register it; check with `isValidProviderSetHash(configHash, providerSetHash)` |
+| `SignerProviderNotInConfig(uint256 providerId, bytes32 configHash)` | A signer of a 0x07, 0x08 or 0x09 proof belongs to a provider outside its config's expansion (`getProviderConfigExpansion(configHash)`) | Sign with keys of the config's providers |
+| `MultiProviderRequired(uint8 jurisdictionId, uint8 proofType, uint8 floor)` | COMPLIANCE_SIGNED (or COMPLIANCE) for a jurisdiction whose provider minimum is above 1 (US, SG, UAE) | Submit COMPLIANCE_MULTI_SIGNED (0x09) with `threshold_m >= floor` |
+| `SignedSignalsRequired(uint8 jurisdictionId, uint8 proofType)` | Unsigned COMPLIANCE / RISK_SCORE for US, SG or UAE | Use the signed variant (0x09 for compliance) |
+
 ## Retroactive flagging
 
 Sanctions lists update continuously. An address clean at T=transaction may be flagged at T+90 days. Each compliance attestation records:
@@ -363,7 +373,10 @@ honest. Honesty either comes from somewhere else, or it is a gap you accept.
   A user can enter all-zero signals and prove "low risk" without real
   screening. The `provider_set_hash` and `config_hash` commit to which
   providers and weights were used, not to what those providers actually
-  returned.
+  returned. The Oracle does pin which provider sets are acceptable: a
+  proof's (`config_hash`, `provider_set_hash`) pair must be registered by the
+  REGISTRAR (`registerProviderSetHash`), so a prover cannot name a provider
+  set the deployment never published.
 
   The signed variants close this gap mathematically. COMPLIANCE_SIGNED
   (0x07) and RISK_SCORE_SIGNED (0x08) verify a secp256k1 ECDSA signature
@@ -371,7 +384,10 @@ honest. Honesty either comes from somewhere else, or it is a gap you accept.
   `_validSignerPubkeyHashes` registry authenticates the signer's pubkey.
   Strict jurisdictions (US BSA, Singapore MAS, UAE VARA) reject the unsigned
   variants via `JurisdictionConfig.requireSignedSignals`; EU and UK accept
-  either.
+  either. A signature from one provider is still one provider's word: those
+  same jurisdictions require at least two independent providers
+  (`minMultiProviderThreshold`), so they also refuse COMPLIANCE_SIGNED and
+  accept only COMPLIANCE_MULTI_SIGNED (0x09) with M >= 2.
   The fix is mathematical, not operational: it is useful only when a real
   provider runs a signing daemon and registers their key. As of writing,
   no major AML provider (Chainalysis, TRM, Elliptic) does this. The

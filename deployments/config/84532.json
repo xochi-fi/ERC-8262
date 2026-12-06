@@ -6,5 +6,9 @@
   "useTimelock": false,
   "initialConfigHash": "0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405",
   "providerIds": [1, 2, 3],
+  "providerSetHashes": [
+    { "label": "provider-1-single", "hash": "0x14b6becf762f80a24078e62fc9a7eca246b8e406d19962dda817b173f30a94b2" },
+    { "label": "providers-1-2-3-canonical", "hash": "0x1e31e80def51dadadb4125509d0359354b07c3b09f6ff28f555e0db6ff236f5b" }
+  ],
   "reportingThresholds": [10000]
 }

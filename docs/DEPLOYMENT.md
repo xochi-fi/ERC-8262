@@ -193,12 +193,18 @@ first (`set -a; source .env; set +a`).
    ```
 
    Reads the Oracle address from `deployments/<chainId>.json` (override with
-   `ORACLE_ADDRESS`). Then run `RecordDeployment.s.sol` again to fill
-   `providers` in the address file.
+   `ORACLE_ADDRESS`). Besides the provider keys, thresholds and roots, it binds
+   each `providerSetHashes` entry of the chain config to `initialConfigHash`
+   (provider 1's single-provider set and the config's canonical {1, 2, 3} set,
+   which 0x09 proofs carry; see `deployments/README.md`)
+   (`registerProviderSetHash`); until then the Oracle refuses every proof that
+   carries a `provider_set_hash` (0x01, 0x02, 0x07, 0x08, 0x09) with
+   `InvalidProviderSetHash`. Then run `RecordDeployment.s.sol` again to fill
+   `providers` and `providerConfig.providerSetHashes` in the address file.
 
    **Bootstrap writes only to a fresh Oracle.** The Oracle keeps no record of
-   revocations: a revoked signer hash or threshold, or a cleared publisher,
-   reads exactly like one never registered. So once any configured provider has
+   revocations: a revoked signer hash, provider set or threshold, or a cleared
+   publisher, reads exactly like one never registered. So once any configured provider has
    a publisher, credential signer or signer hash, Bootstrap only reconciles: it
    checks every value against env and refuses anything missing (possibly
    revoked) or different (possibly rotated), without writing. A re-run can never
@@ -206,8 +212,9 @@ first (`set -a; source .env; set +a`).
    the reconcile passes. To finish a first run that stopped partway, set
    `BOOTSTRAP_RESUME=true`: it registers what is missing but still refuses any
    difference, and is refused once the address file records the providers. Add
-   a root or threshold later with the REGISTRAR's `registerMerkleRoot` /
-   `registerReportingThreshold` directly. Bootstrap never touches provider
+   a root, threshold or provider set later with the REGISTRAR's
+   `registerMerkleRoot` / `registerReportingThreshold` /
+   `registerProviderSetHash` directly. Bootstrap never touches provider
    configs.
 
    Every registry value the scripts take (config hash, signer pubkey hashes,
@@ -363,9 +370,93 @@ to the xochi-sdk raw-key loaders (`PrivateKeyLoader`, `loadLocalSigner`), which
 xochi-sdk documents as development-only. `make deploy-dry-run` always uses
 throwaway dev keys and cannot broadcast.
 
+## Rotating the provider config
+
+A new config (`updateProviderConfig`, CONFIG) starts with no provider sets bound.
+Every proof that carries `provider_set_hash` (0x01, 0x02, 0x07, 0x08, 0x09)
+under it reverts `InvalidProviderSetHash` until the REGISTRAR binds its sets,
+and `registerProviderSetHash` refuses a config that is not yet valid. So the
+REGISTRAR step always follows CONFIG's.
+
+1. **CONFIG** rotates. The expansion must list every provider whose keys sign
+   0x07 / 0x08 / 0x09 under the new config: a signer outside it reverts
+   `SignerProviderNotInConfig`.
+
+   ```bash
+   cast send "$ORACLE" "updateProviderConfig(bytes32,string,uint256[])" \
+     "$NEW_CONFIG_HASH" "$METADATA_URI" "[1,2,3]" --account config
+   ```
+
+2. **Compute the sets.** `H_provider_set(provider_ids, weights)` over the
+   new config's weights. Always include the config's canonical set
+   (`provider_ids` = the expansion in order, padded to 8), which every 0x09
+   proof carries, plus each single-provider witness that 0x01, 0x02, 0x07
+   and 0x08 provers use. `circuits/shared/src/providers.nr` has the vectors
+   for the testnet config; add a test vector for the new one the same way.
+
+3. **REGISTRAR** binds them (checks everything before broadcasting, skips sets
+   already bound, refuses a revoked one):
+
+   ```bash
+   CONFIG_HASH="$NEW_CONFIG_HASH" \
+   PROVIDER_SETS="provider-1-single=0x...,providers-1-2-3-canonical=0x..." \
+   forge script script/RegisterProviderSets.s.sol --rpc-url <rpc> --account registrar \
+     --sender "$REGISTRAR_ADDRESS" --broadcast
+   ```
+
+   Behind the Timelock this is a 24 h (HIGH) operation, while the rotation
+   itself is 6 h (LOW). Schedule `registerProviderSetHash` as soon as the
+   rotation executes, or expect up to 24 h in which the new config accepts no
+   provider-set-carrying proof. Proofs under the previous config keep working
+   meanwhile, since it stays valid until revoked.
+
+4. Update `providerSetHashes` in `deployments/config/<chainId>.json` and
+   re-run `RecordDeployment.s.sol` so consumers see the new sets.
+
+Revoking a set (`revokeProviderSetHash`) is permanent: the pair can never be
+registered again, and a mistaken revocation rolls forward with a new config.
+It blocks new submissions only. Attestations already issued under the set stay
+live until they expire unless the GUARDIAN calls `invalidateAttestation` on
+each (each attestation records its `providerSetHash`). If a config is evicted
+from the 256-entry history and later re-registered, its old bindings do not
+come back (they are scoped to a per-config generation), but its revocations
+still hold.
+
 ## Redeploying
 
 A public-input layout change or an Oracle code change needs a fresh deployment
 (README, "A public-input layout change requires a full redeploy"). Bump
 `deploySalt` in both configs, re-run 1-5, and bump consumers to the new
-`deployments/<chainId>.json`.
+`deployments/<chainId>.json`. The salt bump is not optional: the verifier
+router's bytecode is unchanged, so under the old salt its CREATE2 address is
+already taken.
+
+### Pending: provider-set binding and the single-provider floor
+
+The Oracle now binds `provider_set_hash` to a REGISTRAR-managed registry and
+refuses single-provider COMPLIANCE / COMPLIANCE_SIGNED where the jurisdiction's
+multi-provider floor is above 1 (US, SG, UAE). Both change Oracle bytecode, so
+the `erc8262-testnet-v1` Oracle (`0xC07a6Cb873135474674c3eFb4769573583558386`
+on Base Sepolia and Ethereum Sepolia) does not enforce them and cannot be
+upgraded in place. Until a redeploy, that Oracle keeps accepting any provider
+set whose caller argument matches, and keeps writing
+`checkComplianceByType(subject, US|SG, 0x07)` for one signer.
+
+A redeploy (new salt, e.g. `erc8262-testnet-v2`) gives a new Oracle address and
+schema-2 address files. Every 0x07-0x09 proof binds `oracle_address`, and
+attestations, credential roots, signer and provider registrations do not carry
+over. The places that pin the v1 Oracle today:
+
+| Repo | Place | Change |
+| ---- | ----- | ------ |
+| ERC-8262 | `deployments/config/{84532,11155111}.json` `deploySalt`; `deployments/{84532,11155111}.json`; this runbook's v1 holder tables | New salt; re-run Deploy, Bootstrap (registers the provider sets), RecordDeployment; re-publish credential roots |
+| xochi-fi/xochi-sdk | `packages/sdk/src/deployments.published.ts` (`PUBLISHED_DEPLOYMENTS`, both chains) and `packages/sdk/test/deployments.test.ts` | New Oracle (and SettlementRegistry, verifier router) addresses; read `providerConfig.providerSetHashes` from schema 2 |
+| xochi-fi/xochi-sdk | `packages/sdk/src/abis.ts` and the typed errors | Add `registerProviderSetHash`, `revokeProviderSetHash`, `isValidProviderSetHash`, `isRevokedProviderSetHash`, errors `InvalidProviderSetHash(bytes32,bytes32)`, `ProviderSetPermanentlyRevoked(bytes32,bytes32)`, `SignerProviderNotInConfig(uint256,bytes32)`, `MultiProviderRequired(uint8,uint8,uint8)`, events `ProviderSetHashRegistered` / `ProviderSetHashRevoked`; map the submission errors like `SignedSignalsRequiredError` |
+| xochi-fi/xochi-sdk | ProofBundler (#320) and tier-proof callers | Never submit 0x07 for US/SG/UAE (it now reverts); strict jurisdictions need 0x09 with M >= 2. Keep `TIER_PROVIDER_SET_HASH` (`0x14b6...94b2`) in the Oracle's registered sets, or register the set the SDK uses |
+| xochi-fi/xochi-sdk | `packages/issuer` (`config.deployment.contracts.ERC8262Oracle`; `test/store.test.ts`) | Point the issuer's deployment at the new Oracle; republish credential roots there |
+| xochi-fi/xochi-sdk | `packages/widget/src/credential/` tests (`settings.test.ts`, `OracleReceipt.test.tsx`, `receipt.rpc.test.ts`) | Update the pinned testnet Oracle address |
+| xochi-fi/xochi-sdk | `packages/provider` daemon `SIGNER_ORACLE_ADDRESS` (every running signer) | New address: signatures over the v1 address fail the v2 Oracle's `oracle_address` check |
+| xochi-fi/xochi | `workers/api/wrangler.toml` `ORACLE_ADDRESS` (staging), `workers/api/src/oracle.config.test.ts`, `packages/worker-lib` tests (`erc8262-unlock.test.ts`, `handlers/capabilities.test.ts`) | New Oracle address; any XochiLedger whose configured `oracle` is v1 must be re-pointed |
+| axol-io/ansible-riddler | `roles/erc8262_issuer/defaults/main.yml` (both chains) and `docs/runbook-erc8262-issuer.md` | New Oracle address for the test issuer; re-run its signer/publisher registration against v2 |
+
+Do not redeploy as part of the code change; the redeploy is its own tracked step.

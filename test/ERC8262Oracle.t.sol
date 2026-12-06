@@ -788,19 +788,38 @@ contract ERC8262OracleTest is OracleTestBase {
         assertTrue(validByType);
     }
 
-    /// US needs >= 2 providers: single-signer COMPLIANCE_SIGNED does not satisfy checkCompliance.
-    function test_complianceSigned_belowMultiProviderFloor_recordedByTypeOnly() public {
+    /// US needs >= 2 providers: a single-signer COMPLIANCE_SIGNED is refused outright, so
+    /// neither checkCompliance nor checkComplianceByType(US, 0x07) can report one provider's word.
+    function test_complianceSigned_belowMultiProviderFloor_refused() public {
         vm.prank(owner);
         oracle.registerSignerPubkeyHash(TEST_SIGNER_PUBKEY_HASH, 1);
 
         bytes memory inputs = _complianceSignedInputs(1, DEFAULT_PROVIDER_SET_HASH, TEST_SIGNER_PUBKEY_HASH, alice);
+        bytes memory proof = _uniqueProof();
         vm.prank(alice);
-        oracle.submitCompliance(1, ProofTypes.COMPLIANCE_SIGNED, _uniqueProof(), inputs, DEFAULT_PROVIDER_SET_HASH);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                ERC8262Oracle.MultiProviderRequired.selector, uint8(1), ProofTypes.COMPLIANCE_SIGNED, uint8(2)
+            )
+        );
+        oracle.submitCompliance(1, ProofTypes.COMPLIANCE_SIGNED, proof, inputs, DEFAULT_PROVIDER_SET_HASH);
 
         (bool valid,) = oracle.checkCompliance(alice, 1);
         assertFalse(valid);
         (bool validByType,) = oracle.checkComplianceByType(alice, 1, ProofTypes.COMPLIANCE_SIGNED);
-        assertTrue(validByType);
+        assertFalse(validByType);
+    }
+
+    /// Unsigned COMPLIANCE is also single-provider; strict jurisdictions refuse it first for
+    /// lacking a signature (SignedSignalsRequired), which keeps its existing error.
+    function test_compliance_strictJurisdiction_reportsSignedSignalsFirst() public {
+        bytes memory inputs = _complianceInputsFor(1, DEFAULT_PROVIDER_SET_HASH);
+        bytes memory proof = _uniqueProof();
+        vm.prank(alice);
+        vm.expectRevert(
+            abi.encodeWithSelector(ERC8262Oracle.SignedSignalsRequired.selector, uint8(1), ProofTypes.COMPLIANCE)
+        );
+        oracle.submitCompliance(1, ProofTypes.COMPLIANCE, proof, inputs, DEFAULT_PROVIDER_SET_HASH);
     }
 
     function test_complianceSigned_floorOfOne_writesComplianceSlot() public {
@@ -3092,14 +3111,14 @@ contract ERC8262OracleTest is OracleTestBase {
         oracle.registerSignerPubkeyHash(TEST_SIGNER_PUBKEY_HASH, 1);
 
         // A COMPLIANCE_SIGNED bundle is not a RISK_SCORE_SIGNED one: rejected as 0x08...
-        bytes memory inputs = _complianceSignedInputs(1, DEFAULT_PROVIDER_SET_HASH, TEST_SIGNER_PUBKEY_HASH, alice);
+        bytes memory inputs = _complianceSignedInputs(0, DEFAULT_PROVIDER_SET_HASH, TEST_SIGNER_PUBKEY_HASH, alice);
         vm.prank(alice);
         vm.expectRevert();
-        oracle.submitCompliance(1, ProofTypes.RISK_SCORE_SIGNED, _uniqueProof(), inputs, DEFAULT_PROVIDER_SET_HASH);
+        oracle.submitCompliance(0, ProofTypes.RISK_SCORE_SIGNED, _uniqueProof(), inputs, DEFAULT_PROVIDER_SET_HASH);
 
         // ...while the same inputs are accepted as the type they were built for.
         vm.prank(alice);
-        oracle.submitCompliance(1, ProofTypes.COMPLIANCE_SIGNED, _uniqueProof(), inputs, DEFAULT_PROVIDER_SET_HASH);
+        oracle.submitCompliance(0, ProofTypes.COMPLIANCE_SIGNED, _uniqueProof(), inputs, DEFAULT_PROVIDER_SET_HASH);
     }
 
     // -------------------------------------------------------------------------
@@ -3132,20 +3151,22 @@ contract ERC8262OracleTest is OracleTestBase {
         );
     }
 
-    function test_strictJurisdiction_acceptsSignedCompliance() public {
-        vm.prank(owner);
+    /// A strict jurisdiction accepts signed screening only from M >= 2 providers: single-signer
+    /// COMPLIANCE_SIGNED is refused (see test_complianceSigned_belowMultiProviderFloor_refused),
+    /// COMPLIANCE_MULTI_SIGNED at the floor is accepted.
+    function test_strictJurisdiction_acceptsMultiSignedCompliance() public {
+        bytes32 signerB = bytes32(uint256(0x51B));
+        vm.startPrank(owner);
         oracle.registerSignerPubkeyHash(TEST_SIGNER_PUBKEY_HASH, 1);
+        oracle.registerSignerPubkeyHash(signerB, 2);
+        vm.stopPrank();
 
-        bytes memory inputs = _complianceSignedInputs(
-            1,
-            /* US */
-            DEFAULT_PROVIDER_SET_HASH,
-            TEST_SIGNER_PUBKEY_HASH,
-            alice
-        );
+        bytes32[5] memory signers = [TEST_SIGNER_PUBKEY_HASH, signerB, bytes32(0), bytes32(0), bytes32(0)];
+        bytes memory inputs = _complianceMultiSignedInputs(1, DEFAULT_PROVIDER_SET_HASH, 2, signers, alice);
         vm.prank(alice);
-        IERC8262Oracle.ComplianceAttestation memory att =
-            oracle.submitCompliance(1, ProofTypes.COMPLIANCE_SIGNED, _uniqueProof(), inputs, DEFAULT_PROVIDER_SET_HASH);
+        IERC8262Oracle.ComplianceAttestation memory att = oracle.submitCompliance(
+            1, ProofTypes.COMPLIANCE_MULTI_SIGNED, _uniqueProof(), inputs, DEFAULT_PROVIDER_SET_HASH
+        );
         assertEq(att.jurisdictionId, 1);
     }
 
@@ -3517,5 +3538,190 @@ contract ERC8262OracleTest is OracleTestBase {
         vm.prank(owner);
         vm.expectRevert(ERC8262Oracle.InvalidProviderId.selector);
         oracle.registerSignerPubkeyHash(TEST_SIGNER_PUBKEY_HASH, 0);
+    }
+
+    // -------------------------------------------------------------------------
+    // Provider-set registry (provider_set_hash binding)
+    // -------------------------------------------------------------------------
+
+    bytes32 internal constant NEW_PROVIDER_SET = bytes32(uint256(0xc0ffee));
+
+    function test_registerProviderSetHash_acceptsProofs() public {
+        bytes memory inputs = _complianceInputsFor(0, NEW_PROVIDER_SET);
+        bytes memory proof = _uniqueProof();
+        vm.prank(alice);
+        vm.expectRevert(
+            abi.encodeWithSelector(ERC8262Oracle.InvalidProviderSetHash.selector, INITIAL_CONFIG, NEW_PROVIDER_SET)
+        );
+        oracle.submitCompliance(0, ProofTypes.COMPLIANCE, proof, inputs, NEW_PROVIDER_SET);
+
+        vm.expectEmit(true, true, false, false, address(oracle));
+        emit ERC8262Oracle.ProviderSetHashRegistered(INITIAL_CONFIG, NEW_PROVIDER_SET);
+        vm.prank(owner);
+        oracle.registerProviderSetHash(INITIAL_CONFIG, NEW_PROVIDER_SET);
+        assertTrue(oracle.isValidProviderSetHash(INITIAL_CONFIG, NEW_PROVIDER_SET));
+
+        vm.prank(alice);
+        IERC8262Oracle.ComplianceAttestation memory att =
+            oracle.submitCompliance(0, ProofTypes.COMPLIANCE, proof, inputs, NEW_PROVIDER_SET);
+        assertEq(att.providerSetHash, NEW_PROVIDER_SET);
+    }
+
+    function test_revokeProviderSetHash_refusesNewProofs() public {
+        vm.expectEmit(true, true, false, false, address(oracle));
+        emit ERC8262Oracle.ProviderSetHashRevoked(INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH);
+        vm.prank(owner);
+        oracle.revokeProviderSetHash(INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH);
+        assertFalse(oracle.isValidProviderSetHash(INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH));
+
+        bytes memory inputs = _complianceInputs();
+        bytes memory proof = _uniqueProof();
+        vm.prank(alice);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                ERC8262Oracle.InvalidProviderSetHash.selector, INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH
+            )
+        );
+        oracle.submitCompliance(0, ProofTypes.COMPLIANCE, proof, inputs, DEFAULT_PROVIDER_SET_HASH);
+    }
+
+    function test_registerProviderSetHash_revert_zero() public {
+        vm.prank(owner);
+        vm.expectRevert(
+            abi.encodeWithSelector(ERC8262Oracle.InvalidProviderSetHash.selector, INITIAL_CONFIG, bytes32(0))
+        );
+        oracle.registerProviderSetHash(INITIAL_CONFIG, bytes32(0));
+    }
+
+    function test_registerProviderSetHash_revert_unknownConfig() public {
+        bytes32 unknown = bytes32(uint256(0xbad));
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.InvalidConfigHash.selector, unknown));
+        oracle.registerProviderSetHash(unknown, NEW_PROVIDER_SET);
+    }
+
+    function test_registerProviderSetHash_revert_revokedConfig() public {
+        bytes32 next = bytes32(uint256(0xbeef));
+        vm.startPrank(owner);
+        oracle.updateProviderConfig(next, "", _defaultProviders());
+        oracle.revokeConfig(INITIAL_CONFIG);
+        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.InvalidConfigHash.selector, INITIAL_CONFIG));
+        oracle.registerProviderSetHash(INITIAL_CONFIG, NEW_PROVIDER_SET);
+        vm.stopPrank();
+    }
+
+    function test_registerProviderSetHash_revert_duplicate() public {
+        vm.prank(owner);
+        vm.expectRevert(ERC8262Oracle.AlreadyRegistered.selector);
+        oracle.registerProviderSetHash(INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH);
+    }
+
+    function test_revokeProviderSetHash_revert_notRegistered() public {
+        vm.prank(owner);
+        vm.expectRevert(ERC8262Oracle.NotRegistered.selector);
+        oracle.revokeProviderSetHash(INITIAL_CONFIG, NEW_PROVIDER_SET);
+    }
+
+    function test_providerSetRegistry_registrarOnly() public {
+        bytes32 configRole = oracle.CONFIG_ROLE();
+        bytes32 registrarRole = oracle.REGISTRAR_ROLE();
+        address config = makeAddr("config-role");
+        vm.prank(owner);
+        oracle.grantRole(configRole, config);
+
+        vm.prank(config);
+        vm.expectRevert(abi.encodeWithSelector(AccessControl.NotRole.selector, registrarRole, config));
+        oracle.registerProviderSetHash(INITIAL_CONFIG, NEW_PROVIDER_SET);
+
+        vm.prank(config);
+        vm.expectRevert(abi.encodeWithSelector(AccessControl.NotRole.selector, registrarRole, config));
+        oracle.revokeProviderSetHash(INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH);
+
+        address registrar = makeAddr("registrar-role");
+        vm.prank(owner);
+        oracle.grantRole(registrarRole, registrar);
+        vm.startPrank(registrar);
+        oracle.registerProviderSetHash(INITIAL_CONFIG, NEW_PROVIDER_SET);
+        oracle.revokeProviderSetHash(INITIAL_CONFIG, NEW_PROVIDER_SET);
+        vm.stopPrank();
+    }
+
+    /// The binding is per config: the same commitment under a rotated config is a new entry.
+    function test_providerSet_isPerConfig() public {
+        bytes32 next = bytes32(uint256(0xbeef));
+        vm.prank(owner);
+        oracle.updateProviderConfig(next, "", _defaultProviders());
+        assertTrue(oracle.isValidProviderSetHash(INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH));
+        assertFalse(oracle.isValidProviderSetHash(next, DEFAULT_PROVIDER_SET_HASH));
+    }
+
+    // -------------------------------------------------------------------------
+    // Provider-set lifecycle (review F2, F4)
+    // -------------------------------------------------------------------------
+
+    /// Review F4: revocation is permanent; the binding cannot be registered again.
+    function test_revokeProviderSetHash_isPermanent() public {
+        vm.startPrank(owner);
+        oracle.revokeProviderSetHash(INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH);
+        assertTrue(oracle.isRevokedProviderSetHash(INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                ERC8262Oracle.ProviderSetPermanentlyRevoked.selector, INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH
+            )
+        );
+        oracle.registerProviderSetHash(INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH);
+        vm.expectRevert(ERC8262Oracle.NotRegistered.selector);
+        oracle.revokeProviderSetHash(INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH);
+        vm.stopPrank();
+        assertFalse(oracle.isValidProviderSetHash(INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH));
+    }
+
+    /// Review F4 (documented behaviour): revoking a set blocks new submissions only; an issued
+    /// attestation stays live until it expires or the GUARDIAN invalidates it.
+    function test_revokeProviderSetHash_issuedAttestationNeedsInvalidation() public {
+        bytes memory proof = _uniqueProof();
+        bytes32 proofHash = oracle.computeProofHash(proof, ProofTypes.COMPLIANCE);
+        _submitForAliceWith(0, proof);
+
+        vm.prank(owner);
+        oracle.revokeProviderSetHash(INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH);
+        (bool valid, IERC8262Oracle.ComplianceAttestation memory att) = oracle.checkCompliance(alice, 0);
+        assertTrue(valid);
+        assertEq(att.providerSetHash, DEFAULT_PROVIDER_SET_HASH);
+
+        vm.prank(owner);
+        oracle.invalidateAttestation(proofHash);
+        (valid,) = oracle.checkCompliance(alice, 0);
+        assertFalse(valid);
+    }
+
+    /// Review F2 PoC: an evicted config re-registered by CONFIG used to revive the REGISTRAR's
+    /// old provider-set bindings. Eviction now retires them; the REGISTRAR must bind again.
+    function test_evictedConfig_doesNotReviveProviderSets() public {
+        bytes32 c0 = INITIAL_CONFIG;
+        bytes32 revokedSet = bytes32(uint256(0x7e7));
+        uint256 max = oracle.MAX_CONFIG_HISTORY();
+        vm.startPrank(owner);
+        oracle.registerProviderSetHash(c0, revokedSet);
+        oracle.revokeProviderSetHash(c0, revokedSet);
+        for (uint256 i = 1; i <= max; i++) {
+            oracle.updateProviderConfig(bytes32(i), "", _defaultProviders());
+        }
+        assertFalse(oracle.isValidConfig(c0));
+        oracle.updateProviderConfig(c0, "", _defaultProviders());
+        assertTrue(oracle.isValidConfig(c0));
+        assertFalse(oracle.isValidProviderSetHash(c0, DEFAULT_PROVIDER_SET_HASH));
+        assertFalse(oracle.isValidProviderSetHash(c0, RISK_PROVIDER_SET_HASH));
+
+        // A tombstone outlives eviction.
+        assertTrue(oracle.isRevokedProviderSetHash(c0, revokedSet));
+        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.ProviderSetPermanentlyRevoked.selector, c0, revokedSet));
+        oracle.registerProviderSetHash(c0, revokedSet);
+
+        // Re-binding is an explicit REGISTRAR act, and it works.
+        oracle.registerProviderSetHash(c0, DEFAULT_PROVIDER_SET_HASH);
+        vm.stopPrank();
+        assertTrue(oracle.isValidProviderSetHash(c0, DEFAULT_PROVIDER_SET_HASH));
+        _submitForAlice(0);
     }
 }

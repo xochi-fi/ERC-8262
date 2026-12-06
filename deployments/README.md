@@ -26,16 +26,17 @@ script run against any other chain reverts with
 | `useTimelock`         | bool      | Deploy the Timelock and start the ownership handoff; `USE_TIMELOCK` overrides              |
 | `initialConfigHash`   | bytes32   | Provider weight config hash (Pedersen over the weights; the default is the SDK default, weights `[100, 0, ...]`) |
 | `providerIds`         | number[]  | Provider expansion of `initialConfigHash`; each ID also gets publisher / signer keys in Bootstrap |
+| `providerSetHashes`   | `{label, hash}`[] | `provider_set_hash` values Bootstrap binds to `initialConfigHash` (`registerProviderSetHash`); proofs of 0x01, 0x02, 0x07, 0x08 and 0x09 must carry one. `provider-1-single` (`0x14b6...94b2`) is the SDK's single-provider witness, Pedersen over `[1, 100, 0, ...]`. `providers-1-2-3-canonical` (`0x1e31...6f5b`) is the config's canonical set, Pedersen over `[1, 100, 2, 0, 3, 0, 0, ...]` (expansion {1, 2, 3} under the config weights `[100, 0, ...]`), which every 0x09 proof carries whichever providers sign (ERC-8262.md, "Which set a proof commits to") |
 | `reportingThresholds` | number[]  | PATTERN reporting thresholds registered by Bootstrap                                        |
 
 Addresses of key holders are never stored here; they come from env (see
 `.env.example` and `docs/DEPLOYMENT.md`).
 
-## `<chainId>.json` (output, schema version 1)
+## `<chainId>.json` (output, schema version 2)
 
 ```jsonc
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,          // 2 added providerConfig.providerSetHashes
   "chainId": 84532,
   "network": "base-sepolia",
   "explorer": "https://sepolia.basescan.org",
@@ -59,7 +60,14 @@ Addresses of key holders are never stored here; they come from env (see
     "pendingOwner": "0x...",     // timelock while the handoff is pending, else zero
     "registrar": "0x...", "config": "0x...", "guardian": "0x..."
   },
-  "providerConfig": { "configHash": "0x...", "providerIds": [1, 2, 3] },
+  "providerConfig": {
+    "configHash": "0x...",
+    "providerIds": [1, 2, 3],
+    "providerSetHashes": [       // accepted under configHash; empty until Bootstrap
+      { "hash": "0x...", "label": "provider-1-single" },
+      { "hash": "0x...", "label": "providers-1-2-3-canonical" }  // what 0x09 proofs carry
+    ]
+  },
   "reportingThresholds": [10000],
   "providers": [                 // empty until every configured provider is registered on-chain
     {
@@ -75,6 +83,10 @@ Addresses of key holders are never stored here; they come from env (see
 Keys are emitted in alphabetical order. Addresses are EIP-55 checksummed; bytes32
 values are lowercase `0x` hex. A field is only ever added in a later schema
 version, never renamed or removed without bumping `schemaVersion`.
+
+The committed `84532.json` and `11155111.json` are schema version 1: they record the
+`erc8262-testnet-v1` Oracle, which predates the provider-set registry and so has no
+`providerSetHashes`. A redeploy of the current Oracle rewrites them at version 2.
 
 Credential roots are not in this file: each lives 48 hours and is replaced by a
 new one, so read the Oracle's `CredentialRootPublished` events (see

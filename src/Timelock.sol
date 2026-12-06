@@ -165,7 +165,9 @@ contract Timelock {
             return LOW_DELAY;
         }
 
-        // HIGH_DELAY (24h): everything else (verifier updates, ownership, unknown)
+        // HIGH_DELAY (24h): everything else (verifier updates, ownership, signer keys and
+        // provider sets -- register/revoke widen or reshape what the Oracle accepts, like a
+        // signer key -- and unknown selectors)
         return HIGH_DELAY;
     }
 

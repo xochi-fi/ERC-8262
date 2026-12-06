@@ -103,8 +103,10 @@ library JurisdictionConfig {
         revert InvalidJurisdiction(jurisdictionId);
     }
 
-    /// @notice Minimum number of distinct providers required for a multi-signed
-    ///         compliance proof (proof type 0x09) in this jurisdiction.
+    /// @notice Minimum number of distinct providers behind any compliance attestation
+    ///         in this jurisdiction: the floor on `threshold_m` for COMPLIANCE_MULTI_SIGNED
+    ///         (0x09), and, when above 1, a bar the single-provider types COMPLIANCE (0x01)
+    ///         and COMPLIANCE_SIGNED (0x07) cannot clear, so the Oracle refuses them there.
     /// @dev 1 means single-signer attestation is sufficient (the proof is then
     ///      operationally equivalent to 0x07). Values >= 2 force genuine M-of-N
     ///      corroboration. Stricter regimes (US BSA, Singapore MAS, UAE VARA)

@@ -43,6 +43,7 @@ contract AttestationRatchetTest is Test {
         for (uint8 i = ProofTypes.COMPLIANCE; i <= ProofTypes.NON_MEMBERSHIP; i++) {
             verifier.setVerifierInitial(i, address(stub));
         }
+        oracle.registerProviderSetHash(INITIAL_CONFIG, PROVIDER_SET_HASH);
         vm.stopPrank();
 
         // Move forward so MAX_PROOF_AGE checks have headroom
