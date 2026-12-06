@@ -1,6 +1,6 @@
 # ERC-8262#29: signed 0x07 and 2-of-3 0x09 on Base Sepolia
 
-Run on 2026-12-06 (18:40-18:52 UTC, blocks 68302950-68303941) against the
+Run on 2026-12-06 against the
 `erc8262-testnet-v1` Oracle `0xC07a6Cb873135474674c3eFb4769573583558386` on
 Base Sepolia (84532), commit `3165865` (no circuit, verifier or Oracle change
 since). Every case is a real UltraHonk proof over signatures from the
@@ -8,7 +8,31 @@ providers' `@xochi/provider` signing daemons. Accepted cases were submitted
 and read back; rejected cases were simulated with `eth_call` from the
 submitter against the live Oracle, and the decoded revert is recorded.
 Script: `scripts/qualify-quorum.ts`; machine-readable results:
-`29-base-sepolia-results.json`. 51 checks, 0 failed.
+`29-base-sepolia-results.json`. 51 checks, 0 failed, but two criteria hold
+only in the narrower sense set out under "Acceptance criteria".
+
+On chain the run spans funding at 18:40:26 UTC (block 68302790) and the
+qualification transactions from 18:40:58 to 18:44:17 UTC (blocks
+68302950-68303941). Base Sepolia produced about five blocks per second in that
+window, so block counts below are not seconds.
+
+## Versions
+
+| Component | Version |
+| --------- | ------- |
+| ERC-8262 (deployed contracts, circuits) | `3165865bf18693b510186862db3c8d6d7178671f`; the circuits were compiled from it with nargo 1.0.0-beta.20 |
+| `@xochi/sdk` (ProofBundler, input builders) | xochi-sdk `7f76420f2afaebde9f7628ecfb53c760c257b658` (0.6.0, main after #320 and #334); the script refuses any other checkout unless `QUAL_XOCHI_SDK_COMMIT` names it |
+| Provider 1 daemon (`@xochi/provider` 0.2.0) | xochi-sdk `c1163a3d693bd10ab67d3a3ae32e96eb184aabce`, image `erc8262-issuer:c1163a3d693b-efbb51137032` |
+| Providers 2, 3, p1old, p2rot and the Sepolia / alternate-Oracle daemons (`@xochi/provider` 0.2.0) | xochi-sdk `49c975b116d9d016e65fa2c7228721cf8c0a953d` |
+
+Each signer in the config now has to name its daemon's commit (`daemonRef`),
+and the results record it with the SDK commit. The published results
+predate that field: the commits above are what ran. Sections A-E ran under an
+earlier revision of the script than the one committed (before section reruns,
+the F4 witness check, the version pins and the guaranteed rotation-key
+revoke); F-G ran under the section-rerun revision. `scripts/` is outside the
+tsconfig `include`; the script was type-checked by hand with
+`tsc --noEmit --strict`.
 
 ## Plan
 
@@ -65,10 +89,23 @@ SDK refuses (M below the floor, a duplicate signer), as a non-SDK prover would.
 | S3 `denyProvider(3)` | GUARDIAN | `0x93939d15c432aeee29bc43e6f7add7f1b35358a43034c3fa5a7f47038aa09631` | 49548 |
 | S4 `undenyProvider(3)` | GUARDIAN | `0xe9daebec5304d8966de14a79b3cf357a9f4f5ef4656897ea64aeda80a3d72927` | 27613 |
 
-Provider 3 was denied for 7 blocks (68303427-68303434, about 14 s); during
-that window every compliance proof under the testnet config would have been
-refused. The rotation key `provider2-rotation-q29` (SoftHSM ID 0x21 on the
-workstation token) is revoked on-chain and can be destroyed.
+Provider 3 was denied from block 68303427 (18:42:34 UTC) to block 68303434
+(18:42:35 UTC), about one second; during that window every compliance proof
+under the testnet config would have been refused.
+
+**Rotation key cleanup.** The temporary key `provider2-rotation-q29`
+(`0x2cea550c05346cb0d8ee9162e4fa1a506bf967f79c1c45d7f461c0f3b19e3a15`,
+SoftHSM ID 0x21 on the workstation token) was registered at S1 and revoked at
+S2; `signerProvider` for it reads 0 after the run. The run's only revoke was
+inline in section D, so a run of section C alone, or a crash between S1 and S2,
+would have left it registered. The script now revokes it in a `finally` around
+all sections whenever it is still registered and records the registry read
+(`S2b`, expected 0). That path was exercised once with `QUAL_SECTIONS=C`
+(`29-base-sepolia-cleanup-check.json`): it registered the key at
+`0x3b2fbcb48ec388eebbcc79ca0f31cb14793b548b0ffc0a6354a5790794ecefbc` (block
+68307456), ran C1-C5 (all pass), revoked it from the `finally` at
+`0x1041c5c45c29abb851d7dfa9a1d2b6fd4f49e81dfe957d1811bff564e7e8b4d0` (block
+68307541), and recorded `S2b` = 0. The key can be destroyed on the token.
 
 Balances after the run: deployer 0.002526 ETH, REGISTRAR 0.000296, GUARDIAN
 0.0000495, submitter 0.000478. A 0x07/0x09 `submitCompliance` used 4.35-4.73M
@@ -80,9 +117,9 @@ gas.
 | -- | --------- | ---- | -------- | -------- | -- |
 | A1 | single | 0x07 provider 2 alone, EU (floor 1) | accepted | status 1, attestation live | `0x09e24ffc3248c0c224ead84bc8df449278f20742740ace6ee221e8598b3460f9` |
 | A1b | single | `checkCompliance(EU)` after A1 | true | true | |
-| A2 | single | 0x07 provider 2 alone, US | accepted to the typed slot | status 1 | `0xe7c3f16c76417fd34e4ddc5f8d30c2f0c91963cd68c46b611e38ab35ccee0d28` |
+| A2 | single | 0x07 provider 2 alone, US | accepted to the typed slot | status 1; `checkComplianceByType(US, 0x07)` true | `0xe7c3f16c76417fd34e4ddc5f8d30c2f0c91963cd68c46b611e38ab35ccee0d28` |
 | A2b | single | `checkCompliance(US)` after A2 | false | false | |
-| A3 | single | 0x07 provider 3 alone, SG | accepted to the typed slot | status 1 | `0x0487bca0148039f5996811bc9a89cbba89213e45ecfe1c5e9892a3847744a993` |
+| A3 | single | 0x07 provider 3 alone, SG | accepted to the typed slot | status 1; `checkComplianceByType(SG, 0x07)` true | `0x0487bca0148039f5996811bc9a89cbba89213e45ecfe1c5e9892a3847744a993` |
 | A3b | single | `checkCompliance(SG)` after A3 | false | false | |
 | B1 | quorum | 0x09 {1,2} US | accepted | status 1 | `0xe85fc0cfac1f8f097576e2e922bc809ec676690502981fda169c16a2d7ab6cff` |
 | B2 | quorum | 0x09 {1,3} US | accepted | status 1 | `0x35fffa9af71f78184866a9791b947d6d279d48e3de426fcd9f33e2b82c8b159f` |
@@ -133,13 +170,32 @@ receipts were re-read after the run (status 1, to the Oracle).
 
 ## Acceptance criteria
 
-- [x] Any 2 of the 3 providers pass; one alone fails in US and SG: B1-B9; a
-  single provider is refused as 0x09 (B10, B11, B13) and as 0x07 never sets the
-  US/SG compliance slot (A2b, A3b).
+Two criteria are met only in a narrower sense than their wording; both need
+the owner's sign-off before #29 can close.
+
+- [ ] **Any 2 of the 3 providers pass; one alone fails in US and SG: met for
+  0x09 and for `checkCompliance`, not for the 0x07 typed slot.** Every pair
+  passes in US and SG (B1-B9). One provider alone is refused as 0x09 (B10,
+  B11, B13; sampled as provider 1 in US and provider 2 in SG). A
+  single-provider 0x07 is *accepted* in US and SG (A2, A3):
+  `checkCompliance(US|SG)` stays false (A2b, A3b), but
+  `checkComplianceByType(US, 0x07)` and `checkComplianceByType(SG, 0x07)`
+  return true. "Fails" holds only for consumers that read `checkCompliance`
+  (Finding 2).
 - [x] A duplicate trust domain or duplicate ID fails: C1, C2 (two keys of one
   provider), C3-C5 (one key twice: SDK, circuit and Oracle).
-- [x] Rotation, denial and config/provider-set hash drift fail: D3-D5, E1-E3,
-  F1-F4.
+- [ ] **Rotation, denial and config/provider-set hash drift fail: rotation,
+  denial and config drift are met; provider-set drift is met only as argument
+  consistency.** Rotation: D3-D5 (a temporary key; provider 1's own rotation is
+  still open, Finding 1). Denial: E1-E3. Config drift: F3, F4. Provider-set
+  drift: F1, F2 show only that the proof's `provider_set_hash` must equal the
+  caller's `providerSetHash` argument. The Oracle does not check
+  `provider_set_hash` against the registered config or any provider set
+  (`ERC8262Oracle` `_configProviders` NatSpec, and the validators compare it
+  only with the argument), and every accepted proof in this run carries the
+  SDK's single-provider hash `0x14b6...` rather than a commitment to providers
+  {1,2,3}. A proof signed over any provider set, submitted with a matching
+  argument, is accepted (Finding 4).
 - [x] Chain and Oracle binding vectors pass: G1-G9.
 
 ## Findings
@@ -150,29 +206,43 @@ receipts were re-read after the run (status 1, to the Oracle).
    after the last workstation root expires (2026-12-07 16:35 UTC); until then a
    rotation is only as good as that revoke. D3-D5 show revocation takes effect
    immediately, including for already-signed proofs.
-2. **0x07 alone is accepted in US/SG, into the typed slot only (A2, A3).**
-   The quorum floor is enforced by `checkCompliance`, not by refusing the
-   submit. Integrators that read `checkComplianceByType(..., 0x07)` for a
-   strict jurisdiction get a single-provider result.
+2. **0x07 alone is accepted in US/SG (A2, A3).** The quorum floor is enforced
+   by `checkCompliance`, not by refusing the submit: after A2,
+   `checkComplianceByType(subject, US, 0x07)` is true. Integrators that read
+   the typed slot for a strict jurisdiction get a single-provider result.
+   Whether that is accepted design is the owner's call.
 3. **Denial is per config, not per signer (E2, E3).** Denying provider 3
    refuses every proof under a config that includes it, including pairs and
    0x07 proofs that never used provider 3.
-4. **0x09 binds `provider_set_hash` and `config_hash` only through the
-   signatures.** The circuit computes neither (0x07 recomputes the config hash
-   from the weights, F4); the Oracle checks the config hash against the
-   registry (F3) and the provider-set hash only against the caller's argument
-   (F1).
+4. **`provider_set_hash` is not validated on-chain.** 0x09 binds
+   `provider_set_hash` and `config_hash` only through the signatures (the
+   circuit computes neither; 0x07 recomputes the config hash from the weights,
+   F4). The Oracle checks the config hash against the registry (F3) but the
+   provider-set hash only against the caller's argument (F1, F2), so
+   provider-set drift is detected only when the argument and the proof
+   disagree.
 5. **`deployments/84532.json` predates provider 1's rotation.** It lists the
    pre-rotation publisher, credential signer and signer hash, so `ProofBundler`
    with the published deployment refuses provider 1's current key. Rerun
    `RecordDeployment.s.sol` on both chains with the rotated `.env` and resync
    `@xochi/sdk`'s copy.
 
+## Open items before #29 can close
+
+- Provider 1 step-6 revoke: `revokeSignerPubkeyHash(0x0c627941...22cbfe5f)`
+  on both chains after 2026-12-07 16:35 UTC (issuer runbook step 6).
+- Rerun D6 after that revoke, expecting `InvalidSignerPubkeyHash(0x0c62...)`.
+- Resync `deployments/84532.json` and `11155111.json` (`RecordDeployment.s.sol`
+  with the rotated `.env`) and `@xochi/sdk`'s copy (Finding 5).
+- Owner sign-off on the provider-set drift scope (criterion 3, Finding 4) and
+  on the single-provider 0x07 typed-slot acceptance (criterion 1, Finding 2).
+
 ## Rerunning
 
 Needs the compiled circuits (`cd circuits && nargo compile --workspace`),
 `forge build` (for the error ABI), `npm install` with xochi-sdk checked out
-next to this repo (`@xochi/sdk` with `ProofBundler`, built), one signing daemon
+next to this repo at the pinned commit (see Versions) and `@xochi/sdk` built,
+one signing daemon
 per signer in `signers.example.json`, Foundry keystores for a fresh submitter,
 the REGISTRAR and the GUARDIAN, and a funded submitter (about 0.0004 ETH on
 Base Sepolia at 0.006 gwei).
@@ -182,8 +252,8 @@ node scripts/qualify-quorum.ts <signers.json> <results.json>
 QUAL_SECTIONS=FG node scripts/qualify-quorum.ts <signers.json> <results.json>  # rerun sections, merge
 ```
 
-Section A requires a submitter with no US/SG compliance attestation. This run
-used two invocations: A-E from the first, F-G from the second, after
+Section A requires a submitter with no US/SG compliance attestation. The
+results come from two invocations: A-E from the first, F-G from the second, after
 the 0x07 config-drift case was changed from an Oracle check to a witness check
 (the 0x07 circuit refuses a config hash that does not match its weights, so
 that proof cannot be built).
