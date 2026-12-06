@@ -42,8 +42,22 @@ contract Handler is Test {
     /// @notice Unsigned-compliance jurisdictions only. US (1), SG (3), and UAE (4) require signed signals.
     uint8[2] internal _unsignedJurisdictions = [0, 2]; // EU, UK
 
-    bytes32 internal constant INITIAL_CONFIG = keccak256("initial-config");
+    /// @dev BN254 scalar field modulus: config hashes are public inputs, so they must be < r
+    ///      or every submission reverts NonCanonicalPublicInput and the invariants go vacuous.
+    uint256 internal constant FR_MODULUS =
+        21888242871839275222246405745257275088548364400416034343698204186575808495617;
     bytes32 internal constant DEFAULT_PROVIDER_SET_HASH = bytes32(uint256(0xaabb));
+    bytes32 internal constant UNREGISTERED_PROVIDER_SET_HASH = bytes32(uint256(0xbadbad));
+    bytes32 internal constant SIGNER_PUBKEY_HASH = bytes32(uint256(0x51A));
+
+    /// @notice Accepted submissions whose (config, provider set) pair was not registered at
+    ///         submission time. Must stay 0.
+    uint256 public unregisteredSetAccepted;
+    /// @notice Accepted single-provider submissions (0x01 / 0x07) in a jurisdiction whose
+    ///         multi-provider floor is above 1. Must stay 0.
+    uint256 public singleProviderAcceptedInStrict;
+    /// @notice Accepted COMPLIANCE_SIGNED submissions (so the 0x07 path is not vacuous).
+    uint256 public signedCount;
 
     constructor(ERC8262Oracle _oracle, ERC8262Verifier _verifier) {
         oracle = _oracle;
@@ -55,14 +69,18 @@ contract Handler is Test {
         ps[0] = 1;
     }
 
-    function submitComplianceProof(uint8 jurisdictionSeed) external {
+    /// @dev `setSeed` picks the default (registered unless revoked) or an unregistered set.
+    function submitComplianceProof(uint8 jurisdictionSeed, bool useUnregisteredSet) external {
         uint8 jurisdictionId = _unsignedJurisdictions[jurisdictionSeed % _unsignedJurisdictions.length];
         uint256 proofTimestamp = block.timestamp;
+        bytes32 setHash = useUnregisteredSet ? UNREGISTERED_PROVIDER_SET_HASH : DEFAULT_PROVIDER_SET_HASH;
+        bytes32 config = oracle.providerConfigHash();
+        bool setRegistered = oracle.isValidProviderSetHash(config, setHash);
         bytes memory proof = _uniqueProof();
         bytes memory publicInputs = abi.encodePacked(
             bytes32(uint256(jurisdictionId)),
-            DEFAULT_PROVIDER_SET_HASH,
-            oracle.providerConfigHash(),
+            setHash,
+            config,
             bytes32(proofTimestamp),
             bytes32(uint256(1)),
             bytes32(uint256(uint160(address(this))))
@@ -70,9 +88,9 @@ contract Handler is Test {
 
         bytes32 proofHash = oracle.computeProofHash(proof, ProofTypes.COMPLIANCE);
 
-        IERC8262Oracle.ComplianceAttestation memory att = oracle.submitCompliance(
-            jurisdictionId, ProofTypes.COMPLIANCE, proof, publicInputs, DEFAULT_PROVIDER_SET_HASH
-        );
+        IERC8262Oracle.ComplianceAttestation memory att =
+            oracle.submitCompliance(jurisdictionId, ProofTypes.COMPLIANCE, proof, publicInputs, setHash);
+        if (!setRegistered) unregisteredSetAccepted++;
 
         submittedProofHashes.push(proofHash);
         submitters.push(att.subject);
@@ -84,16 +102,54 @@ contract Handler is Test {
         proofCount++;
     }
 
+    /// @dev Single-signer COMPLIANCE_SIGNED over every jurisdiction, strict ones included.
+    function submitSignedComplianceProof(uint8 jurisdictionSeed) external {
+        uint8 jurisdictionId = uint8(jurisdictionSeed % 5);
+        bytes32 config = oracle.providerConfigHash();
+        bool setRegistered = oracle.isValidProviderSetHash(config, DEFAULT_PROVIDER_SET_HASH);
+        bytes memory proof = _uniqueProof();
+        bytes memory publicInputs = abi.encodePacked(
+            bytes32(uint256(jurisdictionId)),
+            DEFAULT_PROVIDER_SET_HASH,
+            config,
+            bytes32(block.timestamp),
+            bytes32(uint256(1)),
+            SIGNER_PUBKEY_HASH,
+            bytes32(block.chainid),
+            bytes32(uint256(uint160(address(oracle)))),
+            bytes32(uint256(uint160(address(this))))
+        );
+        oracle.submitCompliance(
+            jurisdictionId, ProofTypes.COMPLIANCE_SIGNED, proof, publicInputs, DEFAULT_PROVIDER_SET_HASH
+        );
+        if (!setRegistered) unregisteredSetAccepted++;
+        if (jurisdictionId == 1 || jurisdictionId == 3 || jurisdictionId == 4) singleProviderAcceptedInStrict++;
+        if (block.timestamp > maxProofTimestamp[jurisdictionId]) maxProofTimestamp[jurisdictionId] = block.timestamp;
+        signedCount++;
+    }
+
     function updateConfig(bytes32 salt) external {
-        bytes32 newConfig = keccak256(abi.encodePacked("config-", salt, configUpdateCount));
+        bytes32 newConfig =
+            bytes32(uint256(keccak256(abi.encodePacked("config-", salt, configUpdateCount))) % FR_MODULUS);
         bytes32 current = oracle.providerConfigHash();
         if (newConfig == current) return;
         if (oracle.configHistoryLength() >= 256) return;
 
         oldConfigs.push(current);
-        vm.prank(oracle.owner());
+        vm.startPrank(oracle.owner());
         oracle.updateProviderConfig(newConfig, "", _defaultProviders());
+        oracle.registerProviderSetHash(newConfig, DEFAULT_PROVIDER_SET_HASH);
+        vm.stopPrank();
         configUpdateCount++;
+    }
+
+    /// @dev Revoke the default set under the current config; later submissions must fail
+    ///      until a config rotation binds it again.
+    function revokeCurrentProviderSet() external {
+        bytes32 config = oracle.providerConfigHash();
+        if (!oracle.isValidProviderSetHash(config, DEFAULT_PROVIDER_SET_HASH)) return;
+        vm.prank(oracle.owner());
+        oracle.revokeProviderSetHash(config, DEFAULT_PROVIDER_SET_HASH);
     }
 
     function revokeOldConfig(uint256 index) external {
@@ -179,7 +235,11 @@ contract InvariantTest is Test {
     ERC8262Verifier internal verifier;
     Handler internal handler;
 
-    bytes32 internal constant INITIAL_CONFIG = keccak256("initial-config");
+    /// @dev Reduced mod r: an unreduced config hash would fail the canonical-input check.
+    bytes32 internal constant INITIAL_CONFIG = bytes32(
+        uint256(keccak256("initial-config"))
+            % 21888242871839275222246405745257275088548364400416034343698204186575808495617
+    );
 
     function _defaultProviders() internal pure returns (uint256[] memory ps) {
         ps = new uint256[](1);
@@ -195,13 +255,44 @@ contract InvariantTest is Test {
         oracle = new ERC8262Oracle(address(verifier), owner, INITIAL_CONFIG, _defaultProviders());
 
         AlwaysPassVerifierInv stub = new AlwaysPassVerifierInv();
-        for (uint8 i = ProofTypes.COMPLIANCE; i <= ProofTypes.NON_MEMBERSHIP; i++) {
+        for (uint8 i = ProofTypes.COMPLIANCE; i <= ProofTypes.COMPLIANCE_SIGNED; i++) {
             verifier.setVerifierInitial(i, address(stub));
         }
+        oracle.registerProviderSetHash(INITIAL_CONFIG, bytes32(uint256(0xaabb)));
+        oracle.registerSignerPubkeyHash(bytes32(uint256(0x51A)), 1);
 
         handler = new Handler(oracle, verifier);
 
         targetContract(address(handler));
+    }
+
+    /// @notice The submission paths actually ran; otherwise every invariant below over
+    ///         submitted proofs holds vacuously.
+    function afterInvariant() public view {
+        assertGt(handler.proofCount(), 0, "no COMPLIANCE submission succeeded");
+        assertGt(handler.signedCount(), 0, "no COMPLIANCE_SIGNED submission succeeded");
+    }
+
+    /// @notice No proof is accepted whose (config_hash, provider_set_hash) was not registered.
+    function invariant_acceptedProofsUseRegisteredProviderSets() public view {
+        assertEq(handler.unregisteredSetAccepted(), 0);
+    }
+
+    /// @notice A strict jurisdiction (multi-provider floor > 1) never records a single-provider
+    ///         compliance proof, in either the compliance slot or the typed slots.
+    function invariant_strictJurisdictionsHoldNoSingleProviderProof() public view {
+        assertEq(handler.singleProviderAcceptedInStrict(), 0);
+        uint8[3] memory strict = [1, 3, 4];
+        for (uint256 i; i < strict.length; i++) {
+            (bool signedValid,) =
+                oracle.checkComplianceByType(address(handler), strict[i], ProofTypes.COMPLIANCE_SIGNED);
+            (bool unsignedValid,) = oracle.checkComplianceByType(address(handler), strict[i], ProofTypes.COMPLIANCE);
+            (bool slotValid,) = oracle.checkCompliance(address(handler), strict[i]);
+            assertFalse(signedValid);
+            assertFalse(unsignedValid);
+            assertFalse(slotValid);
+            assertEq(oracle.lastProofTimestampByType(address(handler), strict[i], ProofTypes.COMPLIANCE_SIGNED), 0);
+        }
     }
 
     function invariant_proofImmutability() public view {
@@ -235,7 +326,7 @@ contract InvariantTest is Test {
     }
 
     function invariant_verifierHistoryAppendOnly() public view {
-        for (uint8 pt = ProofTypes.COMPLIANCE; pt <= ProofTypes.NON_MEMBERSHIP; pt++) {
+        for (uint8 pt = ProofTypes.COMPLIANCE; pt <= ProofTypes.COMPLIANCE_SIGNED; pt++) {
             uint256 version = verifier.getVerifierVersion(pt);
             assertTrue(version >= 1);
         }

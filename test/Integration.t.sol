@@ -126,6 +126,10 @@ contract IntegrationTest is Test {
         // Register reporting threshold needed by pattern fixture (10000)
         oracle.registerReportingThreshold(bytes32(uint256(10000)));
 
+        // Every fixture carrying provider_set_hash (0x01, 0x02, 0x07, 0x08, 0x09) uses the
+        // single-provider set (provider 1, weight 100) under the fixture config.
+        oracle.registerProviderSetHash(FIXTURE_CONFIG_HASH, FIXTURE_PROVIDER_SET_HASH);
+
         // Signed fixture signers (circuits/*_signed/Prover.toml). COMPLIANCE_MULTI_SIGNED
         // counts providers, so its two signers map to two providers.
         oracle.registerSignerPubkeyHash(FIXTURE_SIGNER_PUBKEY_HASH, 1);
@@ -500,8 +504,10 @@ contract IntegrationTest is Test {
         (bytes memory proof, bytes memory publicInputs) = _loadFixture("risk_score_signed");
 
         ERC8262Oracle other = new ERC8262Oracle(address(verifier), owner, FIXTURE_CONFIG_HASH, _defaultProviders());
-        vm.prank(owner);
+        vm.startPrank(owner);
         other.registerSignerPubkeyHash(FIXTURE_SIGNER_PUBKEY_HASH, 1);
+        other.registerProviderSetHash(FIXTURE_CONFIG_HASH, FIXTURE_PROVIDER_SET_HASH);
+        vm.stopPrank();
 
         vm.prank(FIXTURE_SUBMITTER);
         vm.expectRevert(ERC8262Oracle.PublicInputMismatch.selector);
@@ -530,7 +536,8 @@ contract IntegrationTest is Test {
     // The fixture's provider signature commits to chain_id 31337, this test's Oracle
     // address, the signals and weights, timestamp 1700000000 and submitter 0xdead under
     // DOMAIN_SIGNED_SIGNALS (circuits/compliance_signed/Prover.toml). It does not commit
-    // to jurisdiction_id: the same signature backs the EU bundle in the circuit's tests.
+    // to jurisdiction_id. The fixture proves EU (jurisdiction 0): a single-signer 0x07 is
+    // refused wherever the multi-provider floor is above 1 (US, SG, UAE).
     // -------------------------------------------------------------------------
 
     function test_realProof_complianceSigned_submitAndCheck() public {
@@ -539,27 +546,66 @@ contract IntegrationTest is Test {
 
         vm.prank(FIXTURE_SUBMITTER);
         IERC8262Oracle.ComplianceAttestation memory att = oracle.submitCompliance(
-            1, // US: strict jurisdiction, signed signals required
+            0, // EU: multi-provider floor 1, so one signer suffices
             ProofTypes.COMPLIANCE_SIGNED,
             proof,
             publicInputs,
             FIXTURE_PROVIDER_SET_HASH
         );
         assertEq(att.subject, FIXTURE_SUBMITTER);
-        assertEq(att.jurisdictionId, 1);
+        assertEq(att.jurisdictionId, 0);
         assertEq(att.proofType, ProofTypes.COMPLIANCE_SIGNED);
         assertEq(att.providerSetHash, FIXTURE_PROVIDER_SET_HASH);
         assertEq(att.verifierUsed, verifier.getVerifier(ProofTypes.COMPLIANCE_SIGNED));
         assertEq(
-            oracle.lastProofTimestampByType(FIXTURE_SUBMITTER, 1, ProofTypes.COMPLIANCE_SIGNED),
+            oracle.lastProofTimestampByType(FIXTURE_SUBMITTER, 0, ProofTypes.COMPLIANCE_SIGNED),
             FIXTURE_SIGNED_TIMESTAMP
         );
-        // The attestation stands for its type, but one provider does not meet the US
-        // multi-provider floor (M >= 2), so it does not answer checkCompliance.
-        (bool validByType,) = oracle.checkComplianceByType(FIXTURE_SUBMITTER, 1, ProofTypes.COMPLIANCE_SIGNED);
+        (bool validByType,) = oracle.checkComplianceByType(FIXTURE_SUBMITTER, 0, ProofTypes.COMPLIANCE_SIGNED);
         assertTrue(validByType);
-        (bool valid,) = oracle.checkCompliance(FIXTURE_SUBMITTER, 1);
-        assertFalse(valid);
+        (bool valid,) = oracle.checkCompliance(FIXTURE_SUBMITTER, 0);
+        assertTrue(valid);
+    }
+
+    /// One provider does not meet the US / SG multi-provider floor (M >= 2): a real,
+    /// verifying single-signer proof is refused there, so no strict-jurisdiction slot,
+    /// typed or not, ever holds it.
+    function test_realProof_complianceSigned_revert_strictJurisdiction() public {
+        (bytes memory proof, bytes memory publicInputs) = _loadFixture("compliance_signed");
+        assertTrue(verifier.verifyProof(ProofTypes.COMPLIANCE_SIGNED, proof, publicInputs));
+
+        uint8[2] memory strict = [1, 3]; // US, SG
+        for (uint256 i; i < strict.length; i++) {
+            vm.prank(FIXTURE_SUBMITTER);
+            vm.expectRevert(
+                abi.encodeWithSelector(
+                    ERC8262Oracle.MultiProviderRequired.selector, strict[i], ProofTypes.COMPLIANCE_SIGNED, uint8(2)
+                )
+            );
+            oracle.submitCompliance(
+                strict[i], ProofTypes.COMPLIANCE_SIGNED, proof, publicInputs, FIXTURE_PROVIDER_SET_HASH
+            );
+            (bool validByType,) =
+                oracle.checkComplianceByType(FIXTURE_SUBMITTER, strict[i], ProofTypes.COMPLIANCE_SIGNED);
+            assertFalse(validByType);
+        }
+    }
+
+    /// The proof verifies, and the caller's argument matches its provider_set_hash, but the
+    /// Oracle no longer accepts that set under the fixture config.
+    function test_realProof_complianceSigned_revert_revokedProviderSet() public {
+        (bytes memory proof, bytes memory publicInputs) = _loadFixture("compliance_signed");
+
+        vm.prank(owner);
+        oracle.revokeProviderSetHash(FIXTURE_CONFIG_HASH, FIXTURE_PROVIDER_SET_HASH);
+
+        vm.prank(FIXTURE_SUBMITTER);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                ERC8262Oracle.InvalidProviderSetHash.selector, FIXTURE_CONFIG_HASH, FIXTURE_PROVIDER_SET_HASH
+            )
+        );
+        oracle.submitCompliance(0, ProofTypes.COMPLIANCE_SIGNED, proof, publicInputs, FIXTURE_PROVIDER_SET_HASH);
     }
 
     function test_realProof_complianceSigned_revert_revokedSigner() public {
@@ -572,7 +618,7 @@ contract IntegrationTest is Test {
         vm.expectRevert(
             abi.encodeWithSelector(ERC8262Oracle.InvalidSignerPubkeyHash.selector, FIXTURE_SIGNER_PUBKEY_HASH)
         );
-        oracle.submitCompliance(1, ProofTypes.COMPLIANCE_SIGNED, proof, publicInputs, FIXTURE_PROVIDER_SET_HASH);
+        oracle.submitCompliance(0, ProofTypes.COMPLIANCE_SIGNED, proof, publicInputs, FIXTURE_PROVIDER_SET_HASH);
     }
 
     /// Audit F-6: the Oracle refuses a proof bound to another chain.
@@ -582,7 +628,7 @@ contract IntegrationTest is Test {
         vm.chainId(1);
         vm.prank(FIXTURE_SUBMITTER);
         vm.expectRevert(ERC8262Oracle.PublicInputMismatch.selector);
-        oracle.submitCompliance(1, ProofTypes.COMPLIANCE_SIGNED, proof, publicInputs, FIXTURE_PROVIDER_SET_HASH);
+        oracle.submitCompliance(0, ProofTypes.COMPLIANCE_SIGNED, proof, publicInputs, FIXTURE_PROVIDER_SET_HASH);
     }
 
     /// Audit F-6: an Oracle at another address refuses a proof bound to this one.
@@ -590,12 +636,14 @@ contract IntegrationTest is Test {
         (bytes memory proof, bytes memory publicInputs) = _loadFixture("compliance_signed");
 
         ERC8262Oracle other = new ERC8262Oracle(address(verifier), owner, FIXTURE_CONFIG_HASH, _defaultProviders());
-        vm.prank(owner);
+        vm.startPrank(owner);
         other.registerSignerPubkeyHash(FIXTURE_SIGNER_PUBKEY_HASH, 1);
+        other.registerProviderSetHash(FIXTURE_CONFIG_HASH, FIXTURE_PROVIDER_SET_HASH);
+        vm.stopPrank();
 
         vm.prank(FIXTURE_SUBMITTER);
         vm.expectRevert(ERC8262Oracle.PublicInputMismatch.selector);
-        other.submitCompliance(1, ProofTypes.COMPLIANCE_SIGNED, proof, publicInputs, FIXTURE_PROVIDER_SET_HASH);
+        other.submitCompliance(0, ProofTypes.COMPLIANCE_SIGNED, proof, publicInputs, FIXTURE_PROVIDER_SET_HASH);
     }
 
     function test_realProof_complianceSigned_redatedTimestampFailsVerification() public {
@@ -655,6 +703,25 @@ contract IntegrationTest is Test {
         vm.prank(FIXTURE_SUBMITTER);
         vm.expectRevert(
             abi.encodeWithSelector(ERC8262Oracle.InvalidSignerPubkeyHash.selector, FIXTURE_SIGNER_B_PUBKEY_HASH)
+        );
+        oracle.submitCompliance(1, ProofTypes.COMPLIANCE_MULTI_SIGNED, proof, publicInputs, FIXTURE_PROVIDER_SET_HASH);
+    }
+
+    /// 0x09 does not recompute provider_set_hash in-circuit (its signers sign it), so the
+    /// Oracle's registry is the only binding: a verifying 2-of-5 proof over a set the
+    /// Oracle does not accept under the fixture config is refused.
+    function test_realProof_complianceMultiSigned_revert_unregisteredProviderSet() public {
+        (bytes memory proof, bytes memory publicInputs) = _loadFixture("compliance_multi_signed");
+        assertTrue(verifier.verifyProof(ProofTypes.COMPLIANCE_MULTI_SIGNED, proof, publicInputs));
+
+        vm.prank(owner);
+        oracle.revokeProviderSetHash(FIXTURE_CONFIG_HASH, FIXTURE_PROVIDER_SET_HASH);
+
+        vm.prank(FIXTURE_SUBMITTER);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                ERC8262Oracle.InvalidProviderSetHash.selector, FIXTURE_CONFIG_HASH, FIXTURE_PROVIDER_SET_HASH
+            )
         );
         oracle.submitCompliance(1, ProofTypes.COMPLIANCE_MULTI_SIGNED, proof, publicInputs, FIXTURE_PROVIDER_SET_HASH);
     }

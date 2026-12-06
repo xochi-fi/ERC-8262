@@ -71,6 +71,10 @@ contract ScriptHarness is RecordLogic, BootstrapLogic, PublishLogic {
         return _registeredProviders(oracle, _loadProviders(_loadChainConfig()));
     }
 
+    function registeredProviderSets(ERC8262Oracle oracle) external view returns (bytes32[] memory) {
+        return _registeredProviderSets(oracle, _loadChainConfig());
+    }
+
     function providers() external view returns (ProviderKeys[] memory) {
         return _loadProviders(_loadChainConfig());
     }
@@ -93,6 +97,8 @@ abstract contract DeployScriptsBase is Test {
     uint256 internal constant BASE_SEPOLIA = 84532;
     uint256 internal constant SEPOLIA = 11155111;
     bytes32 internal constant CONFIG_HASH = 0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405;
+    /// @dev deployments/config/<chainId>.json providerSetHashes[0]: the SDK single-provider set.
+    bytes32 internal constant PROVIDER_SET_HASH = 0x14b6becf762f80a24078e62fc9a7eca246b8e406d19962dda817b173f30a94b2;
 
     address internal deployer = makeAddr("deployer");
     address internal registrar = makeAddr("registrar");
@@ -189,6 +195,7 @@ contract DeployScriptsTest is DeployScriptsBase {
             assertEq(oracle.signerProvider(_signerPubkeyHash(id)), id);
         }
         assertTrue(oracle.isValidReportingThreshold(bytes32(uint256(10000))));
+        assertTrue(oracle.isValidProviderSetHash(CONFIG_HASH, PROVIDER_SET_HASH));
 
         PublishLogic.Publication memory pub = _pub(2, _field(keccak256("root")));
         h.publish(oracle, pub, _sign(_credentialSignerKey(2), address(oracle), pub));
@@ -326,6 +333,17 @@ contract DeployScriptsTest is DeployScriptsBase {
         assertFalse(d.oracle.isValidReportingThreshold(bytes32(uint256(10000))));
     }
 
+    function test_bootstrap_rerunDoesNotRestoreRevokedProviderSet() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        h.bootstrap(d.oracle);
+        vm.prank(registrar);
+        d.oracle.revokeProviderSetHash(CONFIG_HASH, PROVIDER_SET_HASH);
+
+        vm.expectRevert(bytes("provider set hash is not registered (revoked?); not restoring"));
+        h.bootstrap(d.oracle);
+        assertFalse(d.oracle.isValidProviderSetHash(CONFIG_HASH, PROVIDER_SET_HASH));
+    }
+
     function test_bootstrap_rerunDoesNotRestoreRevokedThreshold() public {
         DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
         h.bootstrap(d.oracle);
@@ -433,6 +451,15 @@ contract DeployScriptsTest is DeployScriptsBase {
         assertEq(h.registeredProviders(d.oracle).length, 0);
         h.bootstrap(d.oracle);
         assertEq(h.registeredProviders(d.oracle).length, 3);
+    }
+
+    function test_record_providerSetsEmptyBeforeBootstrapAndFullAfter() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        assertEq(h.registeredProviderSets(d.oracle).length, 0);
+        h.bootstrap(d.oracle);
+        bytes32[] memory sets = h.registeredProviderSets(d.oracle);
+        assertEq(sets.length, 1);
+        assertEq(sets[0], PROVIDER_SET_HASH);
     }
 
     function test_record_refusesPartialProviders() public {

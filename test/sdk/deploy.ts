@@ -194,6 +194,15 @@ export async function deployContracts(): Promise<DeployedContracts> {
     });
   }
 
+  // Bind the fixture provider set (provider 1, weight 100) to the fixture config:
+  // every proof carrying provider_set_hash is refused until its set is registered.
+  await walletClient.writeContract({
+    address: oracleAddress,
+    abi: oracleArtifact.abi,
+    functionName: "registerProviderSetHash",
+    args: [FIXTURE_HASHES.CONFIG_HASH, FIXTURE_HASHES.PROVIDER_SET_HASH],
+  });
+
   // Register merkle roots + reporting threshold
   await walletClient.writeContract({
     address: oracleAddress,

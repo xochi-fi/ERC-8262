@@ -50,6 +50,7 @@ contract ProviderDenylistTest is Test {
         for (uint8 i = ProofTypes.COMPLIANCE; i <= ProofTypes.NON_MEMBERSHIP; i++) {
             verifier.setVerifierInitial(i, address(stub));
         }
+        oracle.registerProviderSetHash(INITIAL_CONFIG, PROVIDER_SET_HASH);
         vm.stopPrank();
     }
 
@@ -228,6 +229,7 @@ contract ProviderDenylistTest is Test {
         providers2[1] = CHAINALYSIS;
         vm.startPrank(owner);
         oracle.updateProviderConfig(v2, "ipfs://v2", providers2);
+        oracle.registerProviderSetHash(v2, PROVIDER_SET_HASH);
         oracle.denyProvider(SUMSUB);
         vm.stopPrank();
 

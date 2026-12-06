@@ -13,7 +13,8 @@ import {SettlementRegistry} from "../../src/SettlementRegistry.sol";
 ///         This logic runs afterwards against the live chain: it recomputes the CREATE2
 ///         addresses from the chain config and role env, requires code at every one,
 ///         re-checks the post-deploy wiring, and records only providers whose publisher,
-///         credential signer and signer pubkey hash are all registered on-chain.
+///         credential signer and signer pubkey hash are all registered on-chain, and only
+///         provider sets bound on-chain to the initial config.
 abstract contract RecordLogic is DeployLogic {
     /// @dev Forge routes `new X{salt: s}` through the deterministic CREATE2 deployer.
     function _create2(bytes32 salt, bytes memory initCode) internal pure returns (address) {
@@ -80,6 +81,25 @@ abstract contract RecordLogic is DeployLogic {
         return p;
     }
 
+    /// @dev Configured provider sets bound on-chain to the initial config, all or none (like
+    ///      `_registeredProviders`): a partial set means Bootstrap has not finished.
+    function _registeredProviderSets(ERC8262Oracle oracle, ChainConfig memory cfg)
+        internal
+        view
+        returns (bytes32[] memory)
+    {
+        uint256 registered;
+        for (uint256 i; i < cfg.providerSetHashes.length; i++) {
+            if (oracle.isValidProviderSetHash(cfg.initialConfigHash, cfg.providerSetHashes[i])) registered++;
+        }
+        if (registered == 0) return new bytes32[](0);
+        require(
+            registered == cfg.providerSetHashes.length,
+            "provider sets partially registered on-chain; finish Bootstrap first"
+        );
+        return cfg.providerSetHashes;
+    }
+
     function _writeAddressFile(
         string memory path,
         Deployment memory d,
@@ -118,11 +138,12 @@ abstract contract RecordLogic is DeployLogic {
         string memory rolesJson = vm.serializeAddress("roles", "guardian", roles.guardian);
 
         vm.serializeBytes32("providerConfig", "configHash", cfg.initialConfigHash);
+        vm.serializeBytes32("providerConfig", "providerSetHashes", _registeredProviderSets(d.oracle, cfg));
         string memory pcJson = vm.serializeUint("providerConfig", "providerIds", cfg.providerIds);
 
         string memory root = "deployment";
         vm.serializeJson(root, string.concat("{\"providers\":", _providersJson(providers), "}"));
-        vm.serializeUint(root, "schemaVersion", 1);
+        vm.serializeUint(root, "schemaVersion", 2);
         vm.serializeUint(root, "chainId", cfg.chainId);
         vm.serializeString(root, "network", cfg.network);
         vm.serializeString(root, "explorer", cfg.explorer);

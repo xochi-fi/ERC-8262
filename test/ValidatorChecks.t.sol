@@ -281,6 +281,82 @@ contract ValidatorChecksTest is OracleTestBase {
     }
 
     // -------------------------------------------------------------------------
+    // Provider-set binding: every type carrying provider_set_hash (0x01, 0x02, 0x07,
+    // 0x08, 0x09) must present a (config_hash, provider_set_hash) pair the REGISTRAR
+    // registered. The caller's argument matches the input, so only the registry refuses.
+    // -------------------------------------------------------------------------
+
+    uint256 internal constant RISK_PROVIDER_SET = 6;
+
+    function _expectUnregisteredSet(bytes32 providerSetHash) internal {
+        vm.expectRevert(
+            abi.encodeWithSelector(ERC8262Oracle.InvalidProviderSetHash.selector, INITIAL_CONFIG, providerSetHash)
+        );
+    }
+
+    function test_compliance_revert_unregisteredProviderSet() public {
+        _expectUnregisteredSet(OTHER_PROVIDER_SET);
+        _submit(0, ProofTypes.COMPLIANCE, _complianceInputsFor(0, OTHER_PROVIDER_SET), OTHER_PROVIDER_SET);
+    }
+
+    function test_complianceSigned_revert_unregisteredProviderSet() public {
+        bytes memory inputs = _complianceSignedInputs(0, OTHER_PROVIDER_SET, SIGNER_A, alice);
+        _expectUnregisteredSet(OTHER_PROVIDER_SET);
+        _submit(0, ProofTypes.COMPLIANCE_SIGNED, inputs, OTHER_PROVIDER_SET);
+    }
+
+    function test_multiSigned_revert_unregisteredProviderSet() public {
+        bytes32[5] memory signers = [SIGNER_A, SIGNER_B, bytes32(0), bytes32(0), bytes32(0)];
+        bytes memory inputs = _complianceMultiSignedInputs(0, OTHER_PROVIDER_SET, 2, signers, alice);
+        _expectUnregisteredSet(OTHER_PROVIDER_SET);
+        _submit(0, ProofTypes.COMPLIANCE_MULTI_SIGNED, inputs, OTHER_PROVIDER_SET);
+    }
+
+    function test_riskScore_revert_unregisteredProviderSet() public {
+        bytes memory inputs = _setWord(_riskScoreInputs(INITIAL_CONFIG, alice), RISK_PROVIDER_SET, OTHER_PROVIDER_SET);
+        _expectUnregisteredSet(OTHER_PROVIDER_SET);
+        _submit(0, ProofTypes.RISK_SCORE, inputs, bytes32(0));
+    }
+
+    function test_riskScoreSigned_revert_unregisteredProviderSet() public {
+        bytes memory inputs =
+            _setWord(_riskScoreSignedInputs(INITIAL_CONFIG, SIGNER_A, alice), RISK_PROVIDER_SET, OTHER_PROVIDER_SET);
+        _expectUnregisteredSet(OTHER_PROVIDER_SET);
+        _submit(0, ProofTypes.RISK_SCORE_SIGNED, inputs, bytes32(0));
+    }
+
+    /// @dev A set registered under one config does not satisfy another config.
+    function test_compliance_revert_providerSetOfOtherConfig() public {
+        bytes32 otherConfig = bytes32(uint256(keccak256("validator-checks-other-config")) % FR_MODULUS);
+        uint256[] memory ids = _defaultProviders();
+        vm.startPrank(owner);
+        oracle.updateProviderConfig(otherConfig, "", ids);
+        oracle.registerProviderSetHash(otherConfig, OTHER_PROVIDER_SET);
+        vm.stopPrank();
+
+        _expectUnregisteredSet(OTHER_PROVIDER_SET);
+        _submit(0, ProofTypes.COMPLIANCE, _complianceInputsFor(0, OTHER_PROVIDER_SET), OTHER_PROVIDER_SET);
+    }
+
+    // -------------------------------------------------------------------------
+    // Single-provider types in strict jurisdictions (multi-provider floor > 1)
+    // -------------------------------------------------------------------------
+
+    function test_complianceSigned_revert_strictJurisdiction() public {
+        uint8[3] memory strict = [1, 3, 4]; // US, SG, UAE
+        for (uint256 i; i < strict.length; i++) {
+            uint8 j = strict[i];
+            bytes memory inputs = _complianceSignedInputs(j, DEFAULT_PROVIDER_SET_HASH, SIGNER_A, alice);
+            vm.expectRevert(
+                abi.encodeWithSelector(
+                    ERC8262Oracle.MultiProviderRequired.selector, j, ProofTypes.COMPLIANCE_SIGNED, uint8(2)
+                )
+            );
+            _submit(j, ProofTypes.COMPLIANCE_SIGNED, inputs, DEFAULT_PROVIDER_SET_HASH);
+        }
+    }
+
+    // -------------------------------------------------------------------------
     // Canonical public inputs (ERC-8262#41)
     //
     // The verifiers reduce every public input mod r, but the attestation records
@@ -307,20 +383,30 @@ contract ValidatorChecksTest is OracleTestBase {
         return _setWord(inputs, index, _alias(_wordAt(inputs, index)));
     }
 
+    /// @dev provider_set_hash is registry-checked; bind the alias too, so only the
+    ///      canonical-input check is left to refuse it.
+    function _bindAliasedSet(bytes32 aliased) internal {
+        vm.prank(owner);
+        oracle.registerProviderSetHash(INITIAL_CONFIG, aliased);
+    }
+
     function test_compliance_revert_aliasedProviderSetHash() public {
         bytes32 aliased = _alias(DEFAULT_PROVIDER_SET_HASH);
+        _bindAliasedSet(aliased);
         _expectNonCanonical(1);
         _submit(0, ProofTypes.COMPLIANCE, _complianceInputsFor(0, aliased, alice), aliased);
     }
 
     function test_complianceSigned_revert_aliasedProviderSetHash() public {
         bytes32 aliased = _alias(DEFAULT_PROVIDER_SET_HASH);
+        _bindAliasedSet(aliased);
         _expectNonCanonical(1);
         _submit(0, ProofTypes.COMPLIANCE_SIGNED, _complianceSignedInputs(0, aliased, SIGNER_A, alice), aliased);
     }
 
     function test_complianceMultiSigned_revert_aliasedProviderSetHash() public {
         bytes32 aliased = _alias(DEFAULT_PROVIDER_SET_HASH);
+        _bindAliasedSet(aliased);
         bytes32[5] memory signers = [SIGNER_A, SIGNER_B, bytes32(0), bytes32(0), bytes32(0)];
         _expectNonCanonical(1);
         _submit(
@@ -329,11 +415,13 @@ contract ValidatorChecksTest is OracleTestBase {
     }
 
     function test_riskScore_revert_aliasedProviderSetHash() public {
+        _bindAliasedSet(_alias(RISK_PROVIDER_SET_HASH));
         _expectNonCanonical(6);
         _submit(0, ProofTypes.RISK_SCORE, _aliased(_riskScoreInputs(INITIAL_CONFIG, alice), 6), bytes32(0));
     }
 
     function test_riskScoreSigned_revert_aliasedProviderSetHash() public {
+        _bindAliasedSet(_alias(RISK_PROVIDER_SET_HASH));
         bytes memory inputs = _aliased(_riskScoreSignedInputs(INITIAL_CONFIG, SIGNER_A, alice), 6);
         _expectNonCanonical(6);
         _submit(0, ProofTypes.RISK_SCORE_SIGNED, inputs, bytes32(0));

@@ -8,13 +8,14 @@ import {ProofTypes} from "../../src/libraries/ProofTypes.sol";
 
 /// @title BootstrapLogic -- REGISTRAR-side registry seeding for one chain
 /// @notice Registers each test provider's publisher EOA, credential-root signer and
-///         signed-signal pubkey hash, the chain's reporting thresholds and any merkle
-///         roots, all from the REGISTRAR key (never the owner). Bootstrap never touches
-///         provider configs (the Oracle constructor registers the initial one).
+///         signed-signal pubkey hash, the provider sets accepted under the initial config,
+///         the chain's reporting thresholds and any merkle roots, all from the REGISTRAR
+///         key (never the owner). Bootstrap never touches provider configs (the Oracle
+///         constructor registers the initial one).
 ///
 ///         Apply-once rule. The Oracle keeps no record of what was revoked: a revoked
-///         signer hash, a revoked threshold or a cleared publisher reads exactly like one
-///         never registered. So Bootstrap writes only to a fresh Oracle, where none of the
+///         signer hash, provider set or threshold, or a cleared publisher, reads exactly
+///         like one never registered. So Bootstrap writes only to a fresh Oracle, where none of the
 ///         configured providers has a publisher, credential signer or signer hash yet.
 ///         On any other Oracle it reconciles: every value must already equal the env, and
 ///         anything missing or different is refused, never restored or overwritten. That
@@ -71,6 +72,7 @@ abstract contract BootstrapLogic is DeploymentConfig {
         for (uint256 i; i < p.length; i++) {
             _registerProvider(oracle, p[i], mayWrite, write);
         }
+        _registerProviderSets(oracle, cfg, mayWrite, write);
         _registerReportingThresholds(oracle, cfg.reportingThresholds, mayWrite, write);
         _registerMerkleRoots(oracle, ProofTypes.MEMBERSHIP, "MEMBERSHIP_ROOTS", mayWrite, write);
         _registerMerkleRoots(oracle, ProofTypes.NON_MEMBERSHIP, "NON_MEMBERSHIP_ROOTS", mayWrite, write);
@@ -144,6 +146,19 @@ abstract contract BootstrapLogic is DeploymentConfig {
         console.log("  signer pubkey hash:", vm.toString(p.signerPubkeyHash));
     }
 
+    /// @dev Bind each configured provider_set_hash to the initial config. Proofs carrying a
+    ///      provider_set_hash (0x01, 0x02, 0x07, 0x08, 0x09) are refused until their set is bound.
+    function _registerProviderSets(ERC8262Oracle oracle, ChainConfig memory cfg, bool mayWrite, bool write) internal {
+        for (uint256 i; i < cfg.providerSetHashes.length; i++) {
+            bytes32 setHash = cfg.providerSetHashes[i];
+            if (!oracle.isValidProviderSetHash(cfg.initialConfigHash, setHash)) {
+                require(mayWrite, "provider set hash is not registered (revoked?); not restoring");
+                if (write) oracle.registerProviderSetHash(cfg.initialConfigHash, setHash);
+            }
+            if (write) console.log("Provider set hash:", vm.toString(setHash));
+        }
+    }
+
     function _registerReportingThresholds(ERC8262Oracle oracle, uint256[] memory thresholds, bool mayWrite, bool write)
         internal
     {
@@ -184,6 +199,12 @@ abstract contract BootstrapLogic is DeploymentConfig {
             require(oracle.getProviderPublisher(p[i].id) == p[i].publisher, "post-bootstrap: publisher");
             require(oracle.getCredentialSigner(p[i].id) == p[i].credentialSigner, "post-bootstrap: credential signer");
             require(oracle.signerProvider(p[i].signerPubkeyHash) == p[i].id, "post-bootstrap: signer pubkey hash");
+        }
+        for (uint256 i; i < cfg.providerSetHashes.length; i++) {
+            require(
+                oracle.isValidProviderSetHash(cfg.initialConfigHash, cfg.providerSetHashes[i]),
+                "post-bootstrap: provider set hash"
+            );
         }
         for (uint256 i; i < cfg.reportingThresholds.length; i++) {
             require(

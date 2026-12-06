@@ -144,7 +144,7 @@ contract Timelock {
     ///      between propose and execute, so the LOW_DELAY tier composes with that
     ///      internal delay rather than stacking redundant 24h windows.
     function getDelay(bytes4 selector) public pure returns (uint256) {
-        // LOW_DELAY (6h): config, TTL, merkle roots, reporting thresholds, revocations.
+        // LOW_DELAY (6h): config, TTL, merkle roots, reporting thresholds, provider sets, revocations.
         // revokeVerifierVersion lives here (not HIGH) because the emergency response to
         // a soundness bug is `pauseProofType` (instant); revocation is permanent
         // housekeeping that can afford a short delay -- and the delay protects against
@@ -156,6 +156,8 @@ contract Timelock {
                 || selector == bytes4(keccak256("revokeMerkleRoot(uint8,bytes32)"))
                 || selector == bytes4(keccak256("registerReportingThreshold(bytes32)"))
                 || selector == bytes4(keccak256("revokeReportingThreshold(bytes32)"))
+                || selector == bytes4(keccak256("registerProviderSetHash(bytes32,bytes32)"))
+                || selector == bytes4(keccak256("revokeProviderSetHash(bytes32,bytes32)"))
                 || selector == bytes4(keccak256("revokeConfig(bytes32)"))
                 || selector == bytes4(keccak256("revokeVerifierVersion(uint8,uint256)"))
                 || selector == bytes4(keccak256("proposeVersionRevocation(uint8,uint256)"))

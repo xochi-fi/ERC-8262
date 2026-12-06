@@ -29,6 +29,8 @@ abstract contract OracleTestBase is ERC8262TestBase {
     bytes32 internal constant INITIAL_CONFIG = bytes32(uint256(keccak256("initial-config")) % FR_MODULUS);
     uint256 internal constant DEFAULT_PROVIDER_ID = 42;
     bytes32 internal constant DEFAULT_PROVIDER_SET_HASH = bytes32(uint256(0xaabb));
+    /// @dev provider_set_hash the RISK_SCORE / RISK_SCORE_SIGNED input builders emit.
+    bytes32 internal constant RISK_PROVIDER_SET_HASH = bytes32(uint256(0xeeff));
 
     /// @dev Deterministic test signing key for credential-root signatures (audit C-1).
     ///      Registered as the credential signer for `DEFAULT_PROVIDER_ID` in `_setUpOracle`.
@@ -56,7 +58,8 @@ abstract contract OracleTestBase is ERC8262TestBase {
 
     /// @dev Standard setUp: deploy verifier + oracle, register the stub verifier for
     ///      every proof type (including signed variants), register the default reporting
-    ///      threshold (for PATTERN tests), and seed the default attestation provider's
+    ///      threshold (for PATTERN tests), bind the default compliance and risk provider
+    ///      sets to `INITIAL_CONFIG`, and seed the default attestation provider's
     ///      publisher and credential signing key.
     function _setUpOracle() internal {
         verifier = new ERC8262Verifier(owner);
@@ -67,10 +70,17 @@ abstract contract OracleTestBase is ERC8262TestBase {
 
         vm.startPrank(owner);
         oracle.registerReportingThreshold(bytes32(uint256(10000)));
+        _registerDefaultProviderSets(INITIAL_CONFIG);
         oracle.setProviderPublisher(DEFAULT_PROVIDER_ID, publisher);
         credentialSignerAddr = vm.addr(CREDENTIAL_SIGNER_KEY);
         oracle.setCredentialSigner(DEFAULT_PROVIDER_ID, credentialSignerAddr);
         vm.stopPrank();
+    }
+
+    /// @dev Bind both default provider sets to `configHash` (caller pranks a REGISTRAR).
+    function _registerDefaultProviderSets(bytes32 configHash) internal {
+        oracle.registerProviderSetHash(configHash, DEFAULT_PROVIDER_SET_HASH);
+        oracle.registerProviderSetHash(configHash, RISK_PROVIDER_SET_HASH);
     }
 
     // -------------------------------------------------------------------------
@@ -249,7 +259,7 @@ abstract contract OracleTestBase is ERC8262TestBase {
             bytes32(uint256(0)), // bound_upper
             bytes32(uint256(1)), // result
             configHash,
-            bytes32(uint256(0xeeff)), // provider_set_hash
+            RISK_PROVIDER_SET_HASH,
             bytes32(timestamp),
             bytes32(uint256(uint160(submitter)))
         );
@@ -271,7 +281,7 @@ abstract contract OracleTestBase is ERC8262TestBase {
             bytes32(boundUpper),
             bytes32(uint256(1)), // result
             configHash,
-            bytes32(uint256(0xeeff)), // provider_set_hash
+            RISK_PROVIDER_SET_HASH,
             bytes32(block.timestamp),
             bytes32(uint256(uint160(submitter)))
         );
@@ -315,7 +325,7 @@ abstract contract OracleTestBase is ERC8262TestBase {
             bytes32(uint256(0)), // bound_upper
             bytes32(uint256(1)), // result
             configHash,
-            bytes32(uint256(0xeeff)), // provider_set_hash
+            RISK_PROVIDER_SET_HASH,
             bytes32(timestamp),
             signerPubkeyHash,
             bytes32(block.chainid),

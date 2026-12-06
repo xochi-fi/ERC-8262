@@ -47,6 +47,7 @@ contract SettlementRegistryTest is Test {
             verifier.setVerifierInitial(i, address(stubVerifier));
         }
         oracle.registerReportingThreshold(bytes32(uint256(10000)));
+        oracle.registerProviderSetHash(INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH);
         vm.stopPrank();
 
         registry = new SettlementRegistry(address(oracle));

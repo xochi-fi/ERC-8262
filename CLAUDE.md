@@ -102,15 +102,16 @@ Circuit names match Solidity `ProofTypes` constants 1:1. Public input counts are
 The Oracle validates public inputs for every proof type via on-chain registries:
 
 - `_validConfigs`: provider config hashes (append-only + revocable; current config cannot be revoked)
+- `_validProviderSets`: (config hash, provider_set_hash) pairs (REGISTRAR, revocable). Every type carrying `provider_set_hash` (0x01, 0x02, 0x07, 0x08, 0x09) must present a registered pair, else `InvalidProviderSetHash(configHash, providerSetHash)`; matching the caller's `providerSetHash` argument alone is not enough. Trust-on-publish like `_configProviders` (the Oracle cannot recompute the Pedersen commitment). `scripts/provider-set-binding-check.py` (in `make parity-check`, CI-gated) fails if a validator stops binding it or reads the wrong word
 - `_validMerkleRoots`: merkle roots for MEMBERSHIP / NON_MEMBERSHIP proofs
 - `_validReportingThresholds`: reporting thresholds for PATTERN proofs
 - `_credentialRoots`: per-provider credentials trees for ATTESTATION (48h TTL, publisher-EOA gated)
 - `_validSignerPubkeyHashes`: secp256k1 signer pubkey commitments for COMPLIANCE_SIGNED / RISK_SCORE_SIGNED / COMPLIANCE_MULTI_SIGNED (each non-zero slot in 0x09 must be registered here)
 - `_credentialSigner`: per-provider credential-root signing key for ATTESTATION (separate from publisher EOA)
 
-Per-jurisdiction policy: `JurisdictionConfig.requireSignedSignals(uint8)` returns true for US (BSA), Singapore (MAS), and UAE (VARA). The Oracle's submission dispatcher rejects unsigned COMPLIANCE / RISK_SCORE for those jurisdictions with `SignedSignalsRequired`.
+Per-jurisdiction policy: `JurisdictionConfig.requireSignedSignals(uint8)` returns true for US (BSA), Singapore (MAS), and UAE (VARA). The Oracle's submission dispatcher rejects unsigned COMPLIANCE / RISK_SCORE for those jurisdictions with `SignedSignalsRequired`. Where `minMultiProviderThreshold` is above 1 (the same three), it also rejects the single-provider COMPLIANCE / COMPLIANCE_SIGNED with `MultiProviderRequired(jurisdictionId, proofType, floor)` (unsigned 0x01 reports `SignedSignalsRequired` first), so no strict-jurisdiction slot -- `checkCompliance` or `checkComplianceByType(.., 0x07)` -- ever holds one provider's word; only 0x09 with M >= 2 serves them.
 
-Admin functions: `registerMerkleRoot`, `revokeMerkleRoot`, `registerReportingThreshold`, `revokeReportingThreshold`, `revokeConfig`, `updateProviderConfig`, `setProviderPublisher`, `setCredentialSigner`, `publishCredentialRoot` (publisher), `revokeCredentialRoot`, `registerSignerPubkeyHash`, `revokeSignerPubkeyHash`.
+Admin functions: `registerProviderSetHash`, `revokeProviderSetHash`, `registerMerkleRoot`, `revokeMerkleRoot`, `registerReportingThreshold`, `revokeReportingThreshold`, `revokeConfig`, `updateProviderConfig`, `setProviderPublisher`, `setCredentialSigner`, `publishCredentialRoot` (publisher), `revokeCredentialRoot`, `registerSignerPubkeyHash`, `revokeSignerPubkeyHash`.
 
 Verifier rotation: nothing on-chain checks a candidate verifier's public-input count (`setVerifierInitial` / `proposeVerifier` check code, codehash and revocation). Run `script/CheckVerifierArity.s.sol` against the candidate (with `VERIFIER_ROUTER`, so the live verifier's count is the reference) before proposing it; see README "A public-input layout change requires a full redeploy".
 

@@ -131,6 +131,9 @@ jobs:
       - name: Circuit <-> Solidity public-input parity (audit F-8)
         run: python3 scripts/parity-check.py .
 
+      - name: Circuit <-> Oracle provider-set binding
+        run: python3 scripts/provider-set-binding-check.py .
+
   sdk:
     name: SDK
     runs-on: ubuntu-latest
