@@ -1,0 +1,50 @@
+{
+  "note": "Made-up TESTNET demo list for staging only. NOT a real sanctions list; nothing here says anything about the listed address.",
+  "proofType": 6,
+  "setId": "1",
+  "salt": "0",
+  "depth": 20,
+  "encoding": {
+    "leaf": "leaf_hash_subject(value, set_id, salt) = pedersen([DOMAIN_LEAF_SUBJECT, value, set_id, salt])",
+    "internal": "internal_hash(left, right) = pedersen([DOMAIN_INTERNAL, left, right])",
+    "empty": "an empty slot or sibling is 0",
+    "order": "leaves sorted by raw value, sentinels at 0 and BN254 r - 1"
+  },
+  "leaves": [
+    {
+      "index": 0,
+      "value": "0x0",
+      "label": "low sentinel",
+      "hash": "0x1f23b7914747d3dd3074949b3b47520f045efa0c340dc9b016af54e37084a798"
+    },
+    {
+      "index": 1,
+      "value": "0x30B4dbC3264aeCdc6ccA4648f3C682412860804F",
+      "label": "demo 'sanctioned' wallet (testnet qualifier key, no Oracle role)",
+      "hash": "0x1f1d23d7ccf59dc7589b3fd2722b30cbc984e42c1f8a39aee53a4fa97fef663d"
+    },
+    {
+      "index": 2,
+      "value": "0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000000",
+      "label": "high sentinel (BN254 r - 1)",
+      "hash": "0x2ef0f96ce87b9a9b72b13cc88bec47bc22537167e6c57195b49b427c4e2ebaa9"
+    }
+  ],
+  "nodes": {
+    "level1": [
+      "0x029feb92758a9b1ede9f879b30fd2ba2343606503a8948c098ad925b24aa99e3",
+      "0x239f579c655f3899636a1fca98dde3326076f06e1401cc9d546cd7927bc56dd8"
+    ]
+  },
+  "root": "0x0d1b56b510c3b32334215fde2853b6163a2cd07876cad25bc8df65a665244192",
+  "registrations": [
+    {
+      "chainId": 84532,
+      "oracle": "0x88CC9cd6C5df1E83f1629052d4E6610E9A4D4a18",
+      "call": "registerMerkleRoot(6, root)",
+      "from": "0xEbF3F26258a31Cde816bCFD730183DDBffB09Cd3",
+      "tx": "0x663caa2826255162af353299696bb92ff4987b9d11e06a41cd201f809c9412c0",
+      "block": 68705979
+    }
+  ]
+}

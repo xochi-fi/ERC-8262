@@ -10,6 +10,7 @@ this directory is an interface.
 | `<chainId>.json`                  | `RecordDeployment.s.sol`, from verified on-chain state | yes | Deployed addresses, roles, providers |
 | `dry-run/<chainId>.json`          | `DryRun.s.sol` (fork simulation) | no (gitignored) | Preview of the file above      |
 | `credential-issuers/test-issuer.example.json` | hand-edited     | yes       | Issuance-file format for `scripts/credential-tree.ts` (test issuer, provider 1) |
+| `config/sanctions-demo-testnet.json` | hand-edited           | yes       | Made-up testnet NON_MEMBERSHIP (0x06) demo list for staging: leaves, root, `registerMerkleRoot` txs. Not a real sanctions list |
 
 Configured chains: `84532` (Base Sepolia), `11155111` (Ethereum Sepolia). A
 script run against any other chain reverts with
