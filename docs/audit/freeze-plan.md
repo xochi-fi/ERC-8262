@@ -1,0 +1,112 @@
+# Audit freeze plan (ERC-8262#30)
+
+Status 2026-12-07. Owner sign-off required before the tag.
+
+## Candidate
+
+Freeze `main` once these three have merged, in order: #50, this PR, and the
+toolchain-bump PR below. Tag the merge as `audit-candidate-1`. If the bump
+slips, the fallback candidate is `01b5ccb` + #50 + this PR on today's
+toolchain, with #41 fix 2 logged as an accepted residual.
+
+## Pre-freeze decisions (owner)
+
+| Decision | Recommendation | Oracle bytes |
+| -------- | -------------- | ------------ |
+| A revoked root reverts `CredentialRootExpired(root, registeredAt)` | Add `RevokedCredentialRoot(bytes32)`; the name `CredentialRootRevoked` is taken by the event | -21 (measured; one argument fewer) |
+| 0x04 wrong chain/Oracle are refused only because the root is not registered there (ERC "Cross-chain replay") | Keep as specified; note it in the audit scope. Binding needs new circuit inputs, a new verifier and an SDK change | +12 for the Oracle check alone (measured) |
+
+## Toolchain bump (before the tag)
+
+| Item | Today | Target |
+| ---- | ----- | ------ |
+| nargo | 1.0.0-beta.20 | 1.0.0 (2026-10-29) |
+| bb | 4.0.0-nightly.20260120 | 6.0.0 |
+| bb.js | `@aztec/bb.js` 4.0.0-nightly.20260120 | `@aztec-foundation/bb.js` 6.x (package renamed) |
+| noir_js (SDK) | 1.0.0-beta.19 | 1.0.0 |
+| xochi-sdk | `cdc9bbb4` (0.8.0; this PR moves `.xochi-sdk-ref` here from `e593d66`) | the SDK release on the targets above |
+
+Measured on a scratch copy with nargo 1.0.0 and bb 6.0.0:
+
+- All 126 circuit tests pass, including the pinned canonical set
+  `0x1e31...6f5b`, so the Pedersen outputs are unchanged.
+- The three signed `Prover.toml` fixtures still `nargo execute`, so their
+  signatures need no re-signing. Re-check this in the bump.
+- bb 5.1.0 and 6.0.0 both fail to read beta.20 artifacts, so nargo has to move
+  with bb.
+- The 6.0.0 template adds an `Errors` library and
+  `require(v < MODULUS, ValueGeFieldOrder())`.
+- Verifier size, measured for 0x01, 0x04 and 0x07 (today the nine verifiers
+  are within 2 B of each other):
+
+| Template | Unpatched | After `patch-pairing-yul.sh` | Margin |
+| -------- | --------- | ---------------------------- | ------ |
+| today (4.0.0-nightly) | over EIP-170 | 24,453-24,455 B | 121-123 B |
+| bb 6.0.0 | 18,576-18,640 B | 18,390-18,454 B (the patch still applies) | about 6 KB |
+
+Gate: the bump PR fails if any verifier is over 24,576 B or if the patch stops
+matching. Fallback: ship unpatched (about 5.9 KB margin).
+
+Steps:
+
+1. Bump `.tool-versions`, `package.json` and the SDK.
+2. `nargo compile`, then `make fixtures`.
+3. `make test-all`, `make parity-check` and `make mutate`.
+4. `forge build --sizes`.
+5. Release the SDK and redeploy testnet as v3. The input layout is unchanged,
+   so rotating the verifiers would also work.
+6. Rerun both qualification scripts.
+
+**#41 fix 2: do it here.** Fix 1 covers the Oracle and router paths. Fix 2
+covers direct calls to a generated verifier, and the bump regenerates all nine
+verifiers anyway.
+
+## Oracle size
+
+The runtime is 24,465 B, 111 B under EIP-170. Measured options:
+- `optimizer_runs` 200 -> 50 gives a 238 B margin.
+- `optimizer_runs` 200 -> 1 gives 462 B.
+- `via_ir` gives 5,340 B.
+
+Recommendation: `via_ir` for the Oracle only. Under `via_ir` a verifier is
+28.1 KB, so the setting cannot apply globally. It implies:
+
+- **Build:** a per-file profile in `foundry.toml`
+  (`additional_compiler_profiles` plus `compilation_restrictions`). That file is
+  frozen.
+- **Source verification:** Basescan/Etherscan submit `viaIR: true` for the
+  Oracle only. The manifest records the settings per contract, and the audit
+  scope names them.
+- **Bytecode:** the Oracle's runtime keccak changes, and so does its CREATE2
+  address under `deploySalt`. v3 is a new deployment either way.
+- **Gas:** every snapshot entry moves. Accept the regenerated `.gas-snapshot`
+  only if `submitCompliance` for 0x07/0x09 stays within +2% of today's
+  4.44-4.75M and no Oracle entry grows by more than 5%. Otherwise use runs = 50.
+
+## Frozen at the tag
+
+- `src/` (including `src/generated/` and the VK_HASHes) and `circuits/`.
+- `script/`, `foundry.toml`, `.tool-versions` and the package manifests.
+- `.xochi-sdk-ref` (one SDK commit for CI, qualification and the issuer
+  image), the `@xochi/provider` daemon commit and the normative ERC sections.
+- The manifest records: the commit; each contract's runtime keccak and
+  compiler settings; every VK_HASH; and the nargo, bb, bb.js, noir_js, solc and
+  forge versions.
+
+After the tag, only docs, tests and qualification scripts change. Audit fixes
+go one PR per finding (#30). A critical or high finding blocks E8.
+
+## Open risks
+
+- Size margins until the bump lands: the Oracle has 111 B and the verifiers
+  121 B.
+- The bump changes every VK, so the SDK, the issuer image and the testnet must
+  move together.
+- Soak drills (#30 criterion 2) have not been run on v2.
+- Provider sets are trust-on-publish: any registered set passes, whoever signed
+  (#50 O1).
+- Testnet runs with Timelock 0 and providers 2 and 3 on one host. Production
+  attestors (#24) are not qualified.
+- v1 still maps provider 1's old key `0x0c627941...` (runbook step 6).
+- #30 is blocked on xochi-sdk#39/#40 and xochi#661. The audit firm is not
+  chosen.

@@ -160,8 +160,11 @@ contract Handler is Test {
     }
 
     /// @dev Revoke the default set under the current config; later submissions must fail
-    ///      until a config rotation binds it again.
+    ///      until a config rotation binds it again. Waits until both honest paths have
+    ///      succeeded once: a revocation early in a run with no later rotation would leave
+    ///      `afterInvariant`'s non-vacuity check failing on a random seed.
     function revokeCurrentProviderSet() external {
+        if (proofCount == 0 || signedCount == 0) return;
         bytes32 config = oracle.providerConfigHash();
         if (!oracle.isValidProviderSetHash(config, DEFAULT_PROVIDER_SET_HASH)) return;
         vm.prank(oracle.owner());
