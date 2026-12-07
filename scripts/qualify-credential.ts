@@ -7,14 +7,23 @@
  * real UltraHonk proof over that credential unless marked "crafted" (a valid proof whose
  * public inputs were edited: the Oracle validates inputs before it verifies). Accepted
  * cases are submitted and read back; refused cases are `eth_call`s from the submitter.
- * Revocation runs live: the Oracle owner (an EOA on testnet) revokes a superseded root
- * of the holder's. Expiry needs 48 h, so it runs on an anvil fork (clock advanced); the
+ * Revocation runs live: the root's provider publisher (`revoker`, see below) or else the
+ * Oracle owner (an EOA on testnet) revokes a superseded root of the holder's. Expiry needs 48 h, so it runs on an anvil fork (clock advanced); the
  * held proof is written to the results so the same check can be repeated live later.
  *
  *   node scripts/qualify-credential.ts <qual.json> <results.json>
+ *   QUAL_CHAIN=11155111 node scripts/qualify-credential.ts ...   # qualify Sepolia instead
  *
- * qual.json: the qualify-quorum signers file plus `keystores.owner` (the Oracle owner),
- *   { "issuer": "https://issuer-stg.xochi.fi", "issuerRef": "<the issuer's 40-hex xochi-sdk commit>" }.
+ * QUAL_CHAIN (84532 or 11155111, default 84532) is the chain qualified; the other test
+ * chain is the wrong-chain check. The issuer must publish to that chain's Oracle.
+ *
+ * qual.json: the qualify-quorum signers file plus
+ *   { "issuer": "https://issuer-stg.xochi.fi", "issuerRef": "<the issuer's 40-hex xochi-sdk commit>" }
+ *   and either `keystores.owner` (the Oracle owner) or `revoker`:
+ *   { "address": "0x..", "command": [argv] }, a command that sends `revokeCredentialRoot`
+ *   from that address (a provider publisher whose key stays on its host) and prints the
+ *   transaction hash as its last line. `{chainId}`, `{oracle}` and `{root}` in any
+ *   argument are replaced.
  * The wrong wallet / submitter is a fresh random address, never a role holder.
  * `@xochi/sdk` must be at `.xochi-sdk-ref` (see lib/sdk-commit.ts).
  */
@@ -58,19 +67,24 @@ import { checkSdkCommit } from "./lib/sdk-commit.ts";
 type AbiError = Extract<Abi[number], { type: "error" }>;
 
 const REPO_ROOT = resolve(import.meta.dirname, "..");
-const BASE = 84532;
-const SEPOLIA = 11155111;
+const TEST_CHAINS = [84532, 11155111] as const;
+/** The chain qualified (QUAL_CHAIN); the other test chain is the wrong-chain check. */
+const HOME = Number(process.env.QUAL_CHAIN ?? TEST_CHAINS[0]);
+if (!(TEST_CHAINS as readonly number[]).includes(HOME))
+  throw new Error(`QUAL_CHAIN must be one of ${TEST_CHAINS.join(", ")}`);
+const OTHER = HOME === TEST_CHAINS[0] ? TEST_CHAINS[1] : TEST_CHAINS[0];
 const EU = 0;
-/** The v1 Oracle on 84532: another deployment on the same chain. */
-const ALT_ORACLE: Address = "0xC07a6Cb873135474674c3eFb4769573583558386";
+/** The v2 Oracle (same address on both test chains): another deployment on the same chain. */
+const ALT_ORACLE: Address = "0x88CC9cd6C5df1E83f1629052d4E6610E9A4D4a18";
 const MAX_PROOF_AGE = 3600n;
 const CREDENTIAL_ROOT_TTL = 48n * 3600n;
 const ANVIL_PORT = 8599;
 
 interface QualConfig {
   rpc: Record<string, string>;
-  keystores: { dir: string; passwordFile: string; submitter: string; owner: string };
+  keystores: { dir: string; passwordFile: string; submitter: string; owner?: string };
   issuer: string;
+  revoker?: { address: Address; command: string[] };
   /** xochi-sdk commit the issuer runs; recorded with the results. */
   issuerRef: string;
 }
@@ -184,6 +198,19 @@ function cast(args: string[], input?: string): string {
   return run.stdout.trim();
 }
 
+/** Run the configured revoker command; its last stdout line is the transaction hash. */
+function runRevoker(command: string[], vars: Record<string, string>): Hex {
+  const [bin, ...args] = command.map((arg) =>
+    arg.replace(/\{(chainId|oracle|root)\}/g, (_, key: string) => vars[key] as string),
+  );
+  if (!bin) throw new Error("revoker.command is empty");
+  const run = spawnSync(bin, args, { encoding: "utf8" });
+  if (run.status !== 0) throw new Error(`revoker failed: ${run.stderr.slice(0, 500)}`);
+  const tx = run.stdout.trim().split("\n").at(-1) ?? "";
+  if (!/^0x[0-9a-f]{64}$/i.test(tx)) throw new Error(`revoker printed no transaction hash: ${tx}`);
+  return tx as Hex;
+}
+
 async function waitForRpc(url: string): Promise<void> {
   for (let i = 0; i < 60; i += 1) {
     try {
@@ -206,8 +233,8 @@ async function main(): Promise<void> {
   if (!configPath || !outPath)
     throw new Error("usage: qualify-credential.ts <qual.json> <results.json>");
   const cfg = JSON.parse(readFileSync(configPath, "utf8")) as QualConfig;
-  if (!cfg.issuer || !cfg.keystores.owner)
-    throw new Error(`${configPath}: issuer and keystores.owner required`);
+  if (!cfg.issuer || !(cfg.keystores.owner || cfg.revoker?.command.length))
+    throw new Error(`${configPath}: issuer and one of keystores.owner or revoker required`);
   if (!/^[0-9a-f]{40}$/.test(cfg.issuerRef ?? ""))
     throw new Error(`${configPath}: needs issuerRef (the issuer's 40-hex xochi-sdk commit)`);
   const sdk = checkSdkCommit();
@@ -224,13 +251,15 @@ async function main(): Promise<void> {
     if (!rpc) throw new Error(`rpc.${String(chainId)} required`);
     return createPublicClient({ transport: http(rpc) }) as PublicClient;
   };
-  const deployment = deploymentOf(BASE);
-  const base = clientOf(BASE);
-  const sepolia = clientOf(SEPOLIA);
-  if ((await base.getChainId()) !== BASE) throw new Error("rpc.84532 is not Base Sepolia");
-  if ((await sepolia.getChainId()) !== SEPOLIA) throw new Error("rpc.11155111 is not Sepolia");
+  const deployment = deploymentOf(HOME);
+  const home = clientOf(HOME);
+  const other = clientOf(OTHER);
+  for (const [client, chainId] of [[home, HOME], [other, OTHER]] as const) {
+    if ((await client.getChainId()) !== chainId)
+      throw new Error(`rpc.${String(chainId)} is not chain ${String(chainId)}`);
+  }
   const oracle = deployment.contracts.ERC8262Oracle;
-  const sepoliaOracle = deploymentOf(SEPOLIA).contracts.ERC8262Oracle;
+  const otherOracle = deploymentOf(OTHER).contracts.ERC8262Oracle;
   const keystoreOf = (name: string): string[] => [
     "--keystore",
     resolve(cfg.keystores.dir, name),
@@ -240,9 +269,9 @@ async function main(): Promise<void> {
   const keystore = keystoreOf(cfg.keystores.submitter);
   const holder = getAddress(cast(["wallet", "address", ...keystore]));
   if (holder === otherWallet) throw new Error("otherWallet must differ from the holder");
-  log(`Oracle ${oracle} on ${String(BASE)}; holder ${holder}; issuer ${cfg.issuer}`);
+  log(`Oracle ${oracle} on ${String(HOME)}; holder ${holder}; issuer ${cfg.issuer}`);
 
-  const chainNow = async (client: PublicClient = base): Promise<bigint> =>
+  const chainNow = async (client: PublicClient = home): Promise<bigint> =>
     (await client.getBlock({ blockTag: "latest" })).timestamp;
   const rootInfo = async (
     client: PublicClient,
@@ -265,6 +294,18 @@ async function main(): Promise<void> {
     }
   };
 
+  /**
+   * rootInfo for a root the issuer just published. The issuer may use another RPC
+   * provider than this run, whose head can trail by a block, so poll briefly.
+   */
+  const publishedRootInfo = async (at: Hex): ReturnType<typeof rootInfo> => {
+    for (let i = 0; ; i += 1) {
+      const info = await rootInfo(home, oracle, at);
+      if (info.registeredAt > 0n || i >= 30) return info;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  };
+
   // ---- issue ----------------------------------------------------------------
 
   const issuerOrigin = new URL(cfg.issuer).origin;
@@ -272,7 +313,7 @@ async function main(): Promise<void> {
   const issue = async (): Promise<IssuedCredential> => {
     const request = {
       issuer: issuerOrigin,
-      chainId: BASE,
+      chainId: HOME,
       oracle,
       holder,
       nonce: toHex(randomBytes(32)),
@@ -318,18 +359,18 @@ async function main(): Promise<void> {
   };
   const credential = await issue();
   const root = credential.credentialRoot;
-  const onBase = await rootInfo(base, oracle, root);
+  const onHome = await publishedRootInfo(root);
   record({
     id: "K0",
     criterion: "setup",
     title: `issuer credential for the holder: provider ${credential.providerId.toString()}, type ${String(credential.credentialType)}, index ${credential.merkleIndex.toString()}, root ${root}`,
-    expected: "root registered to provider 1 on 84532",
-    observed: `providerId ${onBase.providerId.toString()}, registeredAt ${onBase.registeredAt.toString()}, revoked ${String(onBase.revoked)}`,
+    expected: `root registered to provider 1 on ${String(HOME)}`,
+    observed: `providerId ${onHome.providerId.toString()}, registeredAt ${onHome.registeredAt.toString()}, revoked ${String(onHome.revoked)}`,
     outcome:
-      onBase.providerId === 1n && onBase.registeredAt > 0n && !onBase.revoked ? "pass" : "FAIL",
+      onHome.providerId === 1n && onHome.registeredAt > 0n && !onHome.revoked ? "pass" : "FAIL",
     path: "issuer",
   });
-  if (onBase.registeredAt === 0n) throw new Error("issued root is not on the Oracle");
+  if (onHome.registeredAt === 0n) throw new Error("issued root is not on the Oracle");
 
   // ---- prove ----------------------------------------------------------------
 
@@ -354,7 +395,7 @@ async function main(): Promise<void> {
     opts: { client?: PublicClient; at?: Address; from?: Address; publicInputs?: Hex; path?: CaseResult["path"] } = {},
   ): Promise<void> => {
     const observed = await simulate(
-      opts.client ?? base,
+      opts.client ?? home,
       opts.at ?? oracle,
       opts.from ?? holder,
       held,
@@ -373,7 +414,7 @@ async function main(): Promise<void> {
 
   // K1: a valid proof is accepted and recorded.
   const p1 = await prove(credential);
-  const pre = await simulate(base, oracle, holder, p1);
+  const pre = await simulate(home, oracle, holder, p1);
   if (pre !== "success") {
     record({ id: "K1", criterion: "valid", title: "0x04 proof over the issued credential", expected: "accepted", observed: `eth_call: ${pre}`, outcome: "FAIL", path: "ProofBundler" });
   } else {
@@ -388,13 +429,13 @@ async function main(): Promise<void> {
         p1.publicInputs,
         pad("0x00", { size: 32 }),
         "--rpc-url",
-        cfg.rpc[String(BASE)] as string,
+        cfg.rpc[String(HOME)] as string,
         ...keystore,
         "--json",
       ]),
     ) as { transactionHash: Hex; status: string; gasUsed: string };
-    const receipt = await base.getTransactionReceipt({ hash: sent.transactionHash });
-    const [valid, attestation] = (await base.readContract({
+    const receipt = await home.getTransactionReceipt({ hash: sent.transactionHash });
+    const [valid, attestation] = (await home.readContract({
       address: oracle,
       abi: ABI,
       functionName: "checkComplianceByType",
@@ -417,11 +458,11 @@ async function main(): Promise<void> {
 
   // A fresh, valid, unsubmitted proof; each refusal below changes one thing about it.
   const held = await prove(credential);
-  const control = await simulate(base, oracle, holder, held);
+  const control = await simulate(home, oracle, holder, held);
   record({
     id: "K3",
     criterion: "control",
-    title: "held proof from the holder on 84532 (control for K4-K9)",
+    title: `held proof from the holder on ${String(HOME)} (control for K4-K9)`,
     expected: "success",
     observed: `eth_call: ${control}`,
     outcome: control === "success" ? "pass" : "FAIL",
@@ -466,19 +507,19 @@ async function main(): Promise<void> {
       path: "raw witness",
     });
   }
-  const onSepolia = await rootInfo(sepolia, sepoliaOracle, root);
+  const onOther = await rootInfo(other, otherOracle, root);
   await expectRevert(
     "K6",
     "wrong chain",
-    `held proof on chain 11155111 (root registeredAt there: ${onSepolia.registeredAt.toString()})`,
+    `held proof on chain ${String(OTHER)} (root registeredAt there: ${onOther.registeredAt.toString()})`,
     `CredentialRootNotFound(${root})`,
     held,
-    { client: sepolia, at: sepoliaOracle },
+    { client: other, at: otherOracle },
   );
   await expectRevert(
     "K7",
     "wrong Oracle",
-    `held proof submitted to ${ALT_ORACLE} on 84532`,
+    `held proof submitted to ${ALT_ORACLE} on ${String(HOME)}`,
     `CredentialRootNotFound(${root})`,
     held,
     { at: ALT_ORACLE },
@@ -516,7 +557,7 @@ async function main(): Promise<void> {
     );
     let publish: string;
     try {
-      await base.simulateContract({
+      await home.simulateContract({
         address: oracle,
         abi: ABI,
         functionName: "publishCredentialRoot",
@@ -552,14 +593,14 @@ async function main(): Promise<void> {
   // ---- live: revoked root ---------------------------------------------------------
   //
   // The holder's next credential publishes root B; a further one publishes root C, so B
-  // is superseded before the owner revokes it (no other holder is left on a revoked
+  // is superseded before the revoker revokes it (no other holder is left on a revoked
   // root). Root A (K0) is left alone for the live expiry check after its 48 h.
 
   const credB = await issue();
   const rootB = credB.credentialRoot;
-  const infoB = await rootInfo(base, oracle, rootB);
+  const infoB = await publishedRootInfo(rootB);
   const heldB = await prove(credB);
-  const controlB = await simulate(base, oracle, holder, heldB);
+  const controlB = await simulate(home, oracle, holder, heldB);
   record({
     id: "K12",
     criterion: "control",
@@ -570,7 +611,7 @@ async function main(): Promise<void> {
     path: "ProofBundler",
   });
   const credC = await issue();
-  const infoC = await rootInfo(base, oracle, credC.credentialRoot);
+  const infoC = await publishedRootInfo(credC.credentialRoot);
   record({
     id: "K13",
     criterion: "setup",
@@ -580,28 +621,35 @@ async function main(): Promise<void> {
     outcome: infoC.providerId === 1n && infoC.registeredAt > 0n ? "pass" : "FAIL",
     path: "issuer",
   });
-  const revokeTx = (
-    JSON.parse(
-      cast([
-        "send",
-        oracle,
-        "revokeCredentialRoot(bytes32)",
-        rootB,
-        "--rpc-url",
-        cfg.rpc[String(BASE)] as string,
-        ...keystoreOf(cfg.keystores.owner),
-        "--json",
-      ]),
-    ) as { transactionHash: Hex }
-  ).transactionHash;
-  const revokedB = await rootInfo(base, oracle, rootB);
+  const revokeTx = cfg.revoker
+    ? runRevoker(cfg.revoker.command, { chainId: String(HOME), oracle, root: rootB })
+    : (
+        JSON.parse(
+          cast([
+            "send",
+            oracle,
+            "revokeCredentialRoot(bytes32)",
+            rootB,
+            "--rpc-url",
+            cfg.rpc[String(HOME)] as string,
+            ...keystoreOf(cfg.keystores.owner as string),
+            "--json",
+          ]),
+        ) as { transactionHash: Hex }
+      ).transactionHash;
+  const revokeReceipt = await home.waitForTransactionReceipt({ hash: revokeTx });
+  const revokedB = await rootInfo(home, oracle, rootB);
+  const revokerOk =
+    !cfg.revoker || getAddress(revokeReceipt.from) === getAddress(cfg.revoker.address);
   record({
     id: "K14",
     criterion: "setup",
-    title: `Oracle owner revokeCredentialRoot(root B)`,
+    title: cfg.revoker
+      ? `provider 1 publisher ${getAddress(cfg.revoker.address)} revokeCredentialRoot(root B)`
+      : `Oracle owner revokeCredentialRoot(root B)`,
     expected: "status 1, revoked true",
-    observed: `revoked ${String(revokedB.revoked)}`,
-    outcome: revokedB.revoked ? "pass" : "FAIL",
+    observed: `status ${revokeReceipt.status}, from ${revokeReceipt.from}, revoked ${String(revokedB.revoked)}`,
+    outcome: revokeReceipt.status === "success" && revokerOk && revokedB.revoked ? "pass" : "FAIL",
     tx: revokeTx,
     path: "admin",
   });
@@ -615,14 +663,14 @@ async function main(): Promise<void> {
 
   // ---- fork: expired root -----------------------------------------------------------
 
-  const forkBlock = await base.getBlockNumber();
+  const forkBlock = await home.getBlockNumber();
   const anvil: ChildProcess = spawn(
     "anvil",
-    ["--fork-url", cfg.rpc[String(BASE)] as string, "--fork-block-number", forkBlock.toString(), "--port", String(ANVIL_PORT), "--silent"],
+    ["--fork-url", cfg.rpc[String(HOME)] as string, "--fork-block-number", forkBlock.toString(), "--port", String(ANVIL_PORT), "--silent"],
     { stdio: "ignore", env: { ...process.env, MISE_QUIET: "1" } },
   );
   const forkUrl = `http://127.0.0.1:${String(ANVIL_PORT)}`;
-  const expiresAt = onBase.registeredAt + CREDENTIAL_ROOT_TTL;
+  const expiresAt = onHome.registeredAt + CREDENTIAL_ROOT_TTL;
   try {
     await waitForRpc(forkUrl);
     const fork = createPublicClient({ transport: http(forkUrl) }) as PublicClient;
@@ -633,7 +681,7 @@ async function main(): Promise<void> {
     record({
       id: "K16",
       criterion: "control",
-      title: `fork of 84532 at block ${forkBlock.toString()}: K3's held proof before any change`,
+      title: `fork of ${String(HOME)} at block ${forkBlock.toString()}: K3's held proof before any change`,
       expected: "success",
       observed: `eth_call: ${forkControl}`,
       outcome: forkControl === "success" ? "pass" : "FAIL",
@@ -645,7 +693,7 @@ async function main(): Promise<void> {
       "K17",
       "expired root",
       `fork clock moved to root A's registeredAt + 48 h + 1 s (${(expiresAt + 1n).toString()}), K3's held proof`,
-      `CredentialRootExpired(${root}, ${onBase.registeredAt.toString()})`,
+      `CredentialRootExpired(${root}, ${onHome.registeredAt.toString()})`,
       held,
       { client: fork, path: "anvil fork" },
     );
@@ -658,7 +706,7 @@ async function main(): Promise<void> {
 
   const failed = results.filter((r) => r.outcome === "FAIL");
   const summary = {
-    chainId: BASE,
+    chainId: HOME,
     oracle,
     holder,
     otherWallet,
@@ -672,7 +720,7 @@ async function main(): Promise<void> {
       proof: held.proof,
       publicInputs: held.publicInputs,
       liveExpiryCheckAfter: (expiresAt + 1n).toString(),
-      expected: `CredentialRootExpired(${root}, ${onBase.registeredAt.toString()})`,
+      expected: `CredentialRootExpired(${root}, ${onHome.registeredAt.toString()})`,
     },
     finishedAt: new Date().toISOString(),
     results,
