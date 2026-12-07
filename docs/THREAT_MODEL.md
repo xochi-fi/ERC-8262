@@ -20,7 +20,7 @@ respond to incidents. Covers the reference implementation of [ERC-8262](../ERC-8
 
 ### Oracle owner (timelocked admin)
 
-Holds the `owner` key on `ERC8262Verifier`, `ERC8262Oracle`, and (transitively) `SettlementRegistry`. In production deployments this MUST be a multisig behind `Timelock`.
+Holds the `owner` key on `ERC8262Verifier` and `ERC8262Oracle`; `SettlementRegistry` has no owner. In production deployments this MUST be a multisig behind `Timelock`.
 
 | Capability                                                                                                      | Delay | Notes                                                                                                |
 | --------------------------------------------------------------------------------------------------------------- | ----- | ---------------------------------------------------------------------------------------------------- |
