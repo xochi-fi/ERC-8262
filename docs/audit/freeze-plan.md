@@ -4,10 +4,11 @@ Status 2026-12-07. Owner sign-off required before the tag.
 
 ## Candidate
 
-Freeze `main` once these three have merged, in order: #50, this PR, and the
-toolchain-bump PR below. Tag the merge as `audit-candidate-1`. If the bump
-slips, the fallback candidate is `01b5ccb` + #50 + this PR on today's
-toolchain, with #41 fix 2 logged as an accepted residual.
+Freeze `main` once these four have merged, in order: #50, this PR, the
+toolchain-bump PR below and #62 (SettlementRegistry deploy switch). Tag the
+merge as `audit-candidate-1`. If the bump slips, the fallback candidate is
+`01b5ccb` + #50 + this PR + #62 on today's toolchain, with #41 fix 2 logged as
+an accepted residual.
 
 ## Pre-freeze decisions (owner)
 
@@ -18,7 +19,7 @@ toolchain, with #41 fix 2 logged as an accepted residual.
 | Attestation invalidation is implementation-only: `isAttestationValid` and `AttestationInvalidated` are not in `IERC8262Oracle` | Add both to the interface and the ERC ("Attestation Lifecycle"); `invalidateAttestation` stays implementation-only (guardian admin). `interfaceId` `0x9da56d09` -> `0x7eaed86a` | 0 (measured: 24,317 B before and after) | Done in #54 |
 | `ComplianceVerified` has no proof type; indexers call `getProofType(proofHash)` per log | Add `uint8 proofType` (unindexed, last) only if the Oracle stays under 24,576 B. topic0 changes for indexers | +10 (measured: 24,327 B, 249 B margin) | Done in #54 |
 | threshold_m not stored; receipt carries public inputs | No contract change; doc + test vector (ERC "Attestation Lifecycle": a reader checks a receipt's public inputs against `publicInputsHash`, then decodes `threshold_m`) | 0 | Done in #54 |
-| SettlementRegistry does not yet support XIP-1 anti-structuring (#37) | Exclude from audit-candidate-1; audit after #38/#39 | 0 | Owner: excluded |
+| SettlementRegistry does not yet support XIP-1 anti-structuring (#37) | Exclude; audit after #38-#40, which also change the Oracle and circuits | 0 | Excluded; stated in [`scope.md`](scope.md) |
 
 ## Toolchain bump (before the tag)
 

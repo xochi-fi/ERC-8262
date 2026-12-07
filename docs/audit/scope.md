@@ -12,25 +12,23 @@ the owner kept as specified. The freeze itself is described in
 - `src/generated/` as generated output: the nine UltraHonk verifiers from bb 6.0.0,
   patched by `scripts/patch-pairing-yul.sh`. Review the patch and the circuit-to-VK
   binding (`VK_HASH`), not the bb template.
-- `script/` (deployment, bootstrap, credential root publication).
-- PATTERN (0x03): the `pattern` circuit and the Oracle's `_validatePatternInputs`.
-  Both treat `settlement_root` as opaque; checking it against a settlement set is
-  the registry's job.
+- `script/`, including the registry's deploy and record steps.
+- PATTERN (0x03): nothing in scope binds `settlement_root` to a trade; the circuit
+  leaves it unconstrained and the Oracle checks only that it is canonical.
 
 ## Out of scope (deferred)
 
-- `src/SettlementRegistry.sol` and `src/interfaces/ISettlementRegistry.sol`. They
-  do not yet support XIP-1 anti-structuring ([#37]); [#38] and [#39] replace them,
-  and they get a later audit round.
+`src/SettlementRegistry.sol` and `ISettlementRegistry.sol`. XIP-1 anti-structuring
+([#37]) is not an audit claim, for the registry or the `pattern` circuit; [#38]-[#40]
+change the registry, Oracle and pattern circuit, and a later round audits that diff.
 
-Boundary: the Oracle does not import or call the registry. The registry reads the
-Oracle through `IERC8262Oracle`. `script/lib/DeployLogic.sol` deploys it and
-`script/lib/RecordLogic.sol` records it on any configured chain. It must not go
-to mainnet until its audit closes.
+Boundary: the Oracle does not call the registry. The registry calls `IERC8262Oracle`
+and `ERC8262Oracle.isAttestationRevoked`. It must not reach mainnet before its audit.
 
 [#37]: https://github.com/xochi-fi/ERC-8262/issues/37
 [#38]: https://github.com/xochi-fi/ERC-8262/issues/38
 [#39]: https://github.com/xochi-fi/ERC-8262/issues/39
+[#40]: https://github.com/xochi-fi/ERC-8262/issues/40
 
 ## Build
 
