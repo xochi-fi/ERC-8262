@@ -4,24 +4,20 @@ Status 2026-12-07. Owner sign-off required before the tag.
 
 ## Candidate
 
-Freeze `main` once these four have merged, in order: #50, this PR, the
-toolchain-bump PR below and #62 (SettlementRegistry deploy switch). Tag the
-merge as `audit-candidate-1`. If the bump slips, the fallback candidate is
-`01b5ccb` + #50 + this PR + #62 on today's toolchain, with #41 fix 2 logged as
-an accepted residual.
+`main` after #64. Tag that merge as `audit-candidate-1`.
 
 ## Pre-freeze decisions (owner)
 
 | Decision | Recommendation | Oracle bytes | Outcome |
 | -------- | -------------- | ------------ | ------- |
-| A revoked root reverts `CredentialRootExpired(root, registeredAt)` | Add `RevokedCredentialRoot(bytes32)`; the name `CredentialRootRevoked` is taken by the event | -21 (measured; one argument fewer) | Done in the toolchain-bump PR (-21 B confirmed) |
+| A revoked root reverts `CredentialRootExpired(root, registeredAt)` | Add `RevokedCredentialRoot(bytes32)`; the name `CredentialRootRevoked` is taken by the event | -21 (measured; one argument fewer) | Done in #52 (-21 B confirmed) |
 | 0x04 wrong chain/Oracle are refused only because the root is not registered there (ERC "Cross-chain replay") | Keep as specified; note it in the audit scope. Binding needs new circuit inputs, a new verifier and an SDK change | +12 for the Oracle check alone (measured) | Kept; stated in [`scope.md`](scope.md) |
 | Attestation invalidation is implementation-only: `isAttestationValid` and `AttestationInvalidated` are not in `IERC8262Oracle` | Add both to the interface and the ERC ("Attestation Lifecycle"); `invalidateAttestation` stays implementation-only (guardian admin). `interfaceId` `0x9da56d09` -> `0x7eaed86a` | 0 (measured: 24,317 B before and after) | Done in #54 |
 | `ComplianceVerified` has no proof type; indexers call `getProofType(proofHash)` per log | Add `uint8 proofType` (unindexed, last) only if the Oracle stays under 24,576 B. topic0 changes for indexers | +10 (measured: 24,327 B, 249 B margin) | Done in #54 |
 | threshold_m not stored; receipt carries public inputs | No contract change; doc + test vector (ERC "Attestation Lifecycle": a reader checks a receipt's public inputs against `publicInputsHash`, then decodes `threshold_m`) | 0 | Done in #54 |
 | SettlementRegistry does not yet support XIP-1 anti-structuring (#37) | Exclude; audit after #38-#40, which also change the Oracle and circuits | 0 | Excluded; stated in [`scope.md`](scope.md) |
 
-## Toolchain bump (before the tag)
+## Toolchain bump (#52, before the tag)
 
 | Item | Today | Target |
 | ---- | ----- | ------ |
@@ -29,7 +25,7 @@ an accepted residual.
 | bb | 4.0.0-nightly.20260120 | 6.0.0 |
 | bb.js | `@aztec/bb.js` 4.0.0-nightly.20260120 | `@aztec-foundation/bb.js` 6.x (package renamed) |
 | noir_js (SDK) | 1.0.0-beta.19 | 1.0.0 |
-| xochi-sdk | `cdc9bbb4` (0.8.0; this PR moves `.xochi-sdk-ref` here from `e593d66`) | the SDK release on the targets above. Until it ships, `.xochi-sdk-ref` pins `527ca690` (xochi-sdk#362 merge, unreleased; was `183a6d4`, the #355 toolchain-bump merge). #362 adds #54's Oracle ABI, accepts a zero SettlementRegistry and pins `ERC_8262_REF` to `6608536` (#62) |
+| xochi-sdk | `cdc9bbb4` (0.8.0; #51 moved `.xochi-sdk-ref` here from `e593d66`) | the SDK release on the targets above. `.xochi-sdk-ref` pins `527ca690` (xochi-sdk#362) at the tag; the release commit replaces it under the rule in [After the tag](#after-the-tag) |
 
 Measured on a scratch copy with nargo 1.0.0 and bb 6.0.0:
 
@@ -58,9 +54,6 @@ Steps:
 2. `nargo compile`, then `make fixtures`.
 3. `make test-all`, `make parity-check` and `make mutate`.
 4. `forge build --sizes`.
-5. Release the SDK and redeploy testnet as v3. The input layout is unchanged,
-   so rotating the verifiers would also work.
-6. Rerun both qualification scripts.
 
 **#41 fix 2: do it here.** Fix 1 covers the Oracle and router paths. Fix 2
 covers direct calls to a generated verifier, and the bump regenerates all nine
@@ -68,12 +61,12 @@ verifiers anyway.
 
 ## Oracle size
 
-The runtime is 24,465 B, 111 B under EIP-170. Measured options:
+Before #52 the runtime was 24,465 B, 111 B under EIP-170. Measured options:
 - `optimizer_runs` 200 -> 50 gives a 238 B margin.
 - `optimizer_runs` 200 -> 1 gives 462 B.
 - `via_ir` gives 5,340 B.
 
-**Outcome (toolchain-bump PR): `optimizer_runs` 50 for every contract, not
+**Outcome (#52): `optimizer_runs` 50 for every contract, not
 `via_ir`.** Current sizes are in [`build-manifest.json`](build-manifest.json). Method and full figures are in
 [`compiler-settings.md`](compiler-settings.md). `via_ir` for the Oracle only was
 built and measured on the same tree, and it failed on two counts:
@@ -115,7 +108,7 @@ implies:
   Oracle only. The manifest records the settings per contract, and the audit
   scope names them.
 - **Bytecode:** the Oracle's runtime keccak changes, and so does its CREATE2
-  address under `deploySalt`. v3 is a new deployment either way.
+  address under `deploySalt`. v4 is a new deployment either way.
 - **Gas:** every snapshot entry moves. Accept the regenerated `.gas-snapshot`
   only if `submitCompliance` for 0x07/0x09 stays within +2% of today's
   4.44-4.75M and no Oracle entry grows by more than 5%. Otherwise use runs = 50.
@@ -124,20 +117,41 @@ implies:
 
 - `src/` (including `src/generated/` and the VK_HASHes) and `circuits/`.
 - `script/`, `foundry.toml`, `.tool-versions` and the package manifests.
-- `.xochi-sdk-ref` = `527ca690459b18705ac1acb19e247afb086e3933` (xochi-sdk#362;
-  one SDK commit for CI, qualification and the issuer image), the
-  `@xochi/provider` daemon commit and the normative ERC sections.
-- The manifest records: the commit; each contract's runtime keccak and
-  compiler settings; every VK_HASH; and the nargo, bb, bb.js, noir_js, solc and
-  forge versions.
+- `.xochi-sdk-ref` = `527ca690459b18705ac1acb19e247afb086e3933` (xochi-sdk#362)
+  is the SDK for CI; the v4 qualification and the issuer/daemon image are
+  rebuilt from it after the tag. The `@xochi/provider` daemon commit is
+  `527ca690`; the hosted v2 image (`cdc9bbb4e062-01b5ccbb75bd`) moves with v4.
+- The normative ERC sections.
+- The tag is the commit. The manifest records each contract's runtime keccak
+  and compiler settings, every VK_HASH, and the nargo, bb, bb.js, noir_js,
+  solc, forge and xochi-sdk pins.
 
-After the tag, only docs, tests and qualification scripts change. Audit fixes
-go one PR per finding (#30). A critical or high finding blocks E8.
+## After the tag
+
+Only these change:
+
+- docs, tests, qualification scripts and CI workflows;
+- `deployments/<chainId>.json`, written by `RecordDeployment` for v4;
+- `.xochi-sdk-ref`, only to an SDK release commit X where
+  `git diff 527ca690 X -- packages/sdk/src packages/provider packages/issuer/src`
+  is empty apart from version and CHANGELOG lines.
+
+Audit fixes go one PR per finding (#30). A critical or high finding blocks E8.
+
+Steps:
+
+1. Release the SDK and deploy testnet v4 (v3 was superseded; #61 closed).
+2. Rerun both qualification scripts.
+
+Follow-ups:
+
+- `qualify-quorum.ts` defaults its SDK commit to `.xochi-sdk-ref`.
+- `qualify-credential.ts` gets `checkSdkCommit` and records the SDK commit.
+- A CI check that `build-manifest.json` is fresh.
+- An xochi-sdk tag on `527ca690`.
 
 ## Open risks
 
-- Size margins until the bump lands: the Oracle has 111 B and the verifiers
-  121 B.
 - The bump changes every VK, so the SDK, the issuer image and the testnet must
   move together.
 - Soak drills (#30 criterion 2) have not been run on v2.
