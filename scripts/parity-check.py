@@ -21,7 +21,10 @@ Acceptance rules:
   e.g. `pub [Field; 8]` is 1 logical, 8 physical).
 - Solidity expected count == logical count (the on-chain library expects the
   prover-facing arity, not the post-flattening count).
-- NUMBER_OF_PUBLIC_INPUTS == physical + 16 (UltraHonk's hash-input overhead).
+- NUMBER_OF_PUBLIC_INPUTS == physical + PAIRING_POINTS_SIZE, both read from the
+  generated verifier (the pairing-point object the proof carries: 16 limbs in
+  bb 4.x, 8 in bb 6.x). A verifier that declares NUMBER_OF_PUBLIC_INPUTS but no
+  PAIRING_POINTS_SIZE is drift: the overhead is not guessed.
 
 Exits 0 on full parity, 1 on drift, 2 on usage error / missing tooling.
 
@@ -95,19 +98,21 @@ def find_solidity_expected(src_dir: Path) -> dict[str, int]:
     return out
 
 
-def find_verifier_constants(src_dir: Path) -> dict[str, int]:
-    """Map circuit name (derived from filename) -> NUMBER_OF_PUBLIC_INPUTS constant."""
-    out: dict[str, int] = {}
-    pattern = re.compile(r"NUMBER_OF_PUBLIC_INPUTS\s*=\s*(\d+)")
+def find_verifier_constants(src_dir: Path) -> dict[str, tuple[int, int | None]]:
+    """Map circuit name (from filename) -> (NUMBER_OF_PUBLIC_INPUTS, PAIRING_POINTS_SIZE or None)."""
+    out: dict[str, tuple[int, int | None]] = {}
+    inputs_re = re.compile(r"NUMBER_OF_PUBLIC_INPUTS\s*=\s*(\d+)")
+    pairing_re = re.compile(r"PAIRING_POINTS_SIZE\s*=\s*(\d+)")
     generated_dir = src_dir / "generated"
     if not generated_dir.is_dir():
         return out
     for sol in sorted(generated_dir.glob("*_verifier.sol")):
         circuit = sol.stem.removesuffix("_verifier")
         text = sol.read_text()
-        match = pattern.search(text)
-        if match:
-            out[circuit] = int(match.group(1))
+        inputs = inputs_re.search(text)
+        if inputs:
+            pairing = pairing_re.search(text)
+            out[circuit] = (int(inputs.group(1)), int(pairing.group(1)) if pairing else None)
     return out
 
 
@@ -138,7 +143,7 @@ def main() -> int:
         L = logical.get(name)
         P = physical.get(name)
         S = sol_expected.get(name)
-        V = verifier.get(name)
+        V, pairing_size = verifier.get(name, (None, None))
 
         # Drift = an actual mismatch between two non-? values. Missing data
         # (uncompiled targets, no generated verifier yet) is reported as
@@ -156,8 +161,10 @@ def main() -> int:
             drift_reasons.append("logical>physical")
         if L is not None and S is not None and L != S:
             drift_reasons.append("sol-expected!=logical")
-        if V is not None and P is not None and V != P + 16:
-            drift_reasons.append("verifier!=physical+16")
+        if V is not None and pairing_size is None:
+            drift_reasons.append("verifier declares no PAIRING_POINTS_SIZE")
+        elif V is not None and P is not None and V != P + pairing_size:
+            drift_reasons.append(f"verifier!=physical+{pairing_size}")
         if drift_reasons:
             status = "DRIFT(" + ",".join(drift_reasons) + ")"
             drift = True

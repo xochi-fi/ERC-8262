@@ -27,7 +27,7 @@
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
-import { Barretenberg } from "@aztec/bb.js";
+import { Barretenberg } from "@aztec-foundation/bb.js";
 
 export const TREE_DEPTH = 20;
 export const BN254_R = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;

@@ -10,7 +10,7 @@ ERC-8262: a standard for zero-knowledge compliance proofs on Ethereum. Users pro
 
 ## Architecture
 
-- **Solidity contracts** (src/): Foundry project, Solidity 0.8.28, Cancun EVM
+- **Solidity contracts** (src/): Foundry project, Solidity 0.8.28, Cancun EVM, optimizer runs 50 (not via_ir; see foundry.toml)
 - **Noir circuits** (circuits/): ZK circuits for each proof type, compiled with nargo/bb
 - **Generated verifiers**: bb generates UltraHonk Solidity verifiers from compiled circuits
 - **One verifier per proof type**: ERC8262Verifier routes to the correct generated verifier
@@ -28,7 +28,9 @@ make fmt                       # format Solidity
 make fmt-check                 # check formatting (CI/pre-commit)
 make lint                      # lint (fmt-check)
 make slither                   # run Slither static analysis
-make fixtures                  # regenerate proof fixtures + verifiers
+make fixtures                  # regenerate proof fixtures + verifiers, then run the size gate
+make size-gate                 # fail if a deployed contract or linked library is over EIP-170, or a verifier lacks the pairing patch
+make manifest                  # write docs/audit/build-manifest.json (compiler settings, runtime keccak, VK_HASH, toolchain)
 make snapshot                  # capture gas baseline
 make deploy-dry-run            # simulate Deploy -> Bootstrap -> credential root on Base Sepolia + Sepolia forks
 make help                      # list all targets
@@ -72,7 +74,7 @@ Nargo workspace at `circuits/Nargo.toml`. Each proof type is a separate Noir pro
 
 ## Proof Types
 
-Circuit names match Solidity `ProofTypes` constants 1:1. Public input counts are _logical_ inputs (what the circuit's `main()` declares as `pub`). The generated UltraHonk verifiers see 16 more inputs per type because Noir flattens arrays into individual field elements (`NUMBER_OF_PUBLIC_INPUTS - 16 == logical count`).
+Circuit names match Solidity `ProofTypes` constants 1:1. Public input counts are _logical_ inputs (what the circuit's `main()` declares as `pub`). The generated UltraHonk verifiers see `PAIRING_POINTS_SIZE` (8 with bb 6.0.0) more inputs per type: the pairing-point object the proof carries (`NUMBER_OF_PUBLIC_INPUTS - PAIRING_POINTS_SIZE == logical count`; no circuit declares a `pub` array, so physical == logical).
 
 | ID   | ProofType               | Circuit                 | Logical Public Inputs                                                                  |
 | ---- | ----------------------- | ----------------------- | -------------------------------------------------------------------------------------- |
@@ -120,7 +122,7 @@ Verifier rotation: nothing on-chain checks a candidate verifier's public-input c
 `test/sdk/` contains a standalone TS consumer test validating the integrator path:
 
 - Loads compiled circuit JSON from `circuits/{name}/target/`
-- Generates proofs via `@noir-lang/noir_js` + `@aztec/bb.js` (UltraHonk, `verifierTarget: 'evm'`)
+- Generates proofs via `@noir-lang/noir_js` + `@aztec-foundation/bb.js` (UltraHonk, `verifierTarget: 'evm'`)
 - Deploys contracts to anvil, verifies proofs on-chain
 - Run: `make test-sdk` (requires `npm install` first)
 

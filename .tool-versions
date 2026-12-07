@@ -7,14 +7,14 @@
 #
 # nargo: Aztec's Noir compiler. Install via:
 #   curl -L https://raw.githubusercontent.com/noir-lang/noirup/main/install | bash
-#   noirup -v 1.0.0-beta.20
-nargo 1.0.0-beta.20
+#   noirup -v 1.0.0
+nargo 1.0.0
 
 # bb: Aztec's Barretenberg backend (UltraHonk prover/verifier generator).
 # Install via:
 #   curl -L https://raw.githubusercontent.com/AztecProtocol/aztec-packages/master/barretenberg/bbup/install | bash
-#   bbup -v 0.94.0  (matches nargo 1.0.0-beta.20)
-bb 4.0.0-nightly.20260120
+#   bbup -v 6.0.0  (pairs with nargo 1.0.0; bb 5.x/6.x cannot read beta.20 artifacts)
+bb 6.0.0
 
 # foundry: pinned to match CI (FOUNDRY_VERSION in .github/workflows/ci.yml);
 # .gas-snapshot values drift across forge releases.

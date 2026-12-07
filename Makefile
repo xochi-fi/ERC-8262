@@ -1,4 +1,4 @@
-.PHONY: build test test-sol test-noir test-sdk test-xochi-sdk test-all mutate fmt fmt-check lint slither snapshot benchmark fixtures check-toolchain parity-check test-scripts deploy-dry-run clean help
+.PHONY: size-gate manifest build test test-sol test-noir test-sdk test-xochi-sdk test-all mutate fmt fmt-check lint slither snapshot benchmark fixtures check-toolchain parity-check test-scripts deploy-dry-run clean help
 
 FOUNDRY_BIN := $(HOME)/.config/.foundry/bin
 FORGE := $(FOUNDRY_BIN)/forge
@@ -84,8 +84,18 @@ test-scripts: ## Test the publish script and its helpers with stub cast/forge/cu
 	./scripts/test-cast-uint.sh
 	./scripts/test-publish-credential-root.sh
 
-fixtures: check-toolchain ## Generate proof fixtures for all circuits
+fixtures: check-toolchain ## Generate proof fixtures for all circuits, then run the size gate
 	./scripts/generate-fixtures.sh
+	$(FORGE) fmt
+	$(MAKE) size-gate
+
+manifest: ## Write docs/audit/build-manifest.json (per-contract compiler settings, runtime keccak, VK_HASH, toolchain)
+	$(FORGE) build
+	python3 scripts/build-manifest.py .
+
+size-gate: ## Fail if any deployed contract is over EIP-170 or a verifier lacks the pairing patch
+	$(FORGE) build
+	python3 scripts/size-gate.py .
 
 snapshot: ## Capture gas snapshot (deterministic tests only; fuzz/invariant excluded)
 	FOUNDRY_PROFILE=default $(FORGE) snapshot --no-match-contract InvariantTest --no-match-test "testFuzz_"

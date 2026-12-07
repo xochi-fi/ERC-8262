@@ -303,7 +303,7 @@ Revoking the version invalidates everything it minted: `checkCompliance`, `check
 
 **Mitigation.**
 
-- `bb` and `nargo` versions are pinned in `.tool-versions` (read by mise/asdf) and verified by `make check-toolchain`. `make fixtures` depends on `check-toolchain` so a regeneration with mismatched versions fails fast locally; CI runs `scripts/parity-check.py` (audit F-8) on every PR to assert that the circuit's logical public-input arity matches the generated verifier's `NUMBER_OF_PUBLIC_INPUTS - 16` and the Solidity expectation.
+- `bb` and `nargo` versions are pinned in `.tool-versions` (read by mise/asdf) and verified by `make check-toolchain`. `make fixtures` depends on `check-toolchain` so a regeneration with mismatched versions fails fast locally; CI runs `scripts/parity-check.py` (audit F-8) on every PR to assert that the circuit's logical public-input arity matches the generated verifier's `NUMBER_OF_PUBLIC_INPUTS - PAIRING_POINTS_SIZE` and the Solidity expectation.
 - Generated verifier files are committed to the repo and reviewed manually on each regeneration.
 - `VK_HASH` is recorded in each verifier and emitted by `bb`; it can be cross-validated against the compiled circuit JSON.
 - Aztec security advisories are tracked.

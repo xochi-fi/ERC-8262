@@ -6,7 +6,7 @@
 - 124/124 Noir tests pass (10 workspace packages incl. compliance_signed, risk_score_signed, compliance_multi_signed, shared sig + multi_sig parity vectors with chain_id + oracle_address binding)
 - xochi-sdk: signed-variant API takes `chainId` + `oracleAddress` (paired with the F-6 circuit revision; shipped in `@xochi/sdk` 0.2.0)
 - EIP draft aligned with implementation (signed-variant rows include the F-6 chain/oracle binding contract)
-- Tooling: nargo 1.0.0-beta.20, forge 1.5.1, bb 4.0.0-nightly.20260120
+- Tooling: nargo 1.0.0, forge 1.5.1, bb 6.0.0, @aztec-foundation/bb.js 6.0.0, noir_js 1.0.0
 - CI green; Slither: 0 findings on hand-written code; `make parity-check` is now a CI gate (F-8) -- 9/9 circuits in parity
 - Gas: ~2.43M verify, ~2.85M submit; `MAX_BATCH_SIZE = 10` (audit F-3, ~24M at cap, fits 30M mainnet block)
 - Pre-EIP internal review (not an independent audit): see [`docs/security/audits/2026-05-pre-eip-internal-review.md`](docs/security/audits/2026-05-pre-eip-internal-review.md). All 9 findings closed (`34678b1`, #5).

@@ -30,7 +30,7 @@ generate_fixture() {
 
     echo "--- $circuit ---"
 
-    # Compile if needed (nargo 1.0.0-beta.20 writes to workspace target/)
+    # Compile if needed (nargo 1.0.0 writes to workspace target/)
     local circuit_json="$CIRCUITS_DIR/target/$circuit.json"
     if [[ ! -f "$circuit_json" ]]; then
         # Fallback for older nargo versions
@@ -73,7 +73,7 @@ generate_fixture() {
         return
     fi
 
-    # Generate witness (nargo 1.0.0-beta.20 writes to workspace target/)
+    # Generate witness (nargo 1.0.0 writes to workspace target/)
     echo "  executing witness..."
     (cd "$circuit_dir" && "$NARGO" execute)
     local witness_file="$CIRCUITS_DIR/target/$circuit.gz"

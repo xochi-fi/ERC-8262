@@ -2,7 +2,14 @@
 solc_version = "0.8.28"
 evm_version = "cancun"
 optimizer = true
-optimizer_runs = 200
+# 50, not 200: keeps ERC8262Oracle under EIP-170 with margin (24,444 B at 200 runs,
+# 111 B under the limit before RevokedCredentialRoot). via_ir for the Oracle alone was
+# measured and rejected for the audit freeze (docs/audit/freeze-plan.md): a per-file
+# compilation_restriction also applies to every file that imports the Oracle, so the
+# deploy script would have shipped every contract via_ir, and 30 of the Oracle's 76
+# functions grew by more than 5% gas. One setting for all contracts keeps the artifacts
+# in out/ identical to what Deploy.s.sol deploys and what source verification submits.
+optimizer_runs = 50
 
 src = "src"
 test = "test"

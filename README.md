@@ -173,8 +173,8 @@ break the integration test suite and the on-chain verifiers. If your versions
 are off, install the pinned versions:
 
 ```bash
-noirup -v 1.0.0-beta.20    # nargo
-bbup   -v 4.0.0-nightly.20260120   # bb
+noirup -v 1.0.0   # nargo
+bbup   -v 6.0.0   # bb
 ```
 
 ### Prerequisites
@@ -267,11 +267,11 @@ Both schedules must be issued and executed within Ownable2Step's 48-hour accepta
 
 ## Client-side proof generation
 
-Proofs are generated client-side using `@noir-lang/noir_js` and `@aztec/bb.js`:
+Proofs are generated client-side using `@noir-lang/noir_js` and `@aztec-foundation/bb.js`:
 
 ```typescript
 import { Noir } from "@noir-lang/noir_js";
-import { Barretenberg, UltraHonkBackend } from "@aztec/bb.js";
+import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js";
 import circuit from "./circuits/compliance/target/compliance.json";
 
 const api = await Barretenberg.new();

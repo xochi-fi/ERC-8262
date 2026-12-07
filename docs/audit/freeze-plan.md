@@ -11,10 +11,10 @@ toolchain, with #41 fix 2 logged as an accepted residual.
 
 ## Pre-freeze decisions (owner)
 
-| Decision | Recommendation | Oracle bytes |
-| -------- | -------------- | ------------ |
-| A revoked root reverts `CredentialRootExpired(root, registeredAt)` | Add `RevokedCredentialRoot(bytes32)`; the name `CredentialRootRevoked` is taken by the event | -21 (measured; one argument fewer) |
-| 0x04 wrong chain/Oracle are refused only because the root is not registered there (ERC "Cross-chain replay") | Keep as specified; note it in the audit scope. Binding needs new circuit inputs, a new verifier and an SDK change | +12 for the Oracle check alone (measured) |
+| Decision | Recommendation | Oracle bytes | Outcome |
+| -------- | -------------- | ------------ | ------- |
+| A revoked root reverts `CredentialRootExpired(root, registeredAt)` | Add `RevokedCredentialRoot(bytes32)`; the name `CredentialRootRevoked` is taken by the event | -21 (measured; one argument fewer) | Done in the toolchain-bump PR (-21 B confirmed) |
+| 0x04 wrong chain/Oracle are refused only because the root is not registered there (ERC "Cross-chain replay") | Keep as specified; note it in the audit scope. Binding needs new circuit inputs, a new verifier and an SDK change | +12 for the Oracle check alone (measured) | Kept; stated in [`scope.md`](scope.md) |
 
 ## Toolchain bump (before the tag)
 
@@ -24,7 +24,7 @@ toolchain, with #41 fix 2 logged as an accepted residual.
 | bb | 4.0.0-nightly.20260120 | 6.0.0 |
 | bb.js | `@aztec/bb.js` 4.0.0-nightly.20260120 | `@aztec-foundation/bb.js` 6.x (package renamed) |
 | noir_js (SDK) | 1.0.0-beta.19 | 1.0.0 |
-| xochi-sdk | `cdc9bbb4` (0.8.0; this PR moves `.xochi-sdk-ref` here from `e593d66`) | the SDK release on the targets above |
+| xochi-sdk | `cdc9bbb4` (0.8.0; this PR moves `.xochi-sdk-ref` here from `e593d66`) | the SDK release on the targets above. Until it ships, `.xochi-sdk-ref` pins `3a5d6e6` (xochi-sdk#355 head, unreleased) so CI runs the cross-repo suite on the new toolchain |
 
 Measured on a scratch copy with nargo 1.0.0 and bb 6.0.0:
 
@@ -68,8 +68,40 @@ The runtime is 24,465 B, 111 B under EIP-170. Measured options:
 - `optimizer_runs` 200 -> 1 gives 462 B.
 - `via_ir` gives 5,340 B.
 
-Recommendation: `via_ir` for the Oracle only. Under `via_ir` a verifier is
-28.1 KB, so the setting cannot apply globally. It implies:
+**Outcome (toolchain-bump PR): `optimizer_runs` 50 for every contract, not
+`via_ir`.** The Oracle is 24,317 B (259 B margin). Method and full figures are in
+[`compiler-settings.md`](compiler-settings.md). `via_ir` for the Oracle only was
+built and measured on the same tree, and it failed on two counts:
+
+- **It spreads.** A per-file `compilation_restrictions` entry also applies to every
+  file that imports the Oracle. That is 71 files, including `Deploy.s.sol`,
+  `DeployLogic.sol`, every file in `src/` and 15 tests. The `Deploy` artifact
+  embeds the via-IR initcode of every verifier, the router, the Timelock and the
+  Oracle, while `out/` held legacy artifacts for most of them.
+- **Gas** (forge gas report, per-function median, via_ir vs runs 200): 30 of the
+  Oracle's 76 called functions grew by more than 5%. Examples: `hasRole` and
+  `getProofType` +25%, constant getters +42-72%. `submitCompliance` moved -0.46%.
+
+runs 50 vs runs 200 on the same tree (`make snapshot` both ways):
+
+- 0x07 and 0x09 real-proof submits: +0.21% and +0.20%.
+- Largest `ERC8262OracleTest` entry: +1.95%.
+- Over +5%: only the four `JurisdictionThresholdParity` library calls (+66 gas each).
+- Verification-heavy entries rise +2.5-3.1%, because the verifiers are at runs 50 too.
+
+Against main (bb 4, runs 200), which mixes the toolchain and the setting:
+
+- 0x07 submit -0.06%; 0x09 submit +0.01%.
+- The three `CheckVerifierArity` entries that run real verifiers: +22-25%, from the
+  bb 6 verifiers (+18.5-21.4% already at runs 200), not from runs.
+
+The verifiers are 17.5 KB at runs 50 (7 KB margin), so one setting covers
+everything, and the artifacts in `out/` are the bytecode the deploy script ships.
+
+The original recommendation, kept for the record: `via_ir` for the Oracle only.
+Under `via_ir` a verifier is 28.1 KB with the bb 4 template (18.3 KB with bb 6),
+so the setting cannot apply globally. It
+implies:
 
 - **Build:** a per-file profile in `foundry.toml`
   (`additional_compiler_profiles` plus `compilation_restrictions`). That file is
