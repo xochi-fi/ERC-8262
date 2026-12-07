@@ -600,6 +600,10 @@ chain, solc `0.8.28`, optimizer runs 50; for example
 and [Etherscan](https://sepolia.etherscan.io/address/0x8d4C0fE05503Fb2e693bC315fe617BB675A10557#code)
 for the Oracle.
 
+Qualification on v4, both chains: 0x04 18/18 each
+([`qualification/28-v4.md`](qualification/28-v4.md)), 0x07 and 2-of-3 0x09
+66/66 each ([`qualification/29-v4.md`](qualification/29-v4.md)).
+
 Consumers stay on v2 until the staging cutover: xochi-sdk publishes v2 until
 xochi-fi/xochi-sdk#365 (v4) merges, and the staging issuers, signer daemons
 (`SIGNER_ORACLE_ADDRESS`), API and widget move after that.
