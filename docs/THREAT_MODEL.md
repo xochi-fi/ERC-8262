@@ -20,7 +20,7 @@ respond to incidents. Covers the reference implementation of [ERC-8262](../ERC-8
 
 ### Oracle owner (timelocked admin)
 
-Holds the `owner` key on `ERC8262Verifier` and `ERC8262Oracle`; `SettlementRegistry` has no owner. In production deployments this MUST be a multisig behind `Timelock`.
+Holds the `owner` key on `ERC8262Verifier` and `ERC8262Oracle`. `SettlementRegistry` has no owner, but Oracle pauses, `invalidateAttestation` and verifier-version revocation change which legs and pattern proofs it accepts; recorded legs are not re-checked. In production deployments this MUST be a multisig behind `Timelock`.
 
 | Capability                                                                                                      | Delay | Notes                                                                                                |
 | --------------------------------------------------------------------------------------------------------------- | ----- | ---------------------------------------------------------------------------------------------------- |
@@ -283,7 +283,7 @@ We are **not engineering for PQ resistance in this draft**. Mainstream estimates
 5. **6 h later:** `executeVersionRevocation(affectedType, badVersion)` — finalizes revocation.
 6. **Optional:** `unpauseProofType(affectedType)` once the new verifier is live.
 
-Revoking the version invalidates everything it minted: `checkCompliance`, `checkComplianceByType` and `isAttestationValid` return false when `verifierUsed` is revoked. A revoked address cannot be proposed again.
+Revoking the version invalidates everything it minted: `checkCompliance`, `checkComplianceByType` and `isAttestationValid` return false, and `isAttestationRevoked` (read by SettlementRegistry) returns true, when `verifierUsed` is revoked. A revoked address cannot be proposed again.
 
 **Note:** the immediate `revokeVerifierVersion` is available if waiting 6 h is unacceptable, but using it gives up the protection against malicious owner mass-revocation. Prefer the timelocked path unless the bug is being actively exploited _via re-verification_ (which is rare — most exploits go through fresh submissions, which the pause already blocks).
 
@@ -328,7 +328,7 @@ Whether US BSA, EU MiCA, FATF Travel Rule, or any national regulator accepts a Z
 
 The signed-variant fix does not extend to PATTERN. The circuit consumes a private `(amounts[], timestamps[])` array the user supplies, and no provider in the system signs full address-level transaction histories. A user can cherry-pick clean transactions and prove "no structuring" against a curated subset. Closing it would need a tx-feed provider category (signed per-address chain history) that does not exist yet.
 
-SettlementRegistry's `finalizeTrade` partially hardens the inherited gap (audit H-1). The PATTERN circuit exposes a `settlement_root` public input the registry recomputes from `(subTradeCount, recorded sub-settlement hashes)` and asserts equality; a single pattern proof is also marked `_usedPatternProofs` after consumption, so it cannot finalize a second trade. The binding is declarative — the circuit treats `settlement_root` as opaque — so a user with one curated transaction set can still generate N distinct pattern proofs for N different trades, but they cannot reuse one pattern proof across trades and they cannot finalize a trade with a pattern proof generated without knowledge of that trade's sub-settlement set. Cryptographic anchoring of the analyzed transactions to the on-chain sub-settlements would require a v2 compliance circuit that exposes transaction-amount commitments.
+SettlementRegistry's `finalizeTrade` partially hardens the inherited gap (audit H-1). The PATTERN circuit exposes a `settlement_root` public input the registry recomputes from `(subTradeCount, recorded sub-settlement hashes)` and asserts equality; a single pattern proof is also marked `_usedPatternProofs` after consumption, so it cannot finalize a second trade. The binding is declarative — the circuit treats `settlement_root` as opaque — so a user with one curated transaction set can still generate N distinct pattern proofs for N different trades, but they cannot reuse one pattern proof across trades and they cannot finalize a trade with a pattern proof generated without knowledge of that trade's sub-settlement set. Cryptographic anchoring of the analyzed transactions to the on-chain sub-settlements would require a v2 compliance circuit that exposes transaction-amount commitments. The registry is outside audit-candidate-1 ([scope](audit/scope.md#out-of-scope-deferred)).
 
 ### Operational complexity as adoption tax
 
