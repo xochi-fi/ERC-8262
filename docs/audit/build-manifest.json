@@ -5,7 +5,7 @@
     "foundry": "1.5.1",
     "bb.js": "@aztec-foundation/bb.js 6.0.0",
     "noir_js": "@noir-lang/noir_js 1.0.0",
-    "xochi-sdk": "c6a9f1920c26d466f2c642fd66b109d4d7318ab1"
+    "xochi-sdk": "40212b8593b9ec7d956fb24a07c2c08bc7fb9f11"
   },
   "contracts": {
     "ERC8262Oracle": {

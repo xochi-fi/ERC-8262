@@ -24,7 +24,7 @@ toolchain, with #41 fix 2 logged as an accepted residual.
 | bb | 4.0.0-nightly.20260120 | 6.0.0 |
 | bb.js | `@aztec/bb.js` 4.0.0-nightly.20260120 | `@aztec-foundation/bb.js` 6.x (package renamed) |
 | noir_js (SDK) | 1.0.0-beta.19 | 1.0.0 |
-| xochi-sdk | `cdc9bbb4` (0.8.0; this PR moves `.xochi-sdk-ref` here from `e593d66`) | the SDK release on the targets above. Until it ships, `.xochi-sdk-ref` pins `c6a9f19` (xochi-sdk#355 head, unreleased) so CI runs the cross-repo suite on the new toolchain |
+| xochi-sdk | `cdc9bbb4` (0.8.0; this PR moves `.xochi-sdk-ref` here from `e593d66`) | the SDK release on the targets above. Until it ships, `.xochi-sdk-ref` pins `40212b8` (xochi-sdk#355 head, unreleased) so CI runs the cross-repo suite on the new toolchain |
 
 Measured on a scratch copy with nargo 1.0.0 and bb 6.0.0:
 
