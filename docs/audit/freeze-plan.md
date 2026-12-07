@@ -11,10 +11,10 @@ toolchain, with #41 fix 2 logged as an accepted residual.
 
 ## Pre-freeze decisions (owner)
 
-| Decision | Recommendation | Oracle bytes |
-| -------- | -------------- | ------------ |
-| A revoked root reverts `CredentialRootExpired(root, registeredAt)` | Add `RevokedCredentialRoot(bytes32)`; the name `CredentialRootRevoked` is taken by the event | -21 (measured; one argument fewer) |
-| 0x04 wrong chain/Oracle are refused only because the root is not registered there (ERC "Cross-chain replay") | Keep as specified; note it in the audit scope. Binding needs new circuit inputs, a new verifier and an SDK change | +12 for the Oracle check alone (measured) |
+| Decision | Recommendation | Oracle bytes | Outcome |
+| -------- | -------------- | ------------ | ------- |
+| A revoked root reverts `CredentialRootExpired(root, registeredAt)` | Add `RevokedCredentialRoot(bytes32)`; the name `CredentialRootRevoked` is taken by the event | -21 (measured; one argument fewer) | Done in the toolchain-bump PR (-21 B confirmed) |
+| 0x04 wrong chain/Oracle are refused only because the root is not registered there (ERC "Cross-chain replay") | Keep as specified; note it in the audit scope. Binding needs new circuit inputs, a new verifier and an SDK change | +12 for the Oracle check alone (measured) | Kept; stated in [`scope.md`](scope.md) |
 
 ## Toolchain bump (before the tag)
 
@@ -68,8 +68,31 @@ The runtime is 24,465 B, 111 B under EIP-170. Measured options:
 - `optimizer_runs` 200 -> 1 gives 462 B.
 - `via_ir` gives 5,340 B.
 
-Recommendation: `via_ir` for the Oracle only. Under `via_ir` a verifier is
-28.1 KB, so the setting cannot apply globally. It implies:
+**Outcome (toolchain-bump PR): `optimizer_runs` 50 for every contract, not
+`via_ir`.** The Oracle is 24,317 B (259 B margin). `via_ir` for the Oracle only was
+built and measured, and it failed both tests:
+
+- A per-file `compilation_restrictions` entry also applies to every file that imports
+  the Oracle. `script/lib/DeployLogic.sol` and the Oracle tests import it, so they
+  and everything they `new` were compiled via IR: every verifier, the router, the
+  Timelock and SettlementRegistry. The deploy script would have shipped every
+  contract via IR while `out/` held legacy artifacts for most of them.
+- Gas: 0x07/0x09 `submitCompliance` fell by about 6%. But 30 of the Oracle's 76
+  functions grew by more than 5% at the median (gas report, same toolchain):
+  `hasRole` and `getProofType` +25%, constant getters +40-70%. 128 snapshot entries
+  grew by more than 5%.
+
+Against today's snapshot, runs 50 moves 0x07 `submitCompliance` by -0.06% and 0x09
+by +0.01%. Four snapshot entries grow by more than 5%, all
+`JurisdictionThresholdParity` library calls (+66 gas each). In the Oracle gas report
+two functions grow by more than 5%: `supportsInterface` (+108 gas) and
+`lastProofTimestamp` (+156 gas). The verifiers are 17.5 KB at runs 50 (7 KB
+margin), so one setting covers everything, and the artifacts in `out/` are the
+bytecode the deploy script ships.
+
+The original recommendation, kept for the record: `via_ir` for the Oracle only.
+Under `via_ir` a verifier is 28.1 KB, so the setting cannot apply globally. It
+implies:
 
 - **Build:** a per-file profile in `foundry.toml`
   (`additional_compiler_profiles` plus `compilation_restrictions`). That file is
