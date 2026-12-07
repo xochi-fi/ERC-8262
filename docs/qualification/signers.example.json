@@ -8,7 +8,8 @@
     "passwordFile": "<keystore password file>",
     "submitter": "qualifier",
     "registrar": "registrar",
-    "guardian": "guardian"
+    "guardian": "guardian",
+    "owner": "deployer"
   },
   "signers": {
     "p1": {
@@ -93,6 +94,5 @@
       "daemonRef": "<40-hex xochi-sdk commit the daemon runs>"
     }
   },
-  "issuer": "https://issuer-stg.xochi.fi",
-  "otherWallet": "<any address other than the submitter (qualify-credential.ts)>"
+  "issuer": "https://issuer-stg.xochi.fi"
 }

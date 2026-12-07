@@ -7,20 +7,22 @@
  * real UltraHonk proof over that credential unless marked "crafted" (a valid proof whose
  * public inputs were edited: the Oracle validates inputs before it verifies). Accepted
  * cases are submitted and read back; refused cases are `eth_call`s from the submitter.
- * Root revocation and expiry need provider 1's hosted publisher or 48 h, so they run on
- * an anvil fork of the live chain (publisher impersonated, clock advanced).
+ * Revocation runs live: the Oracle owner (an EOA on testnet) revokes a superseded root
+ * of the holder's. Expiry needs 48 h, so it runs on an anvil fork (clock advanced); the
+ * held proof is written to the results so the same check can be repeated live later.
  *
  *   node scripts/qualify-credential.ts <qual.json> <results.json>
  *
  * qual.json: the qualify-quorum signers file plus
- *   { "issuer": "https://issuer-stg.xochi.fi", "otherWallet": "0x..." }
- * `otherWallet` is any address other than the holder (the wrong wallet / submitter).
+ *   { "issuer": "https://issuer-stg.xochi.fi" } and `keystores.owner` (the Oracle owner).
+ * The wrong wallet / submitter is a fresh random address, never a role holder.
  */
 
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { randomBytes } from "node:crypto";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 
 import { Noir } from "@noir-lang/noir_js";
 import { Barretenberg } from "@aztec/bb.js";
@@ -64,9 +66,8 @@ const ANVIL_PORT = 8599;
 
 interface QualConfig {
   rpc: Record<string, string>;
-  keystores: { dir: string; passwordFile: string; submitter: string };
+  keystores: { dir: string; passwordFile: string; submitter: string; owner: string };
   issuer: string;
-  otherWallet: Address;
 }
 
 type Outcome = "pass" | "FAIL";
@@ -79,7 +80,7 @@ interface CaseResult {
   observed: string;
   outcome: Outcome;
   tx?: Hex;
-  path: "ProofBundler" | "raw witness" | "crafted" | "read" | "issuer" | "anvil fork";
+  path: "ProofBundler" | "raw witness" | "crafted" | "read" | "issuer" | "anvil fork" | "admin";
 }
 
 const results: CaseResult[] = [];
@@ -200,8 +201,10 @@ async function main(): Promise<void> {
   if (!configPath || !outPath)
     throw new Error("usage: qualify-credential.ts <qual.json> <results.json>");
   const cfg = JSON.parse(readFileSync(configPath, "utf8")) as QualConfig;
-  if (!cfg.issuer || !cfg.otherWallet) throw new Error(`${configPath}: issuer and otherWallet required`);
-  const otherWallet = getAddress(cfg.otherWallet);
+  if (!cfg.issuer || !cfg.keystores.owner)
+    throw new Error(`${configPath}: issuer and keystores.owner required`);
+  // A throwaway address that holds no role and no credential.
+  const otherWallet = privateKeyToAccount(generatePrivateKey()).address;
 
   const deploymentOf = (chainId: number): Deployment =>
     parseDeployment(
@@ -220,7 +223,13 @@ async function main(): Promise<void> {
   if ((await sepolia.getChainId()) !== SEPOLIA) throw new Error("rpc.11155111 is not Sepolia");
   const oracle = deployment.contracts.ERC8262Oracle;
   const sepoliaOracle = deploymentOf(SEPOLIA).contracts.ERC8262Oracle;
-  const keystore = ["--keystore", resolve(cfg.keystores.dir, cfg.keystores.submitter), "--password-file", cfg.keystores.passwordFile];
+  const keystoreOf = (name: string): string[] => [
+    "--keystore",
+    resolve(cfg.keystores.dir, name),
+    "--password-file",
+    cfg.keystores.passwordFile,
+  ];
+  const keystore = keystoreOf(cfg.keystores.submitter);
   const holder = getAddress(cast(["wallet", "address", ...keystore]));
   if (holder === otherWallet) throw new Error("otherWallet must differ from the holder");
   log(`Oracle ${oracle} on ${String(BASE)}; holder ${holder}; issuer ${cfg.issuer}`);
@@ -251,57 +260,61 @@ async function main(): Promise<void> {
   // ---- issue ----------------------------------------------------------------
 
   const issuerOrigin = new URL(cfg.issuer).origin;
-  const request = {
-    issuer: issuerOrigin,
-    chainId: BASE,
-    oracle,
-    holder,
-    nonce: toHex(randomBytes(32)),
-    issuedAt: Number(await chainNow()),
+  /** Ask the issuer for the holder's credential; each call publishes a new epoch root. */
+  const issue = async (): Promise<IssuedCredential> => {
+    const request = {
+      issuer: issuerOrigin,
+      chainId: BASE,
+      oracle,
+      holder,
+      nonce: toHex(randomBytes(32)),
+      issuedAt: Number(await chainNow()),
+    };
+    const message = [
+      "Xochi credential request",
+      `Issuer: ${request.issuer}`,
+      `Chain: ${String(request.chainId)}`,
+      `Oracle: ${getAddress(request.oracle)}`,
+      `Holder: ${getAddress(request.holder)}`,
+      `Nonce: ${request.nonce}`,
+      `Issued at: ${String(request.issuedAt)}`,
+    ].join("\n");
+    const signature = cast(["wallet", "sign", ...keystore, message]) as Hex;
+    const response = await fetch(new URL("/credentials", issuerOrigin), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...request, signature }),
+    });
+    const body = await response.text();
+    if (!response.ok) throw new Error(`issuer ${String(response.status)}: ${body.slice(0, 300)}`);
+    const issued = JSON.parse(body) as {
+      providerId: string;
+      submitter: string;
+      credentialType: number;
+      credentialAttribute: string;
+      expiryTimestamp: string;
+      credentialRoot: Hex;
+      merkleIndex: string;
+      merklePath: Hex[];
+    };
+    return {
+      providerId: BigInt(issued.providerId),
+      submitter: getAddress(issued.submitter),
+      credentialType: issued.credentialType,
+      credentialAttribute: BigInt(issued.credentialAttribute),
+      expiryTimestamp: BigInt(issued.expiryTimestamp),
+      credentialRoot: issued.credentialRoot,
+      merkleIndex: BigInt(issued.merkleIndex),
+      merklePath: issued.merklePath,
+    };
   };
-  const message = [
-    "Xochi credential request",
-    `Issuer: ${request.issuer}`,
-    `Chain: ${String(request.chainId)}`,
-    `Oracle: ${getAddress(request.oracle)}`,
-    `Holder: ${getAddress(request.holder)}`,
-    `Nonce: ${request.nonce}`,
-    `Issued at: ${String(request.issuedAt)}`,
-  ].join("\n");
-  const signature = cast(["wallet", "sign", ...keystore, message]) as Hex;
-  const response = await fetch(new URL("/credentials", issuerOrigin), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...request, signature }),
-  });
-  const body = await response.text();
-  if (!response.ok) throw new Error(`issuer ${String(response.status)}: ${body.slice(0, 300)}`);
-  const issued = JSON.parse(body) as {
-    providerId: string;
-    submitter: string;
-    credentialType: number;
-    credentialAttribute: string;
-    expiryTimestamp: string;
-    credentialRoot: Hex;
-    merkleIndex: string;
-    merklePath: Hex[];
-  };
-  const credential: IssuedCredential = {
-    providerId: BigInt(issued.providerId),
-    submitter: getAddress(issued.submitter),
-    credentialType: issued.credentialType,
-    credentialAttribute: BigInt(issued.credentialAttribute),
-    expiryTimestamp: BigInt(issued.expiryTimestamp),
-    credentialRoot: issued.credentialRoot,
-    merkleIndex: BigInt(issued.merkleIndex),
-    merklePath: issued.merklePath,
-  };
+  const credential = await issue();
   const root = credential.credentialRoot;
   const onBase = await rootInfo(base, oracle, root);
   record({
     id: "K0",
     criterion: "setup",
-    title: `issuer credential for the holder: provider ${issued.providerId}, type ${String(issued.credentialType)}, index ${issued.merkleIndex}, root ${root}`,
+    title: `issuer credential for the holder: provider ${credential.providerId.toString()}, type ${String(credential.credentialType)}, index ${credential.merkleIndex.toString()}, root ${root}`,
     expected: "root registered to provider 1 on 84532",
     observed: `providerId ${onBase.providerId.toString()}, registeredAt ${onBase.registeredAt.toString()}, revoked ${String(onBase.revoked)}`,
     outcome:
@@ -528,7 +541,71 @@ async function main(): Promise<void> {
     );
   }
 
-  // ---- fork: revoked and expired root -----------------------------------------
+  // ---- live: revoked root ---------------------------------------------------------
+  //
+  // The holder's next credential publishes root B; a further one publishes root C, so B
+  // is superseded before the owner revokes it (no other holder is left on a revoked
+  // root). Root A (K0) is left alone for the live expiry check after its 48 h.
+
+  const credB = await issue();
+  const rootB = credB.credentialRoot;
+  const infoB = await rootInfo(base, oracle, rootB);
+  const heldB = await prove(credB);
+  const controlB = await simulate(base, oracle, holder, heldB);
+  record({
+    id: "K12",
+    criterion: "control",
+    title: `second credential, root B ${rootB} (registeredAt ${infoB.registeredAt.toString()}): held proof before revocation`,
+    expected: "success",
+    observed: `eth_call: ${controlB}`,
+    outcome: controlB === "success" ? "pass" : "FAIL",
+    path: "ProofBundler",
+  });
+  const credC = await issue();
+  const infoC = await rootInfo(base, oracle, credC.credentialRoot);
+  record({
+    id: "K13",
+    criterion: "setup",
+    title: `third credential supersedes B: root C ${credC.credentialRoot}`,
+    expected: "root C registered to provider 1",
+    observed: `providerId ${infoC.providerId.toString()}, registeredAt ${infoC.registeredAt.toString()}`,
+    outcome: infoC.providerId === 1n && infoC.registeredAt > 0n ? "pass" : "FAIL",
+    path: "issuer",
+  });
+  const revokeTx = (
+    JSON.parse(
+      cast([
+        "send",
+        oracle,
+        "revokeCredentialRoot(bytes32)",
+        rootB,
+        "--rpc-url",
+        cfg.rpc[String(BASE)] as string,
+        ...keystoreOf(cfg.keystores.owner),
+        "--json",
+      ]),
+    ) as { transactionHash: Hex }
+  ).transactionHash;
+  const revokedB = await rootInfo(base, oracle, rootB);
+  record({
+    id: "K14",
+    criterion: "setup",
+    title: `Oracle owner revokeCredentialRoot(root B)`,
+    expected: "status 1, revoked true",
+    observed: `revoked ${String(revokedB.revoked)}`,
+    outcome: revokedB.revoked ? "pass" : "FAIL",
+    tx: revokeTx,
+    path: "admin",
+  });
+  await expectRevert(
+    "K15",
+    "revoked root",
+    "K12's held proof after root B is revoked (live)",
+    `CredentialRootExpired(${rootB}, ${infoB.registeredAt.toString()})`,
+    heldB,
+  );
+
+  // ---- fork: expired root -----------------------------------------------------------
 
   const forkBlock = await base.getBlockNumber();
   const anvil: ChildProcess = spawn(
@@ -537,55 +614,31 @@ async function main(): Promise<void> {
     { stdio: "ignore", env: { ...process.env, MISE_QUIET: "1" } },
   );
   const forkUrl = `http://127.0.0.1:${String(ANVIL_PORT)}`;
+  const expiresAt = onBase.registeredAt + CREDENTIAL_ROOT_TTL;
   try {
     await waitForRpc(forkUrl);
     const fork = createPublicClient({ transport: http(forkUrl) }) as PublicClient;
     const rpc = async (method: string, params: unknown[]): Promise<unknown> =>
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       fork.request({ method: method as any, params: params as any });
-    // A proof dated at the fork head, so freshness holds on the fork.
-    const forkHeld = await prove(credential, await chainNow(fork));
-    const forkControl = await simulate(fork, oracle, holder, forkHeld);
+    const forkControl = await simulate(fork, oracle, holder, held);
     record({
-      id: "K12",
+      id: "K16",
       criterion: "control",
-      title: `fork of 84532 at block ${forkBlock.toString()}: proof accepted before any change`,
+      title: `fork of 84532 at block ${forkBlock.toString()}: K3's held proof before any change`,
       expected: "success",
       observed: `eth_call: ${forkControl}`,
       outcome: forkControl === "success" ? "pass" : "FAIL",
       path: "anvil fork",
     });
-    const snapshot = (await rpc("evm_snapshot", [])) as Hex;
-
-    const publisher = (await fork.readContract({
-      address: oracle,
-      abi: ABI,
-      functionName: "getProviderPublisher",
-      args: [1n],
-    })) as Address;
-    await rpc("anvil_impersonateAccount", [publisher]);
-    await rpc("anvil_setBalance", [publisher, toHex(10n ** 18n)]);
-    cast(["send", oracle, "revokeCredentialRoot(bytes32)", root, "--from", publisher, "--unlocked", "--rpc-url", forkUrl]);
-    const revoked = await rootInfo(fork, oracle, root);
-    await expectRevert(
-      "K13",
-      "revoked root",
-      `provider 1's publisher revokes the root on the fork (revoked=${String(revoked.revoked)}), same proof`,
-      `CredentialRootExpired(${root}, ${onBase.registeredAt.toString()})`,
-      forkHeld,
-      { client: fork, path: "anvil fork" },
-    );
-
-    await rpc("evm_revert", [snapshot]);
-    const expiresAt = onBase.registeredAt + CREDENTIAL_ROOT_TTL;
     await rpc("evm_setNextBlockTimestamp", [toHex(expiresAt + 1n)]);
     await rpc("evm_mine", []);
     await expectRevert(
-      "K14",
+      "K17",
       "expired root",
-      `fork clock moved to registeredAt + 48 h + 1 s (${(expiresAt + 1n).toString()}), same proof`,
+      `fork clock moved to root A's registeredAt + 48 h + 1 s (${(expiresAt + 1n).toString()}), K3's held proof`,
       `CredentialRootExpired(${root}, ${onBase.registeredAt.toString()})`,
-      forkHeld,
+      held,
       { client: fork, path: "anvil fork" },
     );
   } finally {
@@ -603,6 +656,14 @@ async function main(): Promise<void> {
     otherWallet,
     issuer: issuerOrigin,
     credentialRoot: root,
+    revokedRoot: rootB,
+    /** K3's proof over root A: `eth_call` it from `holder` after `liveExpiryCheckAfter`. */
+    heldProof: {
+      proof: held.proof,
+      publicInputs: held.publicInputs,
+      liveExpiryCheckAfter: (expiresAt + 1n).toString(),
+      expected: `CredentialRootExpired(${root}, ${onBase.registeredAt.toString()})`,
+    },
     finishedAt: new Date().toISOString(),
     results,
   };
