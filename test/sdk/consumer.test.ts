@@ -5,7 +5,7 @@
  *
  * Layer 1 (SDK): Load compiled circuit -> construct witness -> generate proof.
  *   No blockchain needed. Tests that a third-party developer can use
- *   @noir-lang/noir_js and @aztec/bb.js to produce valid proofs.
+ *   @noir-lang/noir_js and @aztec-foundation/bb.js to produce valid proofs.
  *
  * Layer 2 (E2E): Deploy contracts to anvil -> verify proof on-chain ->
  *   submit to oracle -> read attestation. Full round-trip validation.
@@ -18,7 +18,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Noir } from "@noir-lang/noir_js";
-import { Barretenberg, UltraHonkBackend } from "@aztec/bb.js";
+import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js";
 import { createPublicClient, createWalletClient, http, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { foundry } from "viem/chains";

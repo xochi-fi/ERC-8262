@@ -40,7 +40,7 @@ import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 
 import { Noir } from "@noir-lang/noir_js";
-import { Barretenberg, UltraHonkBackend } from "@aztec/bb.js";
+import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js";
 import {
   BaseError,
   ContractFunctionRevertedError,

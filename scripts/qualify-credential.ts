@@ -25,7 +25,7 @@ import { randomBytes } from "node:crypto";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 
 import { Noir } from "@noir-lang/noir_js";
-import { Barretenberg } from "@aztec/bb.js";
+import { Barretenberg } from "@aztec-foundation/bb.js";
 import {
   BaseError,
   ContractFunctionRevertedError,
@@ -601,7 +601,7 @@ async function main(): Promise<void> {
     "K15",
     "revoked root",
     "K12's held proof after root B is revoked (live)",
-    `CredentialRootExpired(${rootB}, ${infoB.registeredAt.toString()})`,
+    `RevokedCredentialRoot(${rootB})`,
     heldB,
   );
 

@@ -133,8 +133,19 @@ contract ValidatorChecksTest is OracleTestBase {
         vm.prank(owner);
         oracle.revokeCredentialRoot(CREDENTIAL_ROOT);
 
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.CredentialRootExpired.selector, CREDENTIAL_ROOT, T0));
+        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.RevokedCredentialRoot.selector, CREDENTIAL_ROOT));
         _submit(0, ProofTypes.ATTESTATION, _attestationInputs(CREDENTIAL_ROOT), bytes32(0));
+    }
+
+    /// @dev Revocation is reported as such even once the root is also past its TTL.
+    function test_attestation_revert_revokedRoot_pastTtl_reportsRevocation() public {
+        vm.prank(owner);
+        oracle.revokeCredentialRoot(CREDENTIAL_ROOT);
+        vm.warp(T0 + oracle.CREDENTIAL_ROOT_TTL() + 1);
+        bytes memory inputs = _attestationInputs(CREDENTIAL_ROOT);
+
+        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.RevokedCredentialRoot.selector, CREDENTIAL_ROOT));
+        _submit(0, ProofTypes.ATTESTATION, inputs, bytes32(0));
     }
 
     function test_attestation_revert_rootPastTtl() public {

@@ -194,6 +194,7 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
     error CredentialRootNotFound(bytes32 root);
     error InvalidProviderId();
     error CredentialRootExpired(bytes32 root, uint256 registeredAt);
+    error RevokedCredentialRoot(bytes32 root);
     error CredentialRootProviderMismatch(uint256 expected, uint256 actual);
     error ConfigExpansionNotRegistered(bytes32 configHash);
     error ProviderDenied(uint256 providerId);
@@ -1542,7 +1543,7 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
         bytes32 credentialRoot = bytes32(publicInputs[96:128]);
         CredentialRootInfo memory rootInfo = _credentialRoots[credentialRoot];
         if (rootInfo.registeredAt == 0) revert CredentialRootNotFound(credentialRoot);
-        if (rootInfo.revoked) revert CredentialRootExpired(credentialRoot, rootInfo.registeredAt);
+        if (rootInfo.revoked) revert RevokedCredentialRoot(credentialRoot);
         if (block.timestamp > uint256(rootInfo.registeredAt) + CREDENTIAL_ROOT_TTL) {
             revert CredentialRootExpired(credentialRoot, rootInfo.registeredAt);
         }
