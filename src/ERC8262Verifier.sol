@@ -189,7 +189,7 @@ contract ERC8262Verifier is IERC8262Verifier, IERC165, AccessControl, Pausable {
     /// @notice Set verifier for initial deployment only (no timelock)
     /// @dev Reverts if a verifier is already set for this proof type.
     ///      Use proposeVerifier + executeVerifierUpdate for subsequent changes.
-    /// @param proofType The proof type (0x01-0x08)
+    /// @param proofType The proof type (0x01-0x09)
     /// @param verifier The UltraHonk verifier contract address
     function setVerifierInitial(uint8 proofType, address verifier) external onlyOwner {
         if (!ProofTypes.isValidProofType(proofType)) revert ProofTypes.InvalidProofType(proofType);
@@ -207,7 +207,7 @@ contract ERC8262Verifier is IERC8262Verifier, IERC165, AccessControl, Pausable {
     ///      This blocks a compromised CONFIG_ROLE from swapping the bytecode at the proposed
     ///      address during the 24h window (e.g. CREATE2 redeploy after SELFDESTRUCT in the
     ///      same factory tx). Caller must obtain the codehash off-chain (`extcodehash`).
-    /// @param proofType The proof type (0x01-0x08)
+    /// @param proofType The proof type (0x01-0x09)
     /// @param newVerifier The proposed UltraHonk verifier contract address
     /// @param expectedCodehash The EXTCODEHASH the proposer commits to; must equal newVerifier's current codehash
     function proposeVerifier(uint8 proofType, address newVerifier, bytes32 expectedCodehash)
@@ -234,7 +234,7 @@ contract ERC8262Verifier is IERC8262Verifier, IERC165, AccessControl, Pausable {
     /// @dev Re-checks the codehash pinned at proposal time. A mid-window redeploy
     ///      (CREATE2 same-address with different bytecode) reverts here even if the
     ///      proposed address is unchanged.
-    /// @param proofType The proof type (0x01-0x08)
+    /// @param proofType The proof type (0x01-0x09)
     function executeVerifierUpdate(uint8 proofType) external onlyRole(CONFIG_ROLE) {
         VerifierProposal memory proposal = _pendingVerifiers[proofType];
         if (proposal.proposedAt == 0) revert NoPendingProposal(proofType);
@@ -260,7 +260,7 @@ contract ERC8262Verifier is IERC8262Verifier, IERC165, AccessControl, Pausable {
 
     /// @notice Cancel a pending verifier proposal
     /// @dev GUARDIAN may cancel for emergency revert; CONFIG cancels through normal path.
-    /// @param proofType The proof type (0x01-0x08)
+    /// @param proofType The proof type (0x01-0x09)
     function cancelVerifierProposal(uint8 proofType) external {
         if (!_hasRole(CONFIG_ROLE, msg.sender) && !_hasRole(GUARDIAN_ROLE, msg.sender)) {
             revert NotCancelAuthorized(msg.sender);
@@ -294,7 +294,7 @@ contract ERC8262Verifier is IERC8262Verifier, IERC165, AccessControl, Pausable {
     ///      when you have already paused the proof type via pauseProofType and
     ///      need to lock in the revocation without waiting. Cannot revoke the
     ///      current (latest) version; use proposeVerifier instead.
-    /// @param proofType The proof type (0x01-0x08)
+    /// @param proofType The proof type (0x01-0x09)
     /// @param version The version to revoke (1-indexed)
     function revokeVerifierVersion(uint8 proofType, uint256 version) external onlyRole(GUARDIAN_ROLE) {
         _doRevokeVersion(proofType, version);
@@ -304,7 +304,7 @@ contract ERC8262Verifier is IERC8262Verifier, IERC165, AccessControl, Pausable {
     /// @dev Routine path: protects against owner-compromise mass-revocation. Multiple
     ///      versions of the same proof type may be in flight simultaneously, but each
     ///      (proofType, version) pair allows only one pending proposal at a time.
-    /// @param proofType The proof type (0x01-0x08)
+    /// @param proofType The proof type (0x01-0x09)
     /// @param version The version to revoke (1-indexed)
     function proposeVersionRevocation(uint8 proofType, uint256 version) external onlyRole(CONFIG_ROLE) {
         address[] storage history = _verifierHistory[proofType];
@@ -367,7 +367,7 @@ contract ERC8262Verifier is IERC8262Verifier, IERC165, AccessControl, Pausable {
     }
 
     /// @notice Check if a verifier version has been revoked
-    /// @param proofType The proof type (0x01-0x08)
+    /// @param proofType The proof type (0x01-0x09)
     /// @param version The version to check (1-indexed)
     /// @return revoked Whether the version has been revoked
     function isVersionRevoked(uint8 proofType, uint256 version) external view returns (bool revoked) {
@@ -397,7 +397,7 @@ contract ERC8262Verifier is IERC8262Verifier, IERC165, AccessControl, Pausable {
     }
 
     /// @notice Pause a single proof type (surgical response)
-    /// @param proofType The proof type to pause (0x01-0x08)
+    /// @param proofType The proof type to pause (0x01-0x09)
     function pauseProofType(uint8 proofType) external onlyRole(GUARDIAN_ROLE) {
         if (!ProofTypes.isValidProofType(proofType)) revert ProofTypes.InvalidProofType(proofType);
         if (_proofTypePaused[proofType]) revert ProofTypePaused(proofType);
@@ -406,7 +406,7 @@ contract ERC8262Verifier is IERC8262Verifier, IERC165, AccessControl, Pausable {
     }
 
     /// @notice Unpause a single proof type
-    /// @param proofType The proof type to unpause (0x01-0x08)
+    /// @param proofType The proof type to unpause (0x01-0x09)
     function unpauseProofType(uint8 proofType) external onlyRole(GUARDIAN_ROLE) {
         if (!ProofTypes.isValidProofType(proofType)) revert ProofTypes.InvalidProofType(proofType);
         if (!_proofTypePaused[proofType]) revert ProofTypeNotPaused(proofType);

@@ -1072,7 +1072,7 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
     }
 
     /// @notice Pause submissions for a single proof type (surgical response)
-    /// @param proofType The proof type to pause (0x01-0x08)
+    /// @param proofType The proof type to pause (0x01-0x09)
     function pauseProofType(uint8 proofType) external onlyRole(GUARDIAN_ROLE) {
         if (!ProofTypes.isValidProofType(proofType)) revert ProofTypes.InvalidProofType(proofType);
         if (_proofTypePaused[proofType]) revert ProofTypePaused(proofType);
@@ -1081,7 +1081,7 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
     }
 
     /// @notice Unpause submissions for a single proof type
-    /// @param proofType The proof type to unpause (0x01-0x08)
+    /// @param proofType The proof type to unpause (0x01-0x09)
     function unpauseProofType(uint8 proofType) external onlyRole(GUARDIAN_ROLE) {
         if (!ProofTypes.isValidProofType(proofType)) revert ProofTypes.InvalidProofType(proofType);
         if (!_proofTypePaused[proofType]) revert ProofTypeNotPaused(proofType);
