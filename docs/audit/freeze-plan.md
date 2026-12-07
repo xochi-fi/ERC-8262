@@ -134,7 +134,8 @@ Only these change:
 - `deployments/<chainId>.json`, written by `RecordDeployment` for v4;
 - `.xochi-sdk-ref`, only to an SDK release commit X where
   `git diff 527ca690 X -- packages/sdk/src packages/provider packages/issuer/src`
-  is empty apart from version and CHANGELOG lines.
+  is empty apart from version and CHANGELOG lines and
+  `packages/sdk/src/deployments.published.ts` (address data).
 
 Audit fixes go one PR per finding (#30). A critical or high finding blocks E8.
 
