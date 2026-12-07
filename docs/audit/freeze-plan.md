@@ -74,7 +74,7 @@ The runtime is 24,465 B, 111 B under EIP-170. Measured options:
 - `via_ir` gives 5,340 B.
 
 **Outcome (toolchain-bump PR): `optimizer_runs` 50 for every contract, not
-`via_ir`.** The Oracle is 24,317 B (259 B margin). Method and full figures are in
+`via_ir`.** Current sizes are in [`build-manifest.json`](build-manifest.json). Method and full figures are in
 [`compiler-settings.md`](compiler-settings.md). `via_ir` for the Oracle only was
 built and measured on the same tree, and it failed on two counts:
 
