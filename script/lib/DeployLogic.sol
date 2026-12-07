@@ -71,7 +71,7 @@ abstract contract DeployLogic is DeploymentConfig {
 
         console.log("ERC8262Verifier:", address(d.verifier));
         console.log("ERC8262Oracle:", address(d.oracle));
-        console.log("SettlementRegistry:", address(d.settlementRegistry));
+        if (cfg.deploySettlementRegistry) console.log("SettlementRegistry:", address(d.settlementRegistry));
 
         // Forge scripts halt on revert, so a failed assertion aborts before anything is
         // broadcast (audit F-1). The address file is NOT written here: this runs during

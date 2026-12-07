@@ -21,7 +21,7 @@ abstract contract DeploymentConfig is Script {
         string explorer;
         bytes32 deploySalt;
         bool useTimelock;
-        /// @dev Absent reads as false (`_boolOrFalse`)
+        /// @dev Absent reads as false; no env override, so only the committed config enables it
         bool deploySettlementRegistry;
         bytes32 initialConfigHash;
         uint256[] providerIds;
@@ -114,11 +114,38 @@ abstract contract DeploymentConfig is Script {
         return vm.keyExistsJson(json, key) && vm.parseJsonBool(json, key);
     }
 
-    function _loadChainConfig() internal view returns (ChainConfig memory cfg) {
+    function _loadChainConfig() internal view returns (ChainConfig memory) {
         string memory path = _configPath(block.chainid);
         require(vm.isFile(path), string.concat("no deployment config for this chain: ", path));
-        string memory json = vm.readFile(path);
+        return _parseChainConfig(vm.readFile(path));
+    }
 
+    /// @dev Unknown keys revert, so a typo'd switch cannot read as absent.
+    function _requireKnownKeys(string memory json) internal pure {
+        string[10] memory known = [
+            "chainId",
+            "network",
+            "explorer",
+            "deploySalt",
+            "useTimelock",
+            "deploySettlementRegistry",
+            "initialConfigHash",
+            "providerIds",
+            "providerSetHashes",
+            "reportingThresholds"
+        ];
+        string[] memory keys = vm.parseJsonKeys(json, "$");
+        for (uint256 i; i < keys.length; i++) {
+            bool ok;
+            for (uint256 j; j < known.length && !ok; j++) {
+                ok = keccak256(bytes(keys[i])) == keccak256(bytes(known[j]));
+            }
+            require(ok, string.concat("unknown config key: ", keys[i]));
+        }
+    }
+
+    function _parseChainConfig(string memory json) internal view returns (ChainConfig memory cfg) {
+        _requireKnownKeys(json);
         cfg.chainId = vm.parseJsonUint(json, ".chainId");
         require(cfg.chainId == block.chainid, "config chainId does not match block.chainid");
         cfg.network = vm.parseJsonString(json, ".network");
@@ -126,6 +153,11 @@ abstract contract DeploymentConfig is Script {
         cfg.deploySalt = vm.envOr("DEPLOY_SALT", bytes32(bytes(vm.parseJsonString(json, ".deploySalt"))));
         cfg.useTimelock = vm.envOr("USE_TIMELOCK", vm.parseJsonBool(json, ".useTimelock"));
         cfg.deploySettlementRegistry = _boolOrFalse(json, ".deploySettlementRegistry");
+        // Out of audit scope (docs/audit/scope.md): test chains only.
+        require(
+            !cfg.deploySettlementRegistry || _isDevSigningChain(cfg.chainId),
+            "deploySettlementRegistry: test chains only until the registry is audited"
+        );
         cfg.initialConfigHash = vm.parseJsonBytes32(json, ".initialConfigHash");
         cfg.providerIds = vm.parseJsonUintArray(json, ".providerIds");
         ProviderSet[] memory sets = abi.decode(vm.parseJson(json, ".providerSetHashes"), (ProviderSet[]));

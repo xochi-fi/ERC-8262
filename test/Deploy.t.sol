@@ -62,8 +62,8 @@ contract ScriptHarness is RecordLogic, BootstrapLogic, PublishLogic, ProviderSet
         return _locate(cfg, _loadRoles());
     }
 
-    function boolOrFalse(string memory json, string memory key) external view returns (bool) {
-        return _boolOrFalse(json, key);
+    function parseChainConfig(string memory json) external view returns (ChainConfig memory) {
+        return _parseChainConfig(json);
     }
 
     function bootstrap(ERC8262Oracle oracle) external {
@@ -481,10 +481,32 @@ contract DeployScriptsTest is DeployScriptsBase {
         assertEq(address(located.settlementRegistry), address(0));
     }
 
-    function test_config_registryFlagAbsentIsFalse() public view {
-        assertFalse(h.boolOrFalse("{\"chainId\":8453}", ".deploySettlementRegistry"));
-        assertFalse(h.boolOrFalse("{\"deploySettlementRegistry\":false}", ".deploySettlementRegistry"));
-        assertTrue(h.boolOrFalse("{\"deploySettlementRegistry\":true}", ".deploySettlementRegistry"));
+    string internal constant REGISTRY_ON = "\"deploySettlementRegistry\": true,";
+
+    function _baseSepoliaJson() internal view returns (string memory) {
+        return vm.readFile("deployments/config/84532.json");
+    }
+
+    function test_config_registryFlagReadFromFileAbsentIsFalse() public {
+        vm.chainId(BASE_SEPOLIA);
+        string memory json = _baseSepoliaJson();
+        assertTrue(h.parseChainConfig(json).deploySettlementRegistry);
+        assertFalse(h.parseChainConfig(vm.replace(json, REGISTRY_ON, "")).deploySettlementRegistry);
+    }
+
+    function test_config_registryRefusedOffTestChains() public {
+        vm.chainId(8453);
+        string memory json = vm.replace(_baseSepoliaJson(), "\"chainId\": 84532", "\"chainId\": 8453");
+        vm.expectRevert(bytes("deploySettlementRegistry: test chains only until the registry is audited"));
+        h.parseChainConfig(json);
+        assertFalse(h.parseChainConfig(vm.replace(json, REGISTRY_ON, "")).deploySettlementRegistry);
+    }
+
+    function test_config_rejectsUnknownKey() public {
+        vm.chainId(BASE_SEPOLIA);
+        string memory json = vm.replace(_baseSepoliaJson(), "deploySettlementRegistry", "deploySettlementRegistery");
+        vm.expectRevert(bytes("unknown config key: deploySettlementRegistery"));
+        h.parseChainConfig(json);
     }
 
     /// @dev Nothing deployed under this salt: no address file can be produced.
