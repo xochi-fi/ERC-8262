@@ -89,7 +89,11 @@ values are lowercase `0x` hex. A field is only ever added in a later schema
 version, never renamed or removed without bumping `schemaVersion`.
 
 The committed `84532.json` and `11155111.json` are schema version 2 and record
-the `erc8262-testnet-v2` Oracle. The `erc8262-testnet-v1` Oracle
+the `erc8262-testnet-v4` Oracle (`0x8d4C0fE05503Fb2e693bC315fe617BB675A10557`,
+deployed from `audit-candidate-1`, `9e62ca8`). The `erc8262-testnet-v2` Oracle
+(`0x88CC9cd6C5df1E83f1629052d4E6610E9A4D4a18`), which staging uses until its
+cutover, and the unrecorded v3 Oracle stay deployed; v2's files are in git
+history. The `erc8262-testnet-v1` Oracle
 (`0xC07a6Cb873135474674c3eFb4769573583558386`, schema 1, no provider-set
 registry) is still deployed but no longer recorded here; its files are in git
 history.

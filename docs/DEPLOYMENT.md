@@ -40,11 +40,15 @@ ownership handoff; the proposer must schedule and execute `acceptOwnership()`
 for both contracts within 48 hours ([Ownership handoff](#ownership-handoff-usetimelock-true)).
 Bootstrap needs only `REGISTRAR_ROLE`, so it works either way.
 
-### Current testnet holders (`erc8262-testnet-v2`)
+### Current testnet holders (`erc8262-testnet-v4`)
 
-The same holders on Base Sepolia and Ethereum Sepolia; contract addresses are
-in `deployments/84532.json` and `deployments/11155111.json` (v2 Oracle
-`0x88CC9cd6C5df1E83f1629052d4E6610E9A4D4a18` on both chains). Testnet-only keys:
+The same holders on Base Sepolia and Ethereum Sepolia, unchanged since v2;
+contract addresses are in `deployments/84532.json` and
+`deployments/11155111.json` (v4 Oracle
+`0x8d4C0fE05503Fb2e693bC315fe617BB675A10557` on both chains, deployed from
+`audit-candidate-1`; see [v4](#v4-audit-candidate-1-9e62ca8-2026-12-07)).
+Staging still runs on v2 (`0x88CC9cd6C5df1E83f1629052d4E6610E9A4D4a18`) until
+its cutover. Testnet-only keys:
 the role and publisher keys are Foundry encrypted keystores, the provider
 signer keys live on SoftHSM tokens behind hosted `@xochi/provider` daemons.
 
@@ -62,8 +66,8 @@ signer keys live on SoftHSM tokens behind hosted `@xochi/provider` daemons.
 | 3        | `0x47B9840F96e7D0DBB111811E3C807ec28DCA8e75` | `0x98daE27513C52580C0A798d2e575d5d33A1F039E` | `0x02773061ff97d0ffbad6611e63685ec8487a927acb6799f36254c984e0f4d996` |
 
 Bootstrap registered these hosted keys directly; none of the workstation or
-revoked v1 keys is registered on v2. Providers 2 and 3's publishers are the
-workstation keystores and are unused.
+revoked v1 keys (provider 1's old `0x0c627941...`) is registered on v2 or v4.
+Providers 2 and 3's publishers are the workstation keystores and are unused.
 
 The `erc8262-testnet-v1` Oracle `0xC07a6Cb873135474674c3eFb4769573583558386`
 stays deployed on both chains; nothing points at it any more.
@@ -85,6 +89,8 @@ hashes in the table above. The Oracle enforces the policy at submission
 Self-attested: 0x01-0x03; credential-attested: 0x04; provider-attested:
 0x07-0x09. 0x04-0x06 also need a registered root (none for 0x05/0x06 on v2).
 UAE stays compiled in; Xochi's launch scope is EU, UK, US and Singapore.
+v4 enforces the same policy (the same `JurisdictionConfig`) with the same keys
+and provider sets; this section moves to v4 at the staging cutover.
 
 On the testnet all three signer keys sit on one host under one operator (Xochi,
 on axol-io infrastructure), so it has one attestor: an M >= 2 proof shows M
@@ -519,3 +525,81 @@ All 12 contracts are verified on Basescan and Etherscan. The consumers that
 pinned v1 (xochi-sdk deployments, ABIs and typed errors, the issuer and every
 provider daemon's `SIGNER_ORACLE_ADDRESS` in axol-io/ansible-riddler, Xochi
 staging `ORACLE_ADDRESS`) move to the v2 address in their own repos.
+
+### v4: audit-candidate-1 (9e62ca8) (2026-12-07)
+
+`erc8262-testnet-v4` is the deploy of the `audit-candidate-1` tag (`9e62ca8`,
+main after #64; `.xochi-sdk-ref` `527ca690`), salt `erc8262-testnet-v4` set
+through `DEPLOY_SALT` (the configs still name v2's salt; `deployments/config/`
+is frozen at the tag). `gitCommit` in both address files is `9e62ca8`. v3
+(`0x1407215092f588e64fE67Fa9a3a067419fa3DD8D`, from `09eed14`, before #54) was
+superseded before it was recorded on main and stays deployed, unused.
+
+| Chain | Deploy blocks | Bootstrap blocks |
+| ----- | ------------- | ---------------- |
+| Base Sepolia (84532) | 68796619-68796719 (26 tx) | 68796938-68796978 (13 tx) |
+| Sepolia (11155111) | 12291406-12291435 (26 tx) | 12291438-12291452 (13 tx) |
+
+All transactions have status 1. Bootstrap (REGISTRAR) set providers 1-3's
+publishers, credential signers and hosted signer pubkey hashes (table above),
+bound `provider-1-single` (`0x14b6...94b2`) and the canonical 0x09 set
+`0x1e31...6f5b` to config `0x1857...8405`, registered reporting threshold
+10000, and registered the demo sanctions root `0x0d1b...4192`
+(`config/sanctions-demo-testnet.json`) for NON_MEMBERSHIP through
+`NON_MEMBERSHIP_ROOTS` on both chains (84532
+`0x3d87382f581557a8a454bbbd4097dc84186d899c4f6e400542dadf4cb137abf6`, 11155111
+`0x88b02d37f7cc00d6b0b79daa88736ef19d86ead018bab297fc9e9c75f1c52797`).
+Jurisdiction policy is compiled in (`JurisdictionConfig`) and needs no
+transaction.
+
+Addresses, the same on both chains (CREATE2):
+
+| Contract | Address |
+| -------- | ------- |
+| ERC8262Oracle | `0x8d4C0fE05503Fb2e693bC315fe617BB675A10557` |
+| ERC8262Verifier (router) | `0xeD7Af3a201343feC15DBca96D974C8c5DC41ACD0` |
+| SettlementRegistry | `0x215A7AF6423689fF08975c9Be1A6a87BE07c34e8` |
+| Timelock | none (`useTimelock: false`) |
+| COMPLIANCE verifier | `0x1D253484c6F012bF5998cA2c4E164E0a5c4B5F17` |
+| RISK_SCORE verifier | `0x04275178Cf3139Be34339c05Ee91c399FAC9c263` |
+| PATTERN verifier | `0x96E1D90539879f1d2A6dBAcEb96079D13555FADe` |
+| ATTESTATION verifier | `0x55a02eeF081d8C05e902f305a99f65EDeB387Ae7` |
+| MEMBERSHIP verifier | `0x8c66305BDcBa58dcCDcF419D9183288261dFAc4E` |
+| NON_MEMBERSHIP verifier | `0xC90ecDa7bdFE7EC0E73091F2b31AfC1B5680B652` |
+| COMPLIANCE_SIGNED verifier | `0x75242EfccE996b892A12c4b65E2bB56F06FfA3a1` |
+| RISK_SCORE_SIGNED verifier | `0x2bB1a93489d25b7a5Ca97F5B1b87a8285a25E9fD` |
+| COMPLIANCE_MULTI_SIGNED verifier | `0xFDE56D43B26f87EBA76989d00d7002AACA770789` |
+
+Each generated verifier links a `RelationsLib` and a `ZKTranscriptLib`:
+
+| Verifier source | RelationsLib | ZKTranscriptLib |
+| --------------- | ------------ | --------------- |
+| `compliance_verifier.sol` | `0xd2348a41a61f1ad1b0e5af96fbc24ced239a6e30` | `0x93abc015c3fcef0ee6902d1fff0dfabbb6ea8de5` |
+| `risk_score_verifier.sol` | `0xa976428a47f7635b878da8632455a0c6f243171b` | `0xa105df26979e50d6d953620ddff21de3057475c4` |
+| `pattern_verifier.sol` | `0x7d699d6db743837edae7011d5f5971404c2b7035` | `0xdf5d970b1e1a52e82be2b8895a0545e3d402a36c` |
+| `attestation_verifier.sol` | `0x36654d99d78f76e88cb9ddd52cec389deef9b822` | `0x5f68b5be6d9918e177fcccb36610b7af8d5b7010` |
+| `membership_verifier.sol` | `0x11214d7d81df88d4d377f4db8d07f3faba0ffce4` | `0x3e370439ff1ea90664d74550166c7cddc65ea3aa` |
+| `non_membership_verifier.sol` | `0x6e57792e5fbcea48d90ec5288892be8cee858a74` | `0x19167ad3717aa32559b0d107228b68fa5379e72d` |
+| `compliance_signed_verifier.sol` | `0x5897595ea1494069986158d292219cf2d638d891` | `0x66b71a20e402fedb54cbb24bc4ee75da3fdd7549` |
+| `risk_score_signed_verifier.sol` | `0xd8fec184e80e325df94c9c3c6bd635ac8d700000` | `0xaa7dd556578350c022e24a14de135751a52555db` |
+| `compliance_multi_signed_verifier.sol` | `0xea86ae8f4730c0d4c299882a3039df0e45dc5f47` | `0xad863cd9eca23d9968a3e87231e55677e904cfed` |
+
+Forge deploys linked libraries through the deterministic CREATE2 deployer with
+a salt independent of `deploySalt`, so these are the libraries v3's Deploy
+created (same bytecode). v4's Deploy found them in place and sent 26
+transactions per chain, not v3's 44.
+
+Verification: the deployed runtime code of all 30 (12 contracts and 18
+libraries) on each chain matches a local `forge build` of `9e62ca8`
+(immutables and library self-addresses masked). `forge script --verify`
+reported "All (12) contracts were verified!" on both chains (the libraries were
+verified with v3). Etherscan API v2 `getsourcecode` (`chainid` 84532 for
+Basescan, 11155111 for Etherscan) returns source for all 30 addresses on each
+chain, solc `0.8.28`, optimizer runs 50; for example
+[Basescan](https://sepolia.basescan.org/address/0x8d4C0fE05503Fb2e693bC315fe617BB675A10557#code)
+and [Etherscan](https://sepolia.etherscan.io/address/0x8d4C0fE05503Fb2e693bC315fe617BB675A10557#code)
+for the Oracle.
+
+Consumers stay on v2 until the staging cutover: xochi-sdk publishes v2 until
+xochi-fi/xochi-sdk#365 (v4) merges, and the staging issuers, signer daemons
+(`SIGNER_ORACLE_ADDRESS`), API and widget move after that.
