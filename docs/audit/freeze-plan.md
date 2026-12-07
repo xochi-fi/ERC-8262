@@ -29,7 +29,7 @@ an accepted residual.
 | bb | 4.0.0-nightly.20260120 | 6.0.0 |
 | bb.js | `@aztec/bb.js` 4.0.0-nightly.20260120 | `@aztec-foundation/bb.js` 6.x (package renamed) |
 | noir_js (SDK) | 1.0.0-beta.19 | 1.0.0 |
-| xochi-sdk | `cdc9bbb4` (0.8.0; this PR moves `.xochi-sdk-ref` here from `e593d66`) | the SDK release on the targets above. Until it ships, `.xochi-sdk-ref` pins `3a5d6e6` (xochi-sdk#355 head, unreleased) so CI runs the cross-repo suite on the new toolchain |
+| xochi-sdk | `cdc9bbb4` (0.8.0; this PR moves `.xochi-sdk-ref` here from `e593d66`) | the SDK release on the targets above. Until it ships, `.xochi-sdk-ref` pins `527ca690` (xochi-sdk#362 merge, unreleased; was `183a6d4`, the #355 toolchain-bump merge). #362 adds #54's Oracle ABI, accepts a zero SettlementRegistry and pins `ERC_8262_REF` to `6608536` (#62) |
 
 Measured on a scratch copy with nargo 1.0.0 and bb 6.0.0:
 
@@ -124,8 +124,9 @@ implies:
 
 - `src/` (including `src/generated/` and the VK_HASHes) and `circuits/`.
 - `script/`, `foundry.toml`, `.tool-versions` and the package manifests.
-- `.xochi-sdk-ref` (one SDK commit for CI, qualification and the issuer
-  image), the `@xochi/provider` daemon commit and the normative ERC sections.
+- `.xochi-sdk-ref` = `527ca690459b18705ac1acb19e247afb086e3933` (xochi-sdk#362;
+  one SDK commit for CI, qualification and the issuer image), the
+  `@xochi/provider` daemon commit and the normative ERC sections.
 - The manifest records: the commit; each contract's runtime keccak and
   compiler settings; every VK_HASH; and the nargo, bb, bb.js, noir_js, solc and
   forge versions.
