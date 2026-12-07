@@ -5,7 +5,9 @@ The same deployment runs on Base Sepolia (`84532`) and Ethereum Sepolia
 comes from `deployments/config/<chainId>.json`, chosen by the RPC's
 `block.chainid`, and every key holder comes from env (`.env.example`). Mainnet
 is out of scope (ERC-8262#31); the dev-only signing path runs only on the
-allowlisted test chains `84532`, `11155111` and `31337`.
+allowlisted test chains `84532`, `11155111` and `31337`. `Deploy.s.sol`
+deploys SettlementRegistry on every chain; it must not go to mainnet until its
+audit closes ([`audit/scope.md`](audit/scope.md#out-of-scope-deferred)).
 
 | Script                                | Broadcasts as          | Does                                                                                   |
 | ------------------------------------- | ---------------------- | -------------------------------------------------------------------------------------- |

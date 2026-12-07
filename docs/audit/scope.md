@@ -6,13 +6,31 @@ the owner kept as specified. The freeze itself is described in
 
 ## In scope
 
-- `src/ERC8262Oracle.sol`, `src/ERC8262Verifier.sol`, `src/SettlementRegistry.sol`,
-  `src/Timelock.sol`, `src/libraries/`, `src/interfaces/`.
+- `src/ERC8262Oracle.sol`, `src/ERC8262Verifier.sol`, `src/Timelock.sol`,
+  `src/libraries/`, `src/interfaces/` (except `ISettlementRegistry.sol`).
 - `circuits/` (all nine circuits and `circuits/shared`).
 - `src/generated/` as generated output: the nine UltraHonk verifiers from bb 6.0.0,
   patched by `scripts/patch-pairing-yul.sh`. Review the patch and the circuit-to-VK
   binding (`VK_HASH`), not the bb template.
 - `script/` (deployment, bootstrap, credential root publication).
+- PATTERN (0x03): the `pattern` circuit and the Oracle's `_validatePatternInputs`.
+  Both treat `settlement_root` as opaque; checking it against a settlement set is
+  the registry's job.
+
+## Out of scope (deferred)
+
+- `src/SettlementRegistry.sol` and `src/interfaces/ISettlementRegistry.sol`. They
+  do not yet support XIP-1 anti-structuring ([#37]); [#38] and [#39] replace them,
+  and they get a later audit round.
+
+Boundary: the Oracle does not import or call the registry. The registry reads the
+Oracle through `IERC8262Oracle`. `script/lib/DeployLogic.sol` deploys it and
+`script/lib/RecordLogic.sol` records it on any configured chain. It must not go
+to mainnet until its audit closes.
+
+[#37]: https://github.com/xochi-fi/ERC-8262/issues/37
+[#38]: https://github.com/xochi-fi/ERC-8262/issues/38
+[#39]: https://github.com/xochi-fi/ERC-8262/issues/39
 
 ## Build
 
@@ -41,7 +59,7 @@ Runtime sizes (EIP-170 limit 24,576 B; `make size-gate` enforces it in CI):
 | -------- | ------- | ------ |
 | ERC8262Oracle | 24,317 B | 259 B |
 | ERC8262Verifier | 10,023 B | 14,553 B |
-| SettlementRegistry | 6,112 B | 18,464 B |
+| SettlementRegistry (not audited) | 6,112 B | 18,464 B |
 | Timelock | 2,821 B | 21,755 B |
 | Generated verifiers (9) | 17,496-17,561 B | 7,015-7,080 B |
 | RelationsLib / ZKTranscriptLib | 8,254 B / 6,049 B | 16,322 B / 18,527 B |
