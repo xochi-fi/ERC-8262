@@ -119,12 +119,15 @@ implies:
 - `script/`, `foundry.toml`, `.tool-versions` and the package manifests.
 - `.xochi-sdk-ref` = `527ca690459b18705ac1acb19e247afb086e3933` (xochi-sdk#362)
   is the SDK for CI; the v4 qualification and the issuer/daemon image are
-  rebuilt from it after the tag. The `@xochi/provider` daemon commit is
+  rebuilt from `.xochi-sdk-ref` (527ca690, then the release commit X) after the
+  tag. The `@xochi/provider` daemon commit is
   `527ca690`; the hosted v2 image (`cdc9bbb4e062-01b5ccbb75bd`) moves with v4.
 - The normative ERC sections.
 - The tag is the commit. The manifest records each contract's runtime keccak
   and compiler settings, every VK_HASH, and the nargo, bb, bb.js, noir_js,
-  solc, forge and xochi-sdk pins.
+  solc, forge and xochi-sdk pins. After the tag the manifest follows
+  `.xochi-sdk-ref`; the tag's manifest is
+  `git show audit-candidate-1:docs/audit/build-manifest.json`.
 
 ## After the tag
 
@@ -133,9 +136,19 @@ Only these change:
 - docs, tests, qualification scripts and CI workflows;
 - `deployments/<chainId>.json`, written by `RecordDeployment` for v4;
 - `.xochi-sdk-ref`, only to an SDK release commit X where
-  `git diff 527ca690 X -- packages/sdk/src packages/provider packages/issuer/src`
-  is empty apart from version and CHANGELOG lines and
-  `packages/sdk/src/deployments.published.ts` (address data).
+  `git diff 527ca690 X -- packages/sdk/src packages/sdk/circuits packages/sdk/package.json packages/sdk/scripts packages/sdk/test/deployments-drift.test.ts packages/provider packages/issuer package-lock.json .github/actions/erc8262`
+  is empty apart from:
+  - `"version"` and CHANGELOG lines;
+  - `ERC_8262_REF` in `.github/actions/erc8262/action.yml`, naming the ERC-8262
+    commit that adds the v4 `deployments/<chainId>.json`;
+  - `packages/sdk/src/deployments.published.ts`, which must be byte-identical to
+    the output of `node packages/sdk/scripts/sync-deployments.mjs <ERC-8262 at
+    that commit>` and contain only the `PUBLISHED_DEPLOYMENTS` literal.
+    `deployments-drift.test.ts` passes in X.
+
+CI's "Post-tag freeze" step fails if `src`, `circuits`, `script`, `lib`,
+`foundry.toml`, `.tool-versions`, the package manifests or the manifest's
+`contracts` differ from `FREEZE_TAG` (`audit-candidate-1`).
 
 Audit fixes go one PR per finding (#30). A critical or high finding blocks E8.
 

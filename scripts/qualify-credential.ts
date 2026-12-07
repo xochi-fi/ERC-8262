@@ -13,8 +13,8 @@
  *
  *   node scripts/qualify-credential.ts <qual.json> <results.json>
  *
- * qual.json: the qualify-quorum signers file plus
- *   { "issuer": "https://issuer-stg.xochi.fi" } and `keystores.owner` (the Oracle owner).
+ * qual.json: the qualify-quorum signers file plus `keystores.owner` (the Oracle owner),
+ *   { "issuer": "https://issuer-stg.xochi.fi", "issuerRef": "<the issuer's 40-hex xochi-sdk commit>" }.
  * The wrong wallet / submitter is a fresh random address, never a role holder.
  * `@xochi/sdk` must be at `.xochi-sdk-ref` (see lib/sdk-commit.ts).
  */
@@ -71,6 +71,8 @@ interface QualConfig {
   rpc: Record<string, string>;
   keystores: { dir: string; passwordFile: string; submitter: string; owner: string };
   issuer: string;
+  /** xochi-sdk commit the issuer runs; recorded with the results. */
+  issuerRef: string;
 }
 
 type Outcome = "pass" | "FAIL";
@@ -206,7 +208,9 @@ async function main(): Promise<void> {
   const cfg = JSON.parse(readFileSync(configPath, "utf8")) as QualConfig;
   if (!cfg.issuer || !cfg.keystores.owner)
     throw new Error(`${configPath}: issuer and keystores.owner required`);
-  const sdkCommit = checkSdkCommit();
+  if (!/^[0-9a-f]{40}$/.test(cfg.issuerRef ?? ""))
+    throw new Error(`${configPath}: needs issuerRef (the issuer's 40-hex xochi-sdk commit)`);
+  const sdk = checkSdkCommit();
   // A throwaway address that holds no role and no credential.
   const otherWallet = privateKeyToAccount(generatePrivateKey()).address;
 
@@ -658,8 +662,9 @@ async function main(): Promise<void> {
     oracle,
     holder,
     otherWallet,
-    xochiSdkCommit: sdkCommit,
+    xochiSdk: sdk,
     issuer: issuerOrigin,
+    issuerRef: cfg.issuerRef,
     credentialRoot: root,
     revokedRoot: rootB,
     /** K3's proof over root A: `eth_call` it from `holder` after `liveExpiryCheckAfter`. */

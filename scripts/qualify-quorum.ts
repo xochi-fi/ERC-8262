@@ -69,7 +69,7 @@ import {
 } from "@xochi/sdk";
 import { NodeCircuitLoader } from "@xochi/sdk/node";
 
-import { checkSdkCommit } from "./lib/sdk-commit.ts";
+import { checkSdkCommit, type SdkPin } from "./lib/sdk-commit.ts";
 
 type AbiError = Extract<Abi[number], { type: "error" }>;
 
@@ -500,7 +500,19 @@ async function main(): Promise<void> {
   if (!configPath || !outPath)
     throw new Error("usage: qualify-quorum.ts <signers.json> <results.json>");
   const cfg = loadConfig(configPath);
-  const sdkCommit = checkSdkCommit();
+  const sdk = checkSdkCommit();
+  // A partial rerun merges into outPath's results, which must come from the same SDK.
+  if (process.env.QUAL_SECTIONS && existsSync(outPath)) {
+    const prev = JSON.parse(readFileSync(outPath, "utf8")) as {
+      xochiSdk?: SdkPin;
+      xochiSdkCommit?: string;
+    };
+    const prevCommit = prev.xochiSdk?.commit ?? prev.xochiSdkCommit;
+    if (prevCommit !== sdk.commit)
+      throw new Error(
+        `${outPath} ran on xochi-sdk ${String(prevCommit)}, not ${sdk.commit}; rerun all sections`,
+      );
+  }
   const signerOf = (name: string): SignerConfig => {
     const signer = cfg.signers[name];
     if (!signer) throw new Error(`signer ${name} missing from ${configPath}`);
@@ -1651,7 +1663,7 @@ async function main(): Promise<void> {
     chainId: BASE,
     oracle,
     submitter,
-    xochiSdkCommit: sdkCommit,
+    xochiSdk: sdk,
     daemonRefs,
     signers: hashes,
     finishedAt: new Date().toISOString(),
