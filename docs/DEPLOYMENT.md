@@ -37,11 +37,13 @@ ownership handoff; the proposer must schedule and execute `acceptOwnership()`
 for both contracts within 48 hours (README, "Post-deployment ownership
 handoff"). Bootstrap needs only `REGISTRAR_ROLE`, so it works either way.
 
-### Current testnet holders (`erc8262-testnet-v2`)
+### Current testnet holders (`erc8262-testnet-v3`)
 
-The same holders on Base Sepolia and Ethereum Sepolia; contract addresses are
-in `deployments/84532.json` and `deployments/11155111.json` (v2 Oracle
-`0x88CC9cd6C5df1E83f1629052d4E6610E9A4D4a18` on both chains). Testnet-only keys:
+The same holders on Base Sepolia and Ethereum Sepolia, unchanged since v2;
+contract addresses are in `deployments/84532.json` and
+`deployments/11155111.json` (v3 Oracle
+`0x1407215092f588e64fE67Fa9a3a067419fa3DD8D` on both chains, deployed from
+`09eed14`, the audit candidate). Testnet-only keys:
 the role and publisher keys are Foundry encrypted keystores, the provider
 signer keys live on SoftHSM tokens behind the `@xochi/provider` daemons that
 axol-io/ansible-riddler runs on ovh-solver.
@@ -61,8 +63,22 @@ axol-io/ansible-riddler runs on ovh-solver.
 
 Bootstrap registered these hosted keys directly (axol-io/ansible-riddler
 `docs/runbook-erc8262-issuer.md`, "Hosted signer keys, all providers"); none of
-the workstation or revoked v1 keys is registered on v2. Providers 2 and 3's
-publishers are the workstation keystores and are unused.
+the workstation or revoked v1 keys is registered on v2 or v3. Providers 2 and
+3's publishers are the workstation keystores and are unused.
+
+v3 Bootstrap (13 transactions per chain) also registered the demo sanctions
+root `0x0d1b...4192` (`config/sanctions-demo-testnet.json`) for NON_MEMBERSHIP
+through `NON_MEMBERSHIP_ROOTS`, on both chains. v2 registered it later, on
+84532 only, with a separate `registerMerkleRoot`. v3's Deploy sent 44
+transactions per chain, not v2's 26, because the bb 6.0.0 verifiers link two
+libraries each (`RelationsLib`, `ZKTranscriptLib`). The deployed runtime code
+of all 30 contracts on each chain matches the `forge build` of `09eed14`
+(immutables and library self-addresses masked), and all 30 are verified on
+Basescan and Etherscan.
+
+The `erc8262-testnet-v2` Oracle `0x88CC9cd6C5df1E83f1629052d4E6610E9A4D4a18`
+stays deployed on both chains with the same keys; its address files are kept
+in `deployments/archive/erc8262-testnet-v2/`.
 
 The `erc8262-testnet-v1` Oracle `0xC07a6Cb873135474674c3eFb4769573583558386`
 stays deployed on both chains with the provider 1 rotation and the provider 2

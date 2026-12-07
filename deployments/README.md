@@ -10,6 +10,7 @@ this directory is an interface.
 | `<chainId>.json`                  | `RecordDeployment.s.sol`, from verified on-chain state | yes | Deployed addresses, roles, providers |
 | `dry-run/<chainId>.json`          | `DryRun.s.sol` (fork simulation) | no (gitignored) | Preview of the file above      |
 | `credential-issuers/test-issuer.example.json` | hand-edited     | yes       | Issuance-file format for `scripts/credential-tree.ts` (test issuer, provider 1) |
+| `archive/erc8262-testnet-v2/<chainId>.json` | `RecordDeployment.s.sol` (v2), copied | yes | The superseded v2 address files, kept for reference |
 | `config/sanctions-demo-testnet.json` | hand-edited           | yes       | Made-up testnet NON_MEMBERSHIP (0x06) demo list for staging: leaves, root, `registerMerkleRoot` txs. Not a real sanctions list |
 
 Configured chains: `84532` (Base Sepolia), `11155111` (Ethereum Sepolia). A
@@ -86,7 +87,11 @@ values are lowercase `0x` hex. A field is only ever added in a later schema
 version, never renamed or removed without bumping `schemaVersion`.
 
 The committed `84532.json` and `11155111.json` are schema version 2 and record
-the `erc8262-testnet-v2` Oracle. The `erc8262-testnet-v1` Oracle
+the `erc8262-testnet-v3` Oracle (`0x1407215092f588e64fE67Fa9a3a067419fa3DD8D`,
+deployed from `09eed14`). The `erc8262-testnet-v2` Oracle
+(`0x88CC9cd6C5df1E83f1629052d4E6610E9A4D4a18`) is still deployed, and its files
+are kept unchanged in `archive/erc8262-testnet-v2/<chainId>.json`, which no
+consumer reads. The `erc8262-testnet-v1` Oracle
 (`0xC07a6Cb873135474674c3eFb4769573583558386`, schema 1, no provider-set
 registry) is still deployed but no longer recorded here; its files are in git
 history.

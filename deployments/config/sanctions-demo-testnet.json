@@ -45,6 +45,22 @@
       "from": "0xEbF3F26258a31Cde816bCFD730183DDBffB09Cd3",
       "tx": "0x663caa2826255162af353299696bb92ff4987b9d11e06a41cd201f809c9412c0",
       "block": 68705979
+    },
+    {
+      "chainId": 84532,
+      "oracle": "0x1407215092f588e64fE67Fa9a3a067419fa3DD8D",
+      "call": "registerMerkleRoot(6, root) (Bootstrap NON_MEMBERSHIP_ROOTS)",
+      "from": "0xEbF3F26258a31Cde816bCFD730183DDBffB09Cd3",
+      "tx": "0xfebee011497a655d9b4152b47d1fa4b53c6554b76bded05d57477d01fdba74a0",
+      "block": 68748941
+    },
+    {
+      "chainId": 11155111,
+      "oracle": "0x1407215092f588e64fE67Fa9a3a067419fa3DD8D",
+      "call": "registerMerkleRoot(6, root) (Bootstrap NON_MEMBERSHIP_ROOTS)",
+      "from": "0xEbF3F26258a31Cde816bCFD730183DDBffB09Cd3",
+      "tx": "0x80e98c7f0e4ffc06e0d06622cf870e88358746f11dfb33c658b047d9a5cd81b2",
+      "block": 12290719
     }
   ]
 }
