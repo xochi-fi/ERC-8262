@@ -19,13 +19,15 @@ interface IERC8262Oracle {
     }
 
     /// @notice Emitted when a compliance proof is verified and attestation recorded
+    /// @dev `proofType` is the attestation's proof type (0x01-0x09)
     event ComplianceVerified(
         address indexed subject,
         uint8 indexed jurisdictionId,
         bool meetsThreshold,
         bytes32 indexed proofHash,
         uint256 expiresAt,
-        uint256 previousExpiresAt
+        uint256 previousExpiresAt,
+        uint8 proofType
     );
 
     /// @notice Emitted when provider weights are updated
@@ -48,6 +50,10 @@ interface IERC8262Oracle {
 
     /// @notice Emitted when a reporting threshold is revoked
     event ReportingThresholdRevoked(bytes32 indexed threshold);
+
+    /// @notice Emitted when an issued attestation is invalidated; `isAttestationValid(proofHash)`
+    ///         returns false from then on
+    event AttestationInvalidated(bytes32 indexed proofHash, address indexed subject);
 
     /// @notice Submit a compliance proof and record the attestation
     /// @param jurisdictionId Target jurisdiction (0=EU, 1=US, 2=UK, 3=SG, 4=UAE)
@@ -96,6 +102,14 @@ interface IERC8262Oracle {
     /// @param proofHash The hash of the original compliance proof
     /// @return attestation The original attestation record
     function getHistoricalProof(bytes32 proofHash) external view returns (ComplianceAttestation memory attestation);
+
+    /// @notice Whether the attestation recorded for `proofHash` is currently valid
+    /// @dev False for an unknown hash (no revert), and for one that is expired, did not meet
+    ///      its threshold, was invalidated, or whose verifier version was revoked.
+    ///      `getHistoricalProof` returns the record regardless of current validity.
+    /// @param proofHash The hash of the original proof
+    /// @return valid Whether the attestation exists and is currently valid
+    function isAttestationValid(bytes32 proofHash) external view returns (bool valid);
 
     /// @notice Get the proof type used to generate an attestation
     /// @param proofHash The hash of the original proof

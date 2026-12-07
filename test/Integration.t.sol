@@ -787,6 +787,13 @@ contract IntegrationTest is Test {
         // Two providers meet the US floor, so the proof answers checkCompliance.
         (bool valid,) = oracle.checkCompliance(FIXTURE_SUBMITTER, 1);
         assertTrue(valid);
+        // threshold_m is not stored: it is public input 5, read from inputs that hash to the record.
+        assertEq(oracle.getHistoricalProof(att.proofHash).publicInputsHash, keccak256(publicInputs));
+        uint256 thresholdM;
+        assembly {
+            thresholdM := mload(add(publicInputs, 0xc0))
+        }
+        assertEq(thresholdM, 2);
     }
 
     function test_realProof_complianceMultiSigned_revert_unregisteredSlotSigner() public {

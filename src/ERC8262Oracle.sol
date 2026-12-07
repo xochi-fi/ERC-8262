@@ -230,7 +230,6 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
 
     event ConfigHistoryCompacted(uint256 entriesRemoved, uint256 newLength);
     event ConfigEvicted(bytes32 indexed configHash);
-    event AttestationInvalidated(bytes32 indexed proofHash, address indexed subject);
     event ProviderPublisherSet(uint256 indexed providerId, address indexed previous, address indexed publisher);
     event CredentialSignerSet(uint256 indexed providerId, address indexed previous, address indexed signer);
     event CredentialRootPublished(uint256 indexed providerId, bytes32 indexed root, string cid, uint256 registeredAt);
@@ -386,8 +385,7 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
         valid = _isLive(attestation);
     }
 
-    /// @notice Whether the attestation for `proofHash` exists, met its threshold, is unexpired and not revoked.
-    /// @dev Use instead of `getHistoricalProof`, which ignores current validity.
+    /// @inheritdoc IERC8262Oracle
     function isAttestationValid(bytes32 proofHash) external view returns (bool valid) {
         return _isLive(_proofIndex[proofHash]);
     }
@@ -1163,7 +1161,7 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
         _attestationHistory[msg.sender][jurisdictionId].push(attestation.proofHash);
 
         emit ComplianceVerified(
-            msg.sender, jurisdictionId, true, attestation.proofHash, attestation.expiresAt, previousExpiresAt
+            msg.sender, jurisdictionId, true, attestation.proofHash, attestation.expiresAt, previousExpiresAt, proofType
         );
     }
 
