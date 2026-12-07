@@ -1,12 +1,13 @@
 /**
- * ERC-8262#29 qualification: signed 0x07 and 2-of-3 0x09 against a live testnet Oracle.
+ * ERC-8262#29 qualification: signed 0x07 and 2-of-3 0x09 against a live testnet Oracle
+ * (v2: provider-set binding, single-provider refusal in strict jurisdictions).
  *
  * Every case is a real proof over signatures from the providers' signing daemons
  * (`@xochi/provider`, one per provider and pinned chain/Oracle). Accepted cases are
  * submitted and their receipts and attestations read back; rejected cases are
  * simulated with `eth_call` from the submitter against the same Oracle and the
- * decoded revert is recorded. Admin steps (rotation key, denial) are sent with
- * `cast send` from Foundry keystores, so no key reaches this process.
+ * decoded revert is recorded. Admin steps (rotation key, denial, a throwaway provider
+ * set) are sent with `cast send` from Foundry keystores, so no key reaches this process.
  *
  *   node scripts/qualify-quorum.ts <signers.json> <results.json>
  *   QUAL_SECTIONS=FG node scripts/qualify-quorum.ts ...   # rerun sections, merge results
@@ -24,10 +25,11 @@
  * A `command` signer gets the request body on stdin and prints the daemon's JSON
  * response; `{route}` in any argument is replaced by `/sign` or `/sign-multi`.
  *
- * Signer names the cases use: p1 (provider 1, current key), p1old (provider 1,
- * pre-rotation key, still registered), p2, p3, p2rot (a provider-2 key this run
- * registers, uses and revokes; a `finally` revokes it whatever fails), p2s/p3s
- * (pinned to 11155111), p2alt/p3alt (pinned to an alternate Oracle on 84532).
+ * Signer names the cases use: p1, p2, p3 (the registered keys), p1old (provider 1's
+ * pre-rotation key, never registered on v2), p2rot (a throwaway key this run registers
+ * to provider 2, then to provider 4, and revokes; a `finally` revokes it whatever fails),
+ * p2s/p3s (pinned to 11155111). The alternate Oracle is `ALT_ORACLE` (the v1 Oracle on
+ * 84532, which registers the same signer keys), reached by submitting v2-bound proofs to it.
  * The run needs the circuits compiled (`cd circuits && nargo compile --workspace`),
  * `forge build` for the error ABI, and `@xochi/sdk` at XOCHI_SDK_COMMIT.
  */
@@ -61,6 +63,7 @@ import {
   ProofBundler,
   buildComplianceMultiSignedInputs,
   buildComplianceSignedInputs,
+  computeProviderSetHash,
   parseDeployment,
   type Deployment,
   type MultiSignedSlot,
@@ -72,22 +75,33 @@ type AbiError = Extract<Abi[number], { type: "error" }>;
 const REPO_ROOT = resolve(import.meta.dirname, "..");
 /**
  * xochi-sdk commit whose `@xochi/sdk` (ProofBundler, input builders) this script was
- * qualified with (xochi-sdk main after #320/#334). The run refuses any other checkout
+ * qualified with (xochi-sdk 0.8.0, #343; the hosted daemons' image commit). The run refuses any other checkout
  * unless QUAL_XOCHI_SDK_COMMIT names it, and records the commit it used.
  */
-const XOCHI_SDK_COMMIT = "7f76420f2afaebde9f7628ecfb53c760c257b658";
+const XOCHI_SDK_COMMIT = "cdc9bbb4e062d4c2a21ecb74fb33abed3319be3a";
 const BASE = 84532;
 const SEPOLIA = 11155111;
 const EU = 0;
 const US = 1;
 const SG = 3;
-/** Provider-set commitment the signed digests carry (SDK single-provider default). */
-const PROVIDER_SET_HASH: Hex = "0x14b6becf762f80a24078e62fc9a7eca246b8e406d19962dda817b173f30a94b2";
+/** 0x07 provider set: `H([1],[100])`, what the SDK's single-provider witness computes (registered). */
+const SINGLE_SET_HASH: Hex = "0x14b6becf762f80a24078e62fc9a7eca246b8e406d19962dda817b173f30a94b2";
+/** 0x09 provider set: the config's canonical set over providers 1-3 (registered). */
+const CANONICAL_SET_HASH: Hex =
+  "0x1e31e80def51dadadb4125509d0359354b07c3b09f6ff28f555e0db6ff236f5b";
+/** A provider set never registered under the config (0x09 signs whatever set it is given). */
+const UNBOUND_SET_HASH: Hex = "0x0000000000000000000000000000000000000000000000000000000000005e7e";
+/** A throwaway provider set this run registers, uses once and tombstones. */
+const TOMBSTONE_SET_HASH: Hex =
+  "0x00000000000000000000000000000000000000000000000000000000071b5e7d";
+/** The v1 Oracle on 84532: another deployment that registers the same signer keys and config. */
+const ALT_ORACLE: Address = "0xC07a6Cb873135474674c3eFb4769573583558386";
 /** A config hash the Oracle never registered (config drift). */
 const DRIFT_CONFIG_HASH: Hex = "0x0000000000000000000000000000000000000000000000000000000000c0ff1e";
 /** A provider-set hash other than the proof's (provider-set drift). */
 const DRIFT_PROVIDER_SET_HASH: Hex =
   "0x0000000000000000000000000000000000000000000000000000000000005e7d";
+const US_FLOOR = 2;
 const SIGNALS = [25, 0, 0, 0, 0, 0, 0, 0];
 const WEIGHTS = [100, 0, 0, 0, 0, 0, 0, 0];
 
@@ -150,7 +164,7 @@ interface CaseResult {
   observed: string;
   outcome: Outcome;
   tx?: Hex;
-  path: "ProofBundler" | "raw witness" | "daemon" | "admin";
+  path: "ProofBundler" | "raw witness" | "daemon" | "admin" | "crafted" | "read";
 }
 
 const results: CaseResult[] = [];
@@ -360,10 +374,11 @@ async function simulate(
   bundle: Bundle,
   providerSetHash?: Hex,
   publicInputs?: Hex,
+  oracle: Address = chain.deployment.contracts.ERC8262Oracle,
 ): Promise<string> {
   try {
     await chain.client.simulateContract({
-      address: chain.deployment.contracts.ERC8262Oracle,
+      address: oracle,
       abi: ABI,
       functionName: "submitCompliance",
       args: [
@@ -564,7 +579,7 @@ async function main(): Promise<void> {
       chainId: signer.chainId,
       oracleAddress: signer.oracle,
       jurisdictionId: EU,
-      providerSetHash: PROVIDER_SET_HASH,
+      providerSetHash: CANONICAL_SET_HASH,
       configHash: base.deployment.providerConfig.configHash,
       signals: SIGNALS,
       weights: WEIGHTS,
@@ -582,23 +597,20 @@ async function main(): Promise<void> {
       args: [hash],
     })) as bigint;
 
-  // ProofBundler checks signers against the address file. Provider 1 rotated after the
-  // file was recorded (docs/DEPLOYMENT.md "Provider 1 was rotated"), so its entry takes
-  // the on-chain-verified current key.
-  const p1Hash = hashes.p1 as Hex;
-  if ((await providerOf(p1Hash)) !== 1n)
-    throw new Error(`p1 hash ${p1Hash} is not provider 1 on-chain`);
-  const baseDeployment: Deployment = {
-    ...base.deployment,
-    providers: base.deployment.providers.map((p) =>
-      p.id === 1 ? { ...p, signerPubkeyHash: p1Hash } : p,
-    ),
-  };
+  // ProofBundler checks signers against the address file: every listed key must be
+  // registered to its provider on-chain.
+  const baseDeployment: Deployment = base.deployment;
   for (const p of baseDeployment.providers) {
     const onchain = await providerOf(p.signerPubkeyHash as Hex);
     if (onchain !== BigInt(p.id))
       throw new Error(`provider ${String(p.id)} hash not registered to it`);
   }
+  for (const name of ["p1", "p2", "p3"]) {
+    const listed = baseDeployment.providers.find((p) => p.id === signerOf(name).providerId);
+    if (listed?.signerPubkeyHash.toLowerCase() !== hashes[name])
+      throw new Error(`${name} daemon key ${String(hashes[name])} is not the address file's`);
+  }
+  const configHash0 = baseDeployment.providerConfig.configHash as Hex;
   const prover = new ERC8262Prover(loader);
   const bundler = new ProofBundler(prover, baseDeployment);
 
@@ -609,7 +621,8 @@ async function main(): Promise<void> {
     slotIndex: number,
     jurisdictionId: number,
     timestamp: bigint,
-    configHash: Hex = baseDeployment.providerConfig.configHash as Hex,
+    configHash: Hex = configHash0,
+    providerSetHash: Hex = CANONICAL_SET_HASH,
   ): Promise<SignedResponse> => {
     const signer = signerOf(name);
     return callDaemon(name, signer, "/sign-multi", {
@@ -617,7 +630,7 @@ async function main(): Promise<void> {
       chainId: signer.chainId,
       oracleAddress: signer.oracle,
       jurisdictionId,
-      providerSetHash: PROVIDER_SET_HASH,
+      providerSetHash,
       configHash,
       signals: SIGNALS,
       weights: WEIGHTS,
@@ -631,7 +644,8 @@ async function main(): Promise<void> {
     signers: string[];
     thresholdM?: number;
     configHash?: Hex;
-    /** Bypass ProofBundler: unpublished keys, alternate deployments, sub-floor M. */
+    providerSetHash?: Hex;
+    /** Bypass ProofBundler: unpublished keys, other deployments, unbound sets, sub-floor M. */
     raw?: boolean;
     chain?: Chain;
   }
@@ -640,10 +654,11 @@ async function main(): Promise<void> {
     const chain = opts.chain ?? base;
     const timestamp = await chainNow(chain);
     const first = signerOf(opts.signers[0] as string);
-    const configHash = opts.configHash ?? (baseDeployment.providerConfig.configHash as Hex);
+    const configHash = opts.configHash ?? configHash0;
+    const providerSetHash = opts.providerSetHash ?? CANONICAL_SET_HASH;
     const signed = await Promise.all(
       opts.signers.map((name, slot) =>
-        signMulti(name, slot, opts.jurisdictionId, timestamp, configHash),
+        signMulti(name, slot, opts.jurisdictionId, timestamp, configHash, providerSetHash),
       ),
     );
     const slots = [...signed.map(slotFrom), ...Array<null>(5 - signed.length).fill(null)];
@@ -653,7 +668,7 @@ async function main(): Promise<void> {
       const bundle = await bundler.complianceMultiSigned({
         jurisdictionId: opts.jurisdictionId as 0 | 1 | 2 | 3 | 4,
         thresholdM,
-        providerSetHash: PROVIDER_SET_HASH,
+        providerSetHash,
         configHash,
         timestamp: timestamp.toString(),
         submitter,
@@ -673,7 +688,7 @@ async function main(): Promise<void> {
     const inputs = buildComplianceMultiSignedInputs({
       jurisdictionId: EU,
       thresholdM,
-      providerSetHash: PROVIDER_SET_HASH,
+      providerSetHash,
       configHash,
       timestamp: timestamp.toString(),
       submitter,
@@ -688,7 +703,7 @@ async function main(): Promise<void> {
       jurisdictionId: opts.jurisdictionId,
       proof,
       publicInputs,
-      providerSetHash: PROVIDER_SET_HASH,
+      providerSetHash,
       timestamp,
       chainId: first.chainId,
       oracle: first.oracle,
@@ -697,18 +712,31 @@ async function main(): Promise<void> {
     };
   };
 
+  interface SingleOptions {
+    configHash?: Hex;
+    raw?: boolean;
+    /** Private witness provider id (the provider set is `H([id],[100])`); default 1. */
+    providerId?: number;
+  }
+
   const single = async (
     name: string,
     jurisdictionId: number,
-    opts: { configHash?: Hex; raw?: boolean } = {},
+    opts: SingleOptions = {},
   ): Promise<Bundle> => {
     const signer = signerOf(name);
     const timestamp = await chainNow(base);
+    const providerId = opts.providerId ?? 1;
+    bbApi ??= await Barretenberg.new();
+    const providerSetHash =
+      providerId === 1
+        ? SINGLE_SET_HASH
+        : await computeProviderSetHash(bbApi, [providerId], [100]);
     const signed = await callDaemon(name, signer, "/sign", {
       proofType: 7,
       chainId: signer.chainId,
       oracleAddress: signer.oracle,
-      providerSetHash: PROVIDER_SET_HASH,
+      providerSetHash,
       signals: SIGNALS,
       weights: WEIGHTS,
       timestamp: timestamp.toString(),
@@ -720,13 +748,13 @@ async function main(): Promise<void> {
       pubkeyY: hexToBytes(signed.pubkeyY),
       signerPubkeyHash: hexToBytes(signed.signerPubkeyHash),
     };
-    const configHash = opts.configHash ?? (baseDeployment.providerConfig.configHash as Hex);
+    const configHash = opts.configHash ?? configHash0;
     const signerHashes = [signed.signerPubkeyHash.toLowerCase() as Hex];
     if (!opts.raw) {
       const bundle = await bundler.complianceSigned({
         score: 25,
         jurisdictionId,
-        providerSetHash: PROVIDER_SET_HASH,
+        providerSetHash,
         configHash,
         timestamp: timestamp.toString(),
         submitter,
@@ -742,9 +770,11 @@ async function main(): Promise<void> {
       };
     }
     const inputs = buildComplianceSignedInputs({
-      score: 25,
-      jurisdictionId,
-      providerSetHash: PROVIDER_SET_HASH,
+      signals: [SIGNALS[0] as number],
+      weights: [WEIGHTS[0] as number],
+      providerIds: [String(providerId)],
+      jurisdictionId: EU,
+      providerSetHash,
       configHash,
       timestamp: timestamp.toString(),
       submitter,
@@ -752,13 +782,15 @@ async function main(): Promise<void> {
       chainId: signer.chainId,
       oracleAddress: signer.oracle,
     });
+    // Built at EU; a strict jurisdiction is set back the way a non-SDK prover would.
+    inputs.jurisdiction_id = String(jurisdictionId);
     const { proof, publicInputs } = await proveRaw("compliance_signed", inputs);
     return {
       proofType: PROOF_TYPES.COMPLIANCE_SIGNED,
       jurisdictionId,
       proof,
       publicInputs,
-      providerSetHash: PROVIDER_SET_HASH,
+      providerSetHash,
       timestamp,
       chainId: signer.chainId,
       oracle: signer.oracle,
@@ -773,7 +805,13 @@ async function main(): Promise<void> {
     title: string,
     expected: string,
     bundle: Bundle,
-    opts: { providerSetHash?: Hex; publicInputs?: Hex; chain?: Chain } = {},
+    opts: {
+      providerSetHash?: Hex;
+      publicInputs?: Hex;
+      chain?: Chain;
+      oracle?: Address;
+      path?: CaseResult["path"];
+    } = {},
   ): Promise<void> => {
     const observed = await simulate(
       opts.chain ?? base,
@@ -781,6 +819,7 @@ async function main(): Promise<void> {
       bundle,
       opts.providerSetHash,
       opts.publicInputs,
+      opts.oracle,
     );
     record({
       id,
@@ -789,7 +828,7 @@ async function main(): Promise<void> {
       expected,
       observed: `eth_call: ${observed}`,
       outcome: observed.startsWith(expected) ? "pass" : "FAIL",
-      path: bundle.path,
+      path: opts.path ?? bundle.path,
     });
   };
 
@@ -845,6 +884,24 @@ async function main(): Promise<void> {
     });
   };
 
+  const expectRead = (
+    id: string,
+    criterion: string,
+    title: string,
+    expected: string,
+    observed: string,
+  ): void => {
+    record({
+      id,
+      criterion,
+      title,
+      expected,
+      observed,
+      outcome: observed === expected ? "pass" : "FAIL",
+      path: "read",
+    });
+  };
+
   const admin = (
     id: string,
     account: "registrar" | "guardian",
@@ -863,6 +920,35 @@ async function main(): Promise<void> {
       path: "admin",
     });
     return tx;
+  };
+
+  /** `eth_call` an admin function as `account`; returns "success" or the decoded revert. */
+  const simulateAdmin = async (
+    account: "registrar" | "guardian",
+    functionName: string,
+    args: unknown[],
+  ): Promise<string> => {
+    try {
+      await base.client.simulateContract({
+        address: oracle,
+        abi: ABI,
+        functionName,
+        args,
+        account: keystoreAddress(cfg.keystores[account]),
+      });
+      return "success";
+    } catch (err) {
+      if (err instanceof BaseError) {
+        const reverted = err.walk((e) => e instanceof ContractFunctionRevertedError);
+        if (reverted instanceof ContractFunctionRevertedError && reverted.data?.errorName) {
+          const decoded = (reverted.data.args ?? []).map((a) =>
+            typeof a === "bigint" ? a.toString() : String(a),
+          );
+          return `${reverted.data.errorName}(${decoded.join(", ")})`;
+        }
+      }
+      throw err;
+    }
   };
 
   const daemonRefusal = async (
@@ -890,44 +976,37 @@ async function main(): Promise<void> {
     });
   };
 
-  // QUAL_SECTIONS reruns some sections (e.g. "FG" after a failure there); A needs a fresh
-  // submitter, the others do not.
-  const sections = process.env.QUAL_SECTIONS ?? "ABCDEFG";
+  // QUAL_SECTIONS reruns some sections (e.g. "FG" after a failure there); A needs a
+  // submitter with no US/SG compliance attestation, the others do not.
+  const sections = process.env.QUAL_SECTIONS ?? "ABCDEFGH";
   const section = (name: string): boolean => sections.includes(name);
   const rotHash = hashes.p2rot as Hex;
-  const registerRotationKey = async (): Promise<void> => {
-    rotationTouched = true;
-    if ((await providerOf(rotHash)) === 0n) {
-      admin("S1", "registrar", `registerSignerPubkeyHash(p2rot ${rotHash}, 2)`, [
-        "registerSignerPubkeyHash(bytes32,uint256)",
-        rotHash,
-        "2",
-      ]);
-    }
-  };
+  if ((await providerOf(rotHash)) !== 0n)
+    throw new Error(`p2rot ${rotHash} is already registered; revoke it before the run`);
 
-  // The rotation key is a test key: whatever happens below, it must not stay registered
-  // on the shared Oracle. The finally revokes it if it is still registered and records
-  // the registry read either way.
+  // The rotation key is a throwaway key: whatever happens below, it must not stay
+  // registered on the shared Oracle. The finally revokes it if it is still registered
+  // and records the registry read either way.
   let rotationTouched = false;
-  const revokeRotationKey = async (): Promise<void> => {
+  const registerRotationKey = async (id: string, providerId: number): Promise<void> => {
+    rotationTouched = true;
+    const current = await providerOf(rotHash);
+    if (current === BigInt(providerId)) return;
+    if (current !== 0n) throw new Error(`p2rot registered to ${current.toString()}`);
+    admin(id, "registrar", `registerSignerPubkeyHash(p2rot ${rotHash}, ${String(providerId)})`, [
+      "registerSignerPubkeyHash(bytes32,uint256)",
+      rotHash,
+      String(providerId),
+    ]);
+  };
+  const revokeRotationKey = async (id: string): Promise<void> => {
     if (!rotationTouched) return;
     if ((await providerOf(rotHash)) !== 0n) {
-      admin("S2", "registrar", `revokeSignerPubkeyHash(p2rot ${rotHash})`, [
+      admin(id, "registrar", `revokeSignerPubkeyHash(p2rot ${rotHash})`, [
         "revokeSignerPubkeyHash(bytes32)",
         rotHash,
       ]);
     }
-    const after = await providerOf(rotHash);
-    record({
-      id: "S2b",
-      criterion: "setup",
-      title: `p2rot ${rotHash} revoked at the end of the run: signerProvider`,
-      expected: "0",
-      observed: after.toString(),
-      outcome: after === 0n ? "pass" : "FAIL",
-      path: "admin",
-    });
     rotationTouched = false;
   };
 
@@ -942,34 +1021,80 @@ async function main(): Promise<void> {
 
       const a1 = await single("p2", EU);
       await expectAccepted("A1", "single", "0x07 provider 2 alone, EU (floor 1)", a1);
-      const euLive = await complianceSlotLive(base, submitter, EU);
+      expectRead(
+        "A1b",
+        "single",
+        "checkCompliance(EU) after A1",
+        "true",
+        String(await complianceSlotLive(base, submitter, EU)),
+      );
+
+      let sdkRefusal = "built";
+      try {
+        await single("p2", US);
+      } catch (err) {
+        sdkRefusal = err instanceof Error ? err.message : String(err);
+      }
       record({
-        id: "A1b",
+        id: "A2",
         criterion: "single",
-        title: "checkCompliance(EU) after A1",
-        expected: "true",
-        observed: String(euLive),
-        outcome: euLive ? "pass" : "FAIL",
+        title: "0x07 provider 2 alone, US: ProofBundler",
+        expected: "MultiProviderRequired",
+        observed: sdkRefusal.slice(0, 160),
+        outcome: sdkRefusal.includes(`at least ${String(US_FLOOR)} providers`) ? "pass" : "FAIL",
         path: "ProofBundler",
       });
-
       for (const [id, j, name, label] of [
-        ["A2", US, "p2", "US"],
-        ["A3", SG, "p3", "SG"],
+        ["A3", US, "p2", "US"],
+        ["A4", SG, "p3", "SG"],
       ] as const) {
-        const bundle = await single(name, j);
-        await expectAccepted(id, "single", `0x07 ${name} alone, ${label}: typed slot only`, bundle);
-        const live = await complianceSlotLive(base, submitter, j);
-        record({
-          id: `${id}b`,
-          criterion: "single",
-          title: `checkCompliance(${label}) after ${id} (one provider alone)`,
-          expected: "false",
-          observed: String(live),
-          outcome: live ? "FAIL" : "pass",
-          path: "ProofBundler",
-        });
+        await expectRevert(
+          id,
+          "single",
+          `0x07 ${name} alone, ${label}`,
+          `MultiProviderRequired(${String(j)}, 7, ${String(US_FLOOR)})`,
+          await single(name, j, { raw: true }),
+        );
       }
+      for (const [id, j, label] of [
+        ["A5", US, "US"],
+        ["A6", SG, "SG"],
+      ] as const) {
+        const [typed] = (await base.client.readContract({
+          address: oracle,
+          abi: ABI,
+          functionName: "checkComplianceByType",
+          args: [submitter, j, PROOF_TYPES.COMPLIANCE_SIGNED],
+        })) as [boolean, unknown];
+        const slot = await complianceSlotLive(base, submitter, j);
+        expectRead(
+          id,
+          "single",
+          `checkCompliance(${label}) / checkComplianceByType(${label}, 0x07) after the refusals`,
+          "false/false",
+          `${String(slot)}/${String(typed)}`,
+        );
+      }
+      // Policy precedes verification, so an unsigned 0x01 needs no real proof to be refused.
+      await expectRevert(
+        "A7",
+        "single",
+        "unsigned 0x01, US (crafted inputs; policy check precedes the verifier)",
+        `SignedSignalsRequired(${String(US)}, 1)`,
+        {
+          proofType: 1,
+          jurisdictionId: US,
+          proof: "0x00",
+          publicInputs: pad("0x00", { size: 32 * 6 }),
+          providerSetHash: SINGLE_SET_HASH,
+          timestamp: 0n,
+          chainId: BASE,
+          oracle,
+          path: "raw witness",
+          signerHashes: [],
+        },
+        { path: "crafted" },
+      );
     }
 
     // ---- B. 0x09 quorum -----------------------------------------------------
@@ -994,16 +1119,13 @@ async function main(): Promise<void> {
             bundle,
           );
         }
-        const live = await complianceSlotLive(base, submitter, j);
-        record({
-          id: `B${String(n++)}`,
-          criterion: "quorum",
-          title: `checkCompliance(${label}) after the pairs`,
-          expected: "true",
-          observed: String(live),
-          outcome: live ? "pass" : "FAIL",
-          path: "ProofBundler",
-        });
+        expectRead(
+          `B${String(n++)}`,
+          "quorum",
+          `checkCompliance(${label}) after the pairs`,
+          "true",
+          String(await complianceSlotLive(base, submitter, j)),
+        );
       }
       await expectAccepted(
         "B9",
@@ -1040,13 +1162,11 @@ async function main(): Promise<void> {
         // M=2 with one active slot: the circuit refuses the witness.
         const timestamp = await chainNow(base);
         const signed = await signMulti("p1", 0, US, timestamp);
-        // The SDK refuses M=1 in US and M above the active count; build at EU, M=1, then set
-        // the signed jurisdiction and M=2 directly.
         const inputs = buildComplianceMultiSignedInputs({
           jurisdictionId: EU,
           thresholdM: 1,
-          providerSetHash: PROVIDER_SET_HASH,
-          configHash: baseDeployment.providerConfig.configHash,
+          providerSetHash: CANONICAL_SET_HASH,
+          configHash: configHash0,
           timestamp: timestamp.toString(),
           submitter,
           chainId: BASE,
@@ -1071,20 +1191,12 @@ async function main(): Promise<void> {
     // ---- C. duplicates ------------------------------------------------------
 
     if (section("C")) {
+      // A second provider-2 key (also the rotation vector's key).
+      await registerRotationKey("S1", 2);
       await expectRevert(
         "C1",
         "duplicate",
-        "0x09 provider 1 twice (current + pre-rotation key), US",
-        "DuplicateSignerProvider(1)",
-        await multi({ jurisdictionId: US, signers: ["p1", "p1old"], raw: true }),
-      );
-
-      // Rotation key for provider 2 (also the second duplicate-domain vector).
-      await registerRotationKey();
-      await expectRevert(
-        "C2",
-        "duplicate",
-        "0x09 provider 2 twice (registered key + rotation key), US",
+        "0x09 provider 2 twice (registered key + second key), US",
         "DuplicateSignerProvider(2)",
         await multi({ jurisdictionId: US, signers: ["p2", "p2rot"], raw: true }),
       );
@@ -1099,8 +1211,8 @@ async function main(): Promise<void> {
           buildComplianceMultiSignedInputs({
             jurisdictionId: US,
             thresholdM: 2,
-            providerSetHash: PROVIDER_SET_HASH,
-            configHash: baseDeployment.providerConfig.configHash,
+            providerSetHash: CANONICAL_SET_HASH,
+            configHash: configHash0,
             timestamp: timestamp.toString(),
             submitter,
             chainId: BASE,
@@ -1111,7 +1223,7 @@ async function main(): Promise<void> {
           sdkRefusal = err instanceof Error ? err.message : String(err);
         }
         record({
-          id: "C3",
+          id: "C2",
           criterion: "duplicate",
           title: "0x09 same signer id in slots 0 and 1: SDK builder",
           expected: "duplicate signerPubkeyHash",
@@ -1124,8 +1236,8 @@ async function main(): Promise<void> {
         const inputs = buildComplianceMultiSignedInputs({
           jurisdictionId: EU,
           thresholdM: 1,
-          providerSetHash: PROVIDER_SET_HASH,
-          configHash: baseDeployment.providerConfig.configHash,
+          providerSetHash: CANONICAL_SET_HASH,
+          configHash: configHash0,
           timestamp: timestamp.toString(),
           submitter,
           chainId: BASE,
@@ -1143,7 +1255,7 @@ async function main(): Promise<void> {
         inputs.signer_pubkey_hash_1 = s1.signerPubkeyHash;
         const failure = await executeExpectingFailure("compliance_multi_signed", inputs);
         record({
-          id: "C4",
+          id: "C3",
           criterion: "duplicate",
           title: "0x09 same signer id in slots 0 and 1: witness",
           expected: "duplicate signer across active slots",
@@ -1157,12 +1269,12 @@ async function main(): Promise<void> {
         const words = hexToBytes(accepted.publicInputs);
         words.set(words.slice(6 * 32, 7 * 32), 7 * 32);
         await expectRevert(
-          "C5",
+          "C4",
           "duplicate",
           "0x09 {p2, p3} proof with slot 1 hash set to slot 0's: Oracle",
           "DuplicateSigner(",
           accepted,
-          { publicInputs: toHex(words) },
+          { publicInputs: toHex(words), path: "crafted" },
         );
       }
     }
@@ -1170,7 +1282,7 @@ async function main(): Promise<void> {
     // ---- D. rotation --------------------------------------------------------
 
     if (section("D")) {
-      await registerRotationKey();
+      await registerRotationKey("S1", 2);
       await expectAccepted(
         "D1",
         "rotation",
@@ -1184,7 +1296,7 @@ async function main(): Promise<void> {
         "0x09 {p1, p2rot} US, held, before revocation",
         heldRot,
       );
-      await revokeRotationKey();
+      await revokeRotationKey("S2");
       await expectRevert(
         "D3",
         "rotation",
@@ -1206,10 +1318,12 @@ async function main(): Promise<void> {
         `InvalidSignerPubkeyHash(${rotHash}`,
         await single("p2rot", EU, { raw: true }),
       );
-      await expectSimulatedSuccess(
+      const p1old = hashes.p1old as Hex;
+      await expectRevert(
         "D6",
         "rotation",
-        "observation: {p1old, p2} US (provider 1's pre-rotation key is not yet revoked)",
+        "0x09 {p1old, p2} US: provider 1's pre-rotation key (never registered on v2)",
+        `InvalidSignerPubkeyHash(${p1old}`,
         await multi({ jurisdictionId: US, signers: ["p1old", "p2"], raw: true }),
       );
     }
@@ -1259,19 +1373,18 @@ async function main(): Promise<void> {
     // ---- F. config and provider-set hash drift ----------------------------
 
     if (section("F")) {
-      const fresh23 = await multi({ jurisdictionId: US, signers: ["p2", "p3"] });
       await expectRevert(
         "F1",
         "drift",
-        "0x09 {p2, p3} US submitted with another providerSetHash",
+        "0x09 {p2, p3} US submitted with another providerSetHash argument",
         "PublicInputMismatch",
-        fresh23,
+        await multi({ jurisdictionId: US, signers: ["p2", "p3"] }),
         { providerSetHash: DRIFT_PROVIDER_SET_HASH },
       );
       await expectRevert(
         "F2",
         "drift",
-        "0x07 p2 EU submitted with another providerSetHash",
+        "0x07 p2 EU submitted with another providerSetHash argument",
         "PublicInputMismatch",
         await single("p2", EU),
         { providerSetHash: DRIFT_PROVIDER_SET_HASH },
@@ -1292,7 +1405,7 @@ async function main(): Promise<void> {
           proofType: 7,
           chainId: signer.chainId,
           oracleAddress: signer.oracle,
-          providerSetHash: PROVIDER_SET_HASH,
+          providerSetHash: SINGLE_SET_HASH,
           signals: SIGNALS,
           weights: WEIGHTS,
           timestamp: timestamp.toString(),
@@ -1301,7 +1414,7 @@ async function main(): Promise<void> {
         const inputs = buildComplianceSignedInputs({
           score: 25,
           jurisdictionId: EU,
-          providerSetHash: PROVIDER_SET_HASH,
+          providerSetHash: SINGLE_SET_HASH,
           configHash: DRIFT_CONFIG_HASH,
           timestamp: timestamp.toString(),
           submitter,
@@ -1325,6 +1438,80 @@ async function main(): Promise<void> {
           path: "raw witness",
         });
       }
+      await expectRevert(
+        "F5",
+        "drift",
+        `0x09 {p2, p3} US signed and proved over unbound provider set ${UNBOUND_SET_HASH}, argument matching`,
+        `InvalidProviderSetHash(${configHash0}, ${UNBOUND_SET_HASH})`,
+        await multi({
+          jurisdictionId: US,
+          signers: ["p2", "p3"],
+          providerSetHash: UNBOUND_SET_HASH,
+          raw: true,
+        }),
+      );
+      {
+        const f6 = await single("p2", EU, { providerId: 2, raw: true });
+        await expectRevert(
+          "F6",
+          "drift",
+          `0x07 p2 EU proving provider_ids [2] (set ${f6.providerSetHash}, not bound to the config)`,
+          `InvalidProviderSetHash(${configHash0}, ${f6.providerSetHash})`,
+          f6,
+        );
+      }
+      // Tombstone: register a throwaway set, prove over it, revoke it, try again.
+      if (
+        (await base.client.readContract({
+          address: oracle,
+          abi: ABI,
+          functionName: "isRevokedProviderSetHash",
+          args: [configHash0, TOMBSTONE_SET_HASH],
+        })) as boolean
+      )
+        throw new Error(`${TOMBSTONE_SET_HASH} is already tombstoned; pick another`);
+      admin("S5", "registrar", `registerProviderSetHash(config, ${TOMBSTONE_SET_HASH})`, [
+        "registerProviderSetHash(bytes32,bytes32)",
+        configHash0,
+        TOMBSTONE_SET_HASH,
+      ]);
+      const held = await multi({
+        jurisdictionId: US,
+        signers: ["p2", "p3"],
+        providerSetHash: TOMBSTONE_SET_HASH,
+        raw: true,
+      });
+      await expectSimulatedSuccess(
+        "F7",
+        "drift",
+        "0x09 {p2, p3} US over the registered throwaway set, held",
+        held,
+      );
+      admin("S6", "registrar", `revokeProviderSetHash(config, ${TOMBSTONE_SET_HASH})`, [
+        "revokeProviderSetHash(bytes32,bytes32)",
+        configHash0,
+        TOMBSTONE_SET_HASH,
+      ]);
+      await expectRevert(
+        "F8",
+        "drift",
+        "the held F7 proof after the set is revoked",
+        `InvalidProviderSetHash(${configHash0}, ${TOMBSTONE_SET_HASH})`,
+        held,
+      );
+      const reRegister = await simulateAdmin("registrar", "registerProviderSetHash", [
+        configHash0,
+        TOMBSTONE_SET_HASH,
+      ]);
+      record({
+        id: "F9",
+        criterion: "drift",
+        title: "REGISTRAR re-registers the revoked set",
+        expected: `ProviderSetPermanentlyRevoked(${configHash0}, ${TOMBSTONE_SET_HASH})`,
+        observed: `eth_call: ${reRegister}`,
+        outcome: reRegister.startsWith("ProviderSetPermanentlyRevoked(") ? "pass" : "FAIL",
+        path: "admin",
+      });
     }
 
     // ---- G. chain and Oracle binding ---------------------------------------
@@ -1358,20 +1545,21 @@ async function main(): Promise<void> {
         "PublicInputMismatch",
         await single("p2s", EU, { raw: true }),
       );
-      const altBundle = await multi({ jurisdictionId: US, signers: ["p2alt", "p3alt"], raw: true });
       await expectRevert(
         "G4",
         "binding",
-        `0x09 {p2, p3} signed and proved for Oracle ${signerOf("p2alt").oracle}, submitted to ${oracle}`,
+        `0x09 {p2, p3} US bound to ${oracle}, submitted to ${ALT_ORACLE} (same keys registered there)`,
         "PublicInputMismatch",
-        altBundle,
+        await multi({ jurisdictionId: US, signers: ["p2", "p3"], raw: true }),
+        { oracle: ALT_ORACLE },
       );
       await expectRevert(
         "G5",
         "binding",
-        "0x07 p2 signed and proved for the alternate Oracle",
+        `0x07 p2 EU bound to ${oracle}, submitted to ${ALT_ORACLE}`,
         "PublicInputMismatch",
-        await single("p2alt", EU, { raw: true }),
+        await single("p2", EU, { raw: true }),
+        { oracle: ALT_ORACLE },
       );
       const now = (await chainNow(base)).toString();
       const refusalBody = (chainId: number, oracleAddress: Address): Record<string, unknown> => ({
@@ -1379,8 +1567,8 @@ async function main(): Promise<void> {
         chainId,
         oracleAddress,
         jurisdictionId: US,
-        providerSetHash: PROVIDER_SET_HASH,
-        configHash: baseDeployment.providerConfig.configHash,
+        providerSetHash: CANONICAL_SET_HASH,
+        configHash: configHash0,
         signals: SIGNALS,
         weights: WEIGHTS,
         timestamp: now,
@@ -1397,7 +1585,7 @@ async function main(): Promise<void> {
         "G7",
         "provider 1 daemon asked to sign for the alternate Oracle",
         "p1",
-        refusalBody(BASE, signerOf("p2alt").oracle),
+        refusalBody(BASE, ALT_ORACLE),
         "ORACLE_MISMATCH",
       );
       await daemonRefusal(
@@ -1407,15 +1595,65 @@ async function main(): Promise<void> {
         refusalBody(SEPOLIA, oracle),
         "CHAIN_MISMATCH",
       );
-      await expectAccepted(
+      await daemonRefusal(
         "G9",
+        "provider 3 daemon (84532) asked to sign for the alternate Oracle",
+        "p3",
+        refusalBody(BASE, ALT_ORACLE),
+        "ORACLE_MISMATCH",
+      );
+      await expectAccepted(
+        "G10",
         "binding",
         "0x09 {p1, p3} US bound to 84532 and this Oracle",
         await multi({ jurisdictionId: US, signers: ["p1", "p3"] }),
       );
     }
+
+    // ---- H. signer outside the config's providers ---------------------------
+
+    if (section("H")) {
+      // The config expands to providers 1-3; a key registered to provider 4 is valid in
+      // the registry but cannot sign under this config.
+      await registerRotationKey("S7", 4);
+      await expectRevert(
+        "H1",
+        "provider",
+        "0x07 EU signed by a key registered to provider 4",
+        `SignerProviderNotInConfig(4, ${configHash0})`,
+        await single("p2rot", EU, { raw: true }),
+      );
+      await expectRevert(
+        "H2",
+        "provider",
+        "0x09 {p2, provider-4 key} US",
+        `SignerProviderNotInConfig(4, ${configHash0})`,
+        await multi({ jurisdictionId: US, signers: ["p2", "p2rot"], raw: true }),
+      );
+      await revokeRotationKey("S8");
+    }
+
+    // ---- O. observations (no criterion) -------------------------------------
+
+    if (section("O")) {
+      // The Oracle binds (config, set) pairs the REGISTRAR attests; it cannot tie a set to
+      // the slots that signed. Any registered set of the config is accepted.
+      await expectSimulatedSuccess(
+        "O1",
+        "observation",
+        `0x09 {p2, p3} US over registered set ${SINGLE_SET_HASH} (provider-1-single)`,
+        await multi({
+          jurisdictionId: US,
+          signers: ["p2", "p3"],
+          providerSetHash: SINGLE_SET_HASH,
+          raw: true,
+        }),
+      );
+    }
   } finally {
-    await revokeRotationKey();
+    await revokeRotationKey("S9");
+    const after = await providerOf(rotHash);
+    expectRead("S10", "setup", `p2rot ${rotHash} after the run: signerProvider`, "0", after.toString());
   }
 
   await prover.destroy();
