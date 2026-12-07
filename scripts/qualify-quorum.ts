@@ -1,6 +1,6 @@
 /**
  * ERC-8262#29 qualification: signed 0x07 and 2-of-3 0x09 against a live testnet Oracle
- * (v2: provider-set binding, single-provider refusal in strict jurisdictions).
+ * (v2 and later: provider-set binding, single-provider refusal in strict jurisdictions).
  *
  * Every case is a real proof over signatures from the providers' signing daemons
  * (`@xochi/provider`, one per provider and pinned chain/Oracle). Accepted cases are
@@ -26,10 +26,10 @@
  * response; `{route}` in any argument is replaced by `/sign` or `/sign-multi`.
  *
  * Signer names the cases use: p1, p2, p3 (the registered keys), p1old (provider 1's
- * pre-rotation key, never registered on v2), p2rot (a throwaway key this run registers
+ * pre-rotation key, never registered on v2 or v3), p2rot (a throwaway key this run registers
  * to provider 2, then to provider 4, and revokes; a `finally` revokes it whatever fails),
- * p2s/p3s (pinned to 11155111). The alternate Oracle is `ALT_ORACLE` (the v1 Oracle on
- * 84532, which registers the same signer keys), reached by submitting v2-bound proofs to it.
+ * p2s/p3s (pinned to 11155111). The alternate Oracle is `ALT_ORACLE` (the v2 Oracle on
+ * 84532, which registers the same signer keys), reached by submitting v3-bound proofs to it.
  * The run needs the circuits compiled (`cd circuits && nargo compile --workspace`),
  * `forge build` for the error ABI, and `@xochi/sdk` at XOCHI_SDK_COMMIT.
  */
@@ -75,10 +75,10 @@ type AbiError = Extract<Abi[number], { type: "error" }>;
 const REPO_ROOT = resolve(import.meta.dirname, "..");
 /**
  * xochi-sdk commit whose `@xochi/sdk` (ProofBundler, input builders) this script was
- * qualified with (xochi-sdk 0.8.0, #343; the hosted daemons' image commit). The run refuses any other checkout
+ * qualified with (xochi-sdk main after #355: bb.js 6, noir_js 1.0.0; ERC-8262 `.xochi-sdk-ref`). The run refuses any other checkout
  * unless QUAL_XOCHI_SDK_COMMIT names it, and records the commit it used.
  */
-const XOCHI_SDK_COMMIT = "cdc9bbb4e062d4c2a21ecb74fb33abed3319be3a";
+const XOCHI_SDK_COMMIT = "183a6d49f9ef136d0beb6d5f0638d88764c22ea9";
 const BASE = 84532;
 const SEPOLIA = 11155111;
 const EU = 0;
@@ -94,8 +94,8 @@ const UNBOUND_SET_HASH: Hex = "0x00000000000000000000000000000000000000000000000
 /** A throwaway provider set this run registers, uses once and tombstones. */
 const TOMBSTONE_SET_HASH: Hex =
   "0x00000000000000000000000000000000000000000000000000000000071b5e7d";
-/** The v1 Oracle on 84532: another deployment that registers the same signer keys and config. */
-const ALT_ORACLE: Address = "0xC07a6Cb873135474674c3eFb4769573583558386";
+/** The v2 Oracle on 84532: another deployment that registers the same signer keys and config. */
+const ALT_ORACLE: Address = "0x88CC9cd6C5df1E83f1629052d4E6610E9A4D4a18";
 /** A config hash the Oracle never registered (config drift). */
 const DRIFT_CONFIG_HASH: Hex = "0x0000000000000000000000000000000000000000000000000000000000c0ff1e";
 /** A provider-set hash other than the proof's (provider-set drift). */

@@ -58,8 +58,8 @@ const REPO_ROOT = resolve(import.meta.dirname, "..");
 const BASE = 84532;
 const SEPOLIA = 11155111;
 const EU = 0;
-/** The v1 Oracle on 84532: another deployment on the same chain. */
-const ALT_ORACLE: Address = "0xC07a6Cb873135474674c3eFb4769573583558386";
+/** The v2 Oracle on 84532: another deployment on the same chain. */
+const ALT_ORACLE: Address = "0x88CC9cd6C5df1E83f1629052d4E6610E9A4D4a18";
 const MAX_PROOF_AGE = 3600n;
 const CREDENTIAL_ROOT_TTL = 48n * 3600n;
 const ANVIL_PORT = 8599;
