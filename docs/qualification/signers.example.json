@@ -94,5 +94,6 @@
       "daemonRef": "<40-hex xochi-sdk commit the daemon runs>"
     }
   },
-  "issuer": "https://issuer-stg.xochi.fi"
+  "issuer": "https://issuer-stg.xochi.fi",
+  "issuerRef": "<40-hex xochi-sdk commit the issuer runs>"
 }

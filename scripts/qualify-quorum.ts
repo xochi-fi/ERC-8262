@@ -31,13 +31,12 @@
  * p2s/p3s (pinned to 11155111). The alternate Oracle is `ALT_ORACLE` (the v1 Oracle on
  * 84532, which registers the same signer keys), reached by submitting v2-bound proofs to it.
  * The run needs the circuits compiled (`cd circuits && nargo compile --workspace`),
- * `forge build` for the error ABI, and `@xochi/sdk` at XOCHI_SDK_COMMIT.
+ * `forge build` for the error ABI, and `@xochi/sdk` at `.xochi-sdk-ref` (see lib/sdk-commit.ts).
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, resolve } from "node:path";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 import { Noir } from "@noir-lang/noir_js";
 import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js";
@@ -70,15 +69,11 @@ import {
 } from "@xochi/sdk";
 import { NodeCircuitLoader } from "@xochi/sdk/node";
 
+import { checkSdkCommit, type SdkPin } from "./lib/sdk-commit.ts";
+
 type AbiError = Extract<Abi[number], { type: "error" }>;
 
 const REPO_ROOT = resolve(import.meta.dirname, "..");
-/**
- * xochi-sdk commit whose `@xochi/sdk` (ProofBundler, input builders) this script was
- * qualified with (xochi-sdk 0.8.0, #343; the hosted daemons' image commit). The run refuses any other checkout
- * unless QUAL_XOCHI_SDK_COMMIT names it, and records the commit it used.
- */
-const XOCHI_SDK_COMMIT = "cdc9bbb4e062d4c2a21ecb74fb33abed3319be3a";
 const BASE = 84532;
 const SEPOLIA = 11155111;
 const EU = 0;
@@ -500,32 +495,24 @@ async function complianceSlotLive(
 // Main
 // ---------------------------------------------------------------------------
 
-/** The xochi-sdk commit `@xochi/sdk` resolves to; refuses one other than the pin. */
-function checkSdkCommit(): string {
-  const entry = realpathSync(createRequire(import.meta.url).resolve("@xochi/sdk"));
-  // dist/ is a build output; the package root is the source it was built from.
-  const pkg = resolve(dirname(entry), "..");
-  const run = spawnSync("git", ["-C", pkg, "rev-parse", "HEAD"], { encoding: "utf8" });
-  if (run.status !== 0) throw new Error(`@xochi/sdk at ${entry} is not in a git checkout`);
-  const commit = run.stdout.trim();
-  const dirty = spawnSync("git", ["-C", pkg, "status", "--porcelain", "--", "."], {
-    encoding: "utf8",
-  }).stdout.trim();
-  const pinned = process.env.QUAL_XOCHI_SDK_COMMIT ?? XOCHI_SDK_COMMIT;
-  if (commit !== pinned || dirty !== "") {
-    throw new Error(
-      `@xochi/sdk is xochi-sdk ${commit}${dirty ? " (modified)" : ""}, not the pinned ${pinned}; check out the pin or set QUAL_XOCHI_SDK_COMMIT`,
-    );
-  }
-  return commit;
-}
-
 async function main(): Promise<void> {
   const [configPath, outPath] = process.argv.slice(2);
   if (!configPath || !outPath)
     throw new Error("usage: qualify-quorum.ts <signers.json> <results.json>");
   const cfg = loadConfig(configPath);
-  const sdkCommit = checkSdkCommit();
+  const sdk = checkSdkCommit();
+  // A partial rerun merges into outPath's results, which must come from the same SDK.
+  if (process.env.QUAL_SECTIONS && existsSync(outPath)) {
+    const prev = JSON.parse(readFileSync(outPath, "utf8")) as {
+      xochiSdk?: SdkPin;
+      xochiSdkCommit?: string;
+    };
+    const prevCommit = prev.xochiSdk?.commit ?? prev.xochiSdkCommit;
+    if (prevCommit !== sdk.commit)
+      throw new Error(
+        `${outPath} ran on xochi-sdk ${String(prevCommit)}, not ${sdk.commit}; rerun all sections`,
+      );
+  }
   const signerOf = (name: string): SignerConfig => {
     const signer = cfg.signers[name];
     if (!signer) throw new Error(`signer ${name} missing from ${configPath}`);
@@ -1676,7 +1663,7 @@ async function main(): Promise<void> {
     chainId: BASE,
     oracle,
     submitter,
-    xochiSdkCommit: sdkCommit,
+    xochiSdk: sdk,
     daemonRefs,
     signers: hashes,
     finishedAt: new Date().toISOString(),
