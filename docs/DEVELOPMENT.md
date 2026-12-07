@@ -72,7 +72,7 @@ Runtime sizes at optimizer runs 50 (bb 6.0.0; from
 
 | Contract | Runtime | Margin |
 | -------- | ------- | ------ |
-| ERC8262Oracle | 24,317 B | 259 B |
+| ERC8262Oracle | 24,327 B | 249 B |
 | Generated verifiers (9) | 17,496-17,561 B | 7,015-7,080 B |
 
 `make size-gate` (CI, and the last step of `make fixtures`) fails if any deployed

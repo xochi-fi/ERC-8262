@@ -74,7 +74,7 @@ Oracle custom errors; decode them from the revert data (the ABI is in `out/ERC82
 
 Sanctions lists update continuously: an address clean at transaction time may be flagged 90 days later. Each compliance attestation records the provider set queried (`providerSetHash`), the clearing decision (`meetsThreshold`), a timestamp, and the proof hash, so a counterparty can retrieve the original attestation with `getHistoricalProof()` to show it could not have known ([ERC-8262.md §Retroactive Flagging](../ERC-8262.md#retroactive-flagging)).
 
-The record is not immutable: a GUARDIAN can invalidate an attestation (`invalidateAttestation`, emits `AttestationInvalidated`), for example after a key, config or root compromise. `getHistoricalProof()` ignores current validity; check `isAttestationValid()` (live) or `isAttestationRevoked()` (invalidated, ignoring expiry).
+The record is never altered or deleted, but its validity can change ([ERC-8262.md §Attestation Lifecycle](../ERC-8262.md#attestation-lifecycle)). `getHistoricalProof()` ignores current validity. Check `isAttestationValid()`, which returns `false` once an attestation has expired or been invalidated, and watch `AttestationInvalidated` (both are in the standard). In this implementation a GUARDIAN invalidates an attestation with `invalidateAttestation`, for example after a key, config or root compromise. `isAttestationRevoked()` reports guardian invalidation or a revoked verifier version, ignoring expiry. Indexers can read the proof type from the `proofType` field of each `ComplianceVerified` log without calling `getProofType`.
 
 ## SettlementRegistry
 
