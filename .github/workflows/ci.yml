@@ -41,6 +41,9 @@ jobs:
       - name: Build contracts
         run: forge build --sizes
 
+      - name: build-manifest.json is fresh
+        run: python3 scripts/build-manifest.py . && git diff --exit-code docs/audit/build-manifest.json
+
       # EIP-170 for every contract Deploy.s.sol deploys (verifiers included) and the
       # pairing() Yul patch on every generated verifier (docs/audit/freeze-plan.md).
       - name: Size gate

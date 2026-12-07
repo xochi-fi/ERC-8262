@@ -16,6 +16,7 @@
  * qual.json: the qualify-quorum signers file plus
  *   { "issuer": "https://issuer-stg.xochi.fi" } and `keystores.owner` (the Oracle owner).
  * The wrong wallet / submitter is a fresh random address, never a role holder.
+ * `@xochi/sdk` must be at `.xochi-sdk-ref` (see lib/sdk-commit.ts).
  */
 
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -51,6 +52,8 @@ import {
   type IssuedCredential,
 } from "@xochi/sdk";
 import { NodeCircuitLoader } from "@xochi/sdk/node";
+
+import { checkSdkCommit } from "./lib/sdk-commit.ts";
 
 type AbiError = Extract<Abi[number], { type: "error" }>;
 
@@ -203,6 +206,7 @@ async function main(): Promise<void> {
   const cfg = JSON.parse(readFileSync(configPath, "utf8")) as QualConfig;
   if (!cfg.issuer || !cfg.keystores.owner)
     throw new Error(`${configPath}: issuer and keystores.owner required`);
+  const sdkCommit = checkSdkCommit();
   // A throwaway address that holds no role and no credential.
   const otherWallet = privateKeyToAccount(generatePrivateKey()).address;
 
@@ -654,6 +658,7 @@ async function main(): Promise<void> {
     oracle,
     holder,
     otherWallet,
+    xochiSdkCommit: sdkCommit,
     issuer: issuerOrigin,
     credentialRoot: root,
     revokedRoot: rootB,

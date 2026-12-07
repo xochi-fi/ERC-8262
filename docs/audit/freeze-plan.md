@@ -145,10 +145,10 @@ Steps:
 
 Follow-ups:
 
-- `qualify-quorum.ts` defaults its SDK commit to `.xochi-sdk-ref`.
-- `qualify-credential.ts` gets `checkSdkCommit` and records the SDK commit.
-- A CI check that `build-manifest.json` is fresh.
-- An xochi-sdk tag on `527ca690`.
+- [x] `qualify-quorum.ts` defaults its SDK commit to `.xochi-sdk-ref`.
+- [x] `qualify-credential.ts` gets `checkSdkCommit` and records the SDK commit.
+- [x] A CI check that `build-manifest.json` is fresh.
+- [x] An xochi-sdk tag on `527ca690`: `erc8262-audit-candidate-1`, signed.
 
 ## Open risks
 
