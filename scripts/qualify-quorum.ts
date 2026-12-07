@@ -95,7 +95,10 @@ const CANONICAL_SET_HASH: Hex =
   "0x1e31e80def51dadadb4125509d0359354b07c3b09f6ff28f555e0db6ff236f5b";
 /** A provider set never registered under the config (0x09 signs whatever set it is given). */
 const UNBOUND_SET_HASH: Hex = "0x0000000000000000000000000000000000000000000000000000000000005e7e";
-/** A throwaway provider set this run registers, uses once and tombstones. */
+/**
+ * A throwaway provider set this run registers, uses once and tombstones; the signers
+ * file's `tombstoneSetHash` replaces it once a run on the same Oracle has tombstoned it.
+ */
 const TOMBSTONE_SET_HASH: Hex =
   "0x00000000000000000000000000000000000000000000000000000000071b5e7d";
 /** The v2 Oracle (same address on both test chains): another deployment that registers the same signer keys and config. */
@@ -134,6 +137,8 @@ interface QualConfig {
     guardian: string;
   };
   signers: Record<string, SignerConfig>;
+  /** Overrides TOMBSTONE_SET_HASH (32-byte hex). */
+  tombstoneSetHash?: Hex;
 }
 
 function loadConfig(path: string): QualConfig {
@@ -509,6 +514,9 @@ async function main(): Promise<void> {
   if (!configPath || !outPath)
     throw new Error("usage: qualify-quorum.ts <signers.json> <results.json>");
   const cfg = loadConfig(configPath);
+  const tombstoneSetHash = cfg.tombstoneSetHash ?? TOMBSTONE_SET_HASH;
+  if (!/^0x[0-9a-f]{64}$/.test(tombstoneSetHash))
+    throw new Error(`${configPath}: tombstoneSetHash must be 32-byte lowercase hex`);
   const sdk = checkSdkCommit();
   // A partial rerun merges into outPath's results, which must come from the same SDK.
   if (process.env.QUAL_SECTIONS && existsSync(outPath)) {
@@ -1463,19 +1471,19 @@ async function main(): Promise<void> {
           address: oracle,
           abi: ABI,
           functionName: "isRevokedProviderSetHash",
-          args: [configHash0, TOMBSTONE_SET_HASH],
+          args: [configHash0, tombstoneSetHash],
         })) as boolean
       )
-        throw new Error(`${TOMBSTONE_SET_HASH} is already tombstoned; pick another`);
-      admin("S5", "registrar", `registerProviderSetHash(config, ${TOMBSTONE_SET_HASH})`, [
+        throw new Error(`${tombstoneSetHash} is already tombstoned; pick another`);
+      admin("S5", "registrar", `registerProviderSetHash(config, ${tombstoneSetHash})`, [
         "registerProviderSetHash(bytes32,bytes32)",
         configHash0,
-        TOMBSTONE_SET_HASH,
+        tombstoneSetHash,
       ]);
       const held = await multi({
         jurisdictionId: US,
         signers: ["p2", "p3"],
-        providerSetHash: TOMBSTONE_SET_HASH,
+        providerSetHash: tombstoneSetHash,
         raw: true,
       });
       await expectSimulatedSuccess(
@@ -1484,27 +1492,27 @@ async function main(): Promise<void> {
         "0x09 {p2, p3} US over the registered throwaway set, held",
         held,
       );
-      admin("S6", "registrar", `revokeProviderSetHash(config, ${TOMBSTONE_SET_HASH})`, [
+      admin("S6", "registrar", `revokeProviderSetHash(config, ${tombstoneSetHash})`, [
         "revokeProviderSetHash(bytes32,bytes32)",
         configHash0,
-        TOMBSTONE_SET_HASH,
+        tombstoneSetHash,
       ]);
       await expectRevert(
         "F8",
         "drift",
         "the held F7 proof after the set is revoked",
-        `InvalidProviderSetHash(${configHash0}, ${TOMBSTONE_SET_HASH})`,
+        `InvalidProviderSetHash(${configHash0}, ${tombstoneSetHash})`,
         held,
       );
       const reRegister = await simulateAdmin("registrar", "registerProviderSetHash", [
         configHash0,
-        TOMBSTONE_SET_HASH,
+        tombstoneSetHash,
       ]);
       record({
         id: "F9",
         criterion: "drift",
         title: "REGISTRAR re-registers the revoked set",
-        expected: `ProviderSetPermanentlyRevoked(${configHash0}, ${TOMBSTONE_SET_HASH})`,
+        expected: `ProviderSetPermanentlyRevoked(${configHash0}, ${tombstoneSetHash})`,
         observed: `eth_call: ${reRegister}`,
         outcome: reRegister.startsWith("ProviderSetPermanentlyRevoked(") ? "pass" : "FAIL",
         path: "admin",
