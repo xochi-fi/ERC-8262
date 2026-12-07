@@ -10,7 +10,7 @@ respond to incidents. Covers the reference implementation of [ERC-8262](../ERC-8
 
 - The cryptographic guarantees say the published rule was computed correctly on inputs the user chose to keep private. They do not say the inputs were honest.
 - Credential honesty: anchored at publish time. The provider's signing key (HSM/KMS-resident, distinct from the publisher EOA) signs the credential root via EIP-712; the Oracle verifies the signature on-chain via `ecrecover` before storing the root. A compromised publisher EOA cannot mint forged credentials without also holding the signing key.
-- Signal honesty: unsigned COMPLIANCE / RISK_SCORE pass that responsibility to the integrator; COMPLIANCE_SIGNED and RISK_SCORE_SIGNED verify a registered provider's secp256k1 signature in-circuit. `JurisdictionConfig.requireSignedSignals` rejects the unsigned variants for US BSA, Singapore MAS and UAE VARA.
+- Signal honesty: unsigned COMPLIANCE / RISK_SCORE pass that responsibility to the integrator; COMPLIANCE_SIGNED and RISK_SCORE_SIGNED verify a registered provider's secp256k1 signature in-circuit. `JurisdictionConfig.requireSignedSignals` rejects the unsigned variants for US BSA, Singapore MAS and UAE VARA, and `minMultiProviderThreshold` (2 there) rejects the single-provider 0x01 and 0x07 (`MultiProviderRequired`), so only 0x09 with M >= 2 records compliance in those three.
 - No single key drains or freezes the system. Owner actions are timelocked. Emergencies use instant per-proof-type pauses; permanent state changes wait.
 - An attestation is evidence of correct computation, not of underlying truth. If the integration depends on the latter, the integrator picks the signed variant, pins a specific provider, or layers something else on top.
 
@@ -140,7 +140,7 @@ For any attestation stored on-chain (queryable via `getHistoricalProof(proofHash
 5. **Verifier provenance.** `attestation.verifierUsed` records the verifier address at submission time. Even if the verifier is later upgraded or revoked, `getHistoricalProof` still returns the original attestation; the _re-verification_ path (`verifyProofAtVersion`) honors revocations.
 6. **Per-circuit registry validation.** Each proof type's validator cross-checks public inputs against on-chain registries:
    - COMPLIANCE / RISK_SCORE: `config_hash` must be a current or historical (non-revoked) config.
-   - COMPLIANCE_SIGNED / RISK_SCORE_SIGNED: same as above, plus `signer_pubkey_hash` must be in `_validSignerPubkeyHashes`. The Oracle also enforces `JurisdictionConfig.requireSignedSignals(jurisdictionId)`. Strict jurisdictions reject the unsigned variants.
+   - COMPLIANCE_SIGNED / RISK_SCORE_SIGNED: same as above, plus `signer_pubkey_hash` must be in `_validSignerPubkeyHashes`. The Oracle also enforces `JurisdictionConfig.requireSignedSignals(jurisdictionId)`. Strict jurisdictions reject the unsigned variants, and reject COMPLIANCE_SIGNED with `MultiProviderRequired` before any validator runs (RISK_SCORE_SIGNED binds no jurisdiction and is unaffected).
    - PATTERN: `reporting_threshold` must be registered; `MIN_TIME_WINDOW (3600s) <= time_window <= MAX_TIME_WINDOW (90 days)`.
    - ATTESTATION: `credential_root` must be currently registered for the named `provider_id` and not expired.
    - MEMBERSHIP / NON_MEMBERSHIP: `merkle_root` must be in the generic registry.
@@ -161,7 +161,7 @@ The unsigned COMPLIANCE (0x01) and RISK_SCORE (0x02) circuits accept `signals[]`
 - Verify an in-circuit secp256k1 ECDSA signature over a Pedersen digest of `(chain_id, oracle_address, provider_set_hash, signals, weights, timestamp, submitter)`. The signer cannot be substituted: `signer_pubkey_hash` is a public input, validated by the Oracle against `_validSignerPubkeyHashes`. The `chain_id` and `oracle_address` fields (audit F-6) anchor the signature to one deployment -- replay across chains or alternate Oracles requires forging a new signature.
 - Bind the submitter into the signed payload. A relayer cannot steal a signed bundle and submit it under a different address; the in-circuit ECDSA verify fails.
 - Bind the proof type and the signing time. Each type signs under its own domain tag (`DOMAIN_SIGNED_SIGNALS` for 0x07, `DOMAIN_RISK_SIGNED_SIGNALS` for 0x08), so a bundle signed for one cannot mint the other. The signed `timestamp` is a public input the Oracle holds to `MAX_PROOF_AGE` (1 hour) and uses as the proof time, so a signature stops minting attestations an hour after issuance. Before this, 0x08 kept the timestamp private and used `block.timestamp`, so any bundle a provider ever signed (including one issued for 0x07) could mint fresh 0x08 attestations indefinitely.
-- Are mandatory in strict jurisdictions. `JurisdictionConfig.requireSignedSignals` is true for US, SG and UAE; the Oracle reverts with `SignedSignalsRequired` if a caller submits the unsigned variants for those jurisdictions. Permissive jurisdictions (EU, UK) accept either; integrators that care about signal honesty there should pick the signed variant explicitly.
+- Are required, but not sufficient, in strict jurisdictions. `JurisdictionConfig.requireSignedSignals` is true for US, SG and UAE; the Oracle reverts with `SignedSignalsRequired` if a caller submits the unsigned variants for those jurisdictions. A single signature is not enough there either: COMPLIANCE_SIGNED reverts `MultiProviderRequired(jurisdictionId, 7, 2)`, so only COMPLIANCE_MULTI_SIGNED with M >= 2 serves them. Permissive jurisdictions (EU, UK) accept either; integrators that care about signal honesty there should pick the signed variant explicitly.
 
 Off-chain, providers run a signing daemon (reference implementation at `xochi-sdk/daemon/`) holding the secp256k1 key. The daemon's `signer_pubkey_hash` is registered once on-chain via `ERC8262Oracle.registerSignerPubkeyHash(bytes32, providerId)`. Provider key rotation is `revokeSignerPubkeyHash` followed by `registerSignerPubkeyHash` for the new key.
 
@@ -318,7 +318,7 @@ The math works. The assumptions might not. What follows is a list of dependencie
 
 COMPLIANCE_SIGNED / RISK_SCORE_SIGNED only matter when a real screening provider runs a signing daemon and registers a `signer_pubkey_hash`. No major AML provider (Chainalysis, TRM, Elliptic) currently signs screening data. The signed variants are primitives waiting for adoption. The reference daemon at `xochi-sdk/daemon/` is the shape an opt-in provider would deploy; getting them to deploy it is a business problem, not an engineering one.
 
-A deployment in strict-mode jurisdictions (US, Singapore, UAE) without a registered signing key fails closed: every signed-variant submission reverts at `_validSignerPubkeyHashes`, and the unsigned path is already off. Failing closed is correct. It still means no compliance evidence gets recorded.
+A deployment in strict-mode jurisdictions (US, Singapore, UAE) without two registered signing keys from distinct providers in the config fails closed: 0x09 reverts `InvalidSignerPubkeyHash` (or `InsufficientSigners`), 0x07 reverts `MultiProviderRequired` before any key check, and the unsigned path is already off. Failing closed is correct. It still means no compliance evidence gets recorded.
 
 ### Regulatory acceptance is unresolved
 
@@ -403,7 +403,7 @@ The following invariants are protected by regression tests; breaking them indica
 | Expired trades are distinguishable from finalized ones and terminal                     | `test_expireTrade_afterExpiry`, `test_expireTrade_blocksFurtherTransitions`                                                    |
 | Credential root TTL window                                                              | `test_credentialRoot_expiresAfterTTL`, `test_credentialRoot_overlapWindow`                                                     |
 | Pedersen parity between bb.js and Noir                                                  | `test_parity_with_sdk_signed_payload_hash`, `test_parity_with_sdk_signer_pubkey_hash` (Noir); `provider-pedersen.test.ts` (TS) |
-| Strict jurisdictions reject unsigned screening proofs                                   | `test_strictJurisdiction_rejects_unsignedCompliance`, `test_strictJurisdiction_rejects_unsignedRiskScore`                      |
+| Strict jurisdictions reject unsigned screening proofs and single-provider 0x07          | `test_strictJurisdiction_rejects_unsignedCompliance`, `test_strictJurisdiction_rejects_unsignedRiskScore`, `test_complianceSigned_revert_strictJurisdiction`, `test_realProof_complianceSigned_revert_strictJurisdiction`                      |
 | Signer pubkey hash registry gates signed proofs                                         | `test_submitCompliance_signed_revert_unregisteredSignerPubkeyHash`, `test_submitCompliance_signed_revert_revokedSignerPubkeyHash` |
 
 ---
