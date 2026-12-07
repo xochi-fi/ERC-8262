@@ -23,7 +23,8 @@ the owner kept as specified. The freeze itself is described in
 change the registry, Oracle and pattern circuit, and a later round audits that diff.
 
 Boundary: the Oracle does not call the registry. The registry calls `IERC8262Oracle`
-and `ERC8262Oracle.isAttestationRevoked`. It must not reach mainnet before its audit.
+and `ERC8262Oracle.isAttestationRevoked`. It must not reach mainnet before its audit;
+`deploySettlementRegistry` in `deployments/config/<chainId>.json` (absent = false) gates it.
 
 [#37]: https://github.com/xochi-fi/ERC-8262/issues/37
 [#38]: https://github.com/xochi-fi/ERC-8262/issues/38

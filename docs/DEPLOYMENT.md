@@ -9,7 +9,7 @@ allowlisted test chains `84532`, `11155111` and `31337`.
 
 | Script                                | Broadcasts as          | Does                                                                                   |
 | ------------------------------------- | ---------------------- | -------------------------------------------------------------------------------------- |
-| `script/Deploy.s.sol`                 | `DEPLOYER_ADDRESS`     | Router, Oracle, SettlementRegistry, 9 verifiers; grants roles; optional timelock. Refuses a dirty working tree |
+| `script/Deploy.s.sol`                 | `DEPLOYER_ADDRESS`     | Router, Oracle, SettlementRegistry (if `deploySettlementRegistry`), 9 verifiers; grants roles; optional timelock. Refuses a dirty working tree |
 | `script/RecordDeployment.s.sol`       | nothing (reads chain)  | Writes `deployments/<chainId>.json` from verified on-chain state: code at every CREATE2 address, wiring re-checked, providers only when all are registered |
 | `script/Bootstrap.s.sol`              | `REGISTRAR_ADDRESS`    | Per provider: publisher, credential signer, signer pubkey hash; reporting thresholds; optional merkle roots. Writes only to a fresh Oracle |
 | `script/PublishCredentialRoot.s.sol`  | provider publisher     | Publishes one credential root with a signature from the provider's credential signer  |
