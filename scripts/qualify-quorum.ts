@@ -13,8 +13,14 @@
  *   QUAL_SECTIONS=FG node scripts/qualify-quorum.ts ...   # rerun sections, merge results
  *   QUAL_CHAIN=11155111 node scripts/qualify-quorum.ts ...  # qualify Sepolia instead
  *
+ * The default runs every section, A-H and the observation O. A QUAL_SECTIONS rerun
+ * merges into the results file only when it records the same xochi-sdk and ERC-8262
+ * commits, chain, Oracle and submitter. The run refuses uncommitted changes under
+ * scripts/, deployments/ or circuits/ unless QUAL_ALLOW_DIRTY=1, and records `ercRef`.
+ *
  * QUAL_CHAIN (84532 or 11155111, default 84532) is the chain qualified (the "home" chain);
- * the signers p1-p3 must be pinned to it and p2s/p3s to the other test chain.
+ * the signers p1-p3 must be pinned to it and p2s/p3s to the other test chain, and both
+ * chains need an `rpc` entry.
  *
  * signers.json (see docs/qualification/signers.example.json):
  *   {
@@ -74,6 +80,7 @@ import {
 } from "@xochi/sdk";
 import { NodeCircuitLoader } from "@xochi/sdk/node";
 
+import { checkErcRef, type ErcRef } from "./lib/erc-ref.ts";
 import { checkSdkCommit, type SdkPin } from "./lib/sdk-commit.ts";
 
 type AbiError = Extract<Abi[number], { type: "error" }>;
@@ -108,6 +115,8 @@ const DRIFT_CONFIG_HASH: Hex = "0x0000000000000000000000000000000000000000000000
 /** A provider-set hash other than the proof's (provider-set drift). */
 const DRIFT_PROVIDER_SET_HASH: Hex =
   "0x0000000000000000000000000000000000000000000000000000000000005e7d";
+/** BN254 scalar field order: a provider-set hash is a field element. */
+const FIELD_ORDER = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
 const US_FLOOR = 2;
 const SIGNALS = [25, 0, 0, 0, 0, 0, 0, 0];
 const WEIGHTS = [100, 0, 0, 0, 0, 0, 0, 0];
@@ -517,19 +526,16 @@ async function main(): Promise<void> {
   const tombstoneSetHash = cfg.tombstoneSetHash ?? TOMBSTONE_SET_HASH;
   if (!/^0x[0-9a-f]{64}$/.test(tombstoneSetHash))
     throw new Error(`${configPath}: tombstoneSetHash must be 32-byte lowercase hex`);
+  if (BigInt(tombstoneSetHash) === 0n || BigInt(tombstoneSetHash) >= FIELD_ORDER)
+    throw new Error(`${configPath}: tombstoneSetHash must be a non-zero field element`);
+  if (
+    [CANONICAL_SET_HASH, SINGLE_SET_HASH, UNBOUND_SET_HASH, DRIFT_PROVIDER_SET_HASH].includes(
+      tombstoneSetHash,
+    )
+  )
+    throw new Error(`${configPath}: tombstoneSetHash must differ from the run's other set hashes`);
+  const ercRef = checkErcRef();
   const sdk = checkSdkCommit();
-  // A partial rerun merges into outPath's results, which must come from the same SDK.
-  if (process.env.QUAL_SECTIONS && existsSync(outPath)) {
-    const prev = JSON.parse(readFileSync(outPath, "utf8")) as {
-      xochiSdk?: SdkPin;
-      xochiSdkCommit?: string;
-    };
-    const prevCommit = prev.xochiSdk?.commit ?? prev.xochiSdkCommit;
-    if (prevCommit !== sdk.commit)
-      throw new Error(
-        `${outPath} ran on xochi-sdk ${String(prevCommit)}, not ${sdk.commit}; rerun all sections`,
-      );
-  }
   const signerOf = (name: string): SignerConfig => {
     const signer = cfg.signers[name];
     if (!signer) throw new Error(`signer ${name} missing from ${configPath}`);
@@ -551,9 +557,11 @@ async function main(): Promise<void> {
     };
   };
   const home = loadChain(HOME);
-  const other = cfg.rpc[String(OTHER)] ? loadChain(OTHER) : undefined;
-  if ((await home.client.getChainId()) !== HOME)
-    throw new Error(`rpc.${String(HOME)} is not chain ${String(HOME)}`);
+  const other = loadChain(OTHER);
+  for (const chain of [home, other]) {
+    if ((await chain.client.getChainId()) !== chain.chainId)
+      throw new Error(`rpc.${String(chain.chainId)} is not chain ${String(chain.chainId)}`);
+  }
   const oracle = home.deployment.contracts.ERC8262Oracle;
 
   const keystoreAddress = (name: string): Address => {
@@ -574,6 +582,33 @@ async function main(): Promise<void> {
   };
   const submitter = keystoreAddress(cfg.keystores.submitter);
   log(`Oracle ${oracle} on ${String(HOME)}; submitter ${submitter}`);
+
+  // A partial rerun merges into outPath's results, which must come from the same run
+  // setup: SDK, ERC-8262 commit, chain, Oracle and submitter.
+  if (process.env.QUAL_SECTIONS && existsSync(outPath)) {
+    const prev = JSON.parse(readFileSync(outPath, "utf8")) as {
+      chainId?: number;
+      oracle?: string;
+      submitter?: string;
+      ercRef?: ErcRef;
+      xochiSdk?: SdkPin;
+      xochiSdkCommit?: string;
+    };
+    const prevCommit = prev.xochiSdk?.commit ?? prev.xochiSdkCommit;
+    const mismatch =
+      prevCommit !== sdk.commit
+        ? `xochi-sdk ${String(prevCommit)}, not ${sdk.commit}`
+        : prev.ercRef?.commit !== ercRef.commit || prev.ercRef.dirty !== ercRef.dirty
+          ? `ERC-8262 ${String(prev.ercRef?.commit)}${prev.ercRef?.dirty ? " (dirty)" : ""}, not ${ercRef.commit}${ercRef.dirty ? " (dirty)" : ""}`
+          : prev.chainId !== HOME
+            ? `chain ${String(prev.chainId)}, not ${String(HOME)}`
+            : !prev.oracle || getAddress(prev.oracle) !== getAddress(oracle)
+              ? `Oracle ${String(prev.oracle)}, not ${oracle}`
+              : !prev.submitter || getAddress(prev.submitter) !== submitter
+                ? `submitter ${String(prev.submitter)}, not ${submitter}`
+                : undefined;
+    if (mismatch) throw new Error(`${outPath} ran on ${mismatch}; rerun all sections`);
+  }
 
   // The daemons report their own signer hash; each must resolve on-chain to its provider.
   const hashes: Record<string, Hex> = {};
@@ -983,7 +1018,7 @@ async function main(): Promise<void> {
 
   // QUAL_SECTIONS reruns some sections (e.g. "FG" after a failure there); A needs a
   // submitter with no US/SG compliance attestation, the others do not.
-  const sections = process.env.QUAL_SECTIONS ?? "ABCDEFGH";
+  const sections = process.env.QUAL_SECTIONS ?? "ABCDEFGHO";
   const section = (name: string): boolean => sections.includes(name);
   const rotHash = hashes.p2rot as Hex;
   if ((await providerOf(rotHash)) !== 0n)
@@ -1327,7 +1362,7 @@ async function main(): Promise<void> {
       await expectRevert(
         "D6",
         "rotation",
-        "0x09 {p1old, p2} US: provider 1's pre-rotation key (never registered on v2)",
+        "0x09 {p1old, p2} US: provider 1's pre-rotation key (never registered on the Oracle under test)",
         `InvalidSignerPubkeyHash(${p1old}`,
         await multi({ jurisdictionId: US, signers: ["p1old", "p2"], raw: true }),
       );
@@ -1526,7 +1561,7 @@ async function main(): Promise<void> {
         jurisdictionId: US,
         signers: ["p2s", "p3s"],
         raw: true,
-        chain: other ?? home,
+        chain: other,
       });
       await expectRevert(
         "G1",
@@ -1535,14 +1570,13 @@ async function main(): Promise<void> {
         "PublicInputMismatch",
         otherBundle,
       );
-      if (other)
-        await expectSimulatedSuccess(
-          "G2",
-          "binding",
-          `same G1 proof on its own chain (${String(OTHER)} Oracle)`,
-          otherBundle,
-          other,
-        );
+      await expectSimulatedSuccess(
+        "G2",
+        "binding",
+        `same G1 proof on its own chain (${String(OTHER)} Oracle)`,
+        otherBundle,
+        other,
+      );
       await expectRevert(
         "G3",
         "binding",
@@ -1681,7 +1715,9 @@ async function main(): Promise<void> {
     chainId: HOME,
     oracle,
     submitter,
+    ercRef,
     xochiSdk: sdk,
+    tombstoneSetHash,
     daemonRefs,
     signers: hashes,
     finishedAt: new Date().toISOString(),

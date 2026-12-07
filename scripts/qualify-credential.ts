@@ -8,8 +8,9 @@
  * public inputs were edited: the Oracle validates inputs before it verifies). Accepted
  * cases are submitted and read back; refused cases are `eth_call`s from the submitter.
  * Revocation runs live: the root's provider publisher (`revoker`, see below) or else the
- * Oracle owner (an EOA on testnet) revokes a superseded root of the holder's. Expiry needs 48 h, so it runs on an anvil fork (clock advanced); the
- * held proof is written to the results so the same check can be repeated live later.
+ * Oracle owner (an EOA on testnet) revokes a superseded root of the holder's. Expiry
+ * needs 48 h, so it runs on an anvil fork (clock advanced); the held proof is written to
+ * the results so the same check can be repeated live later.
  *
  *   node scripts/qualify-credential.ts <qual.json> <results.json>
  *   QUAL_CHAIN=11155111 node scripts/qualify-credential.ts ...   # qualify Sepolia instead
@@ -23,9 +24,12 @@
  *   { "address": "0x..", "command": [argv] }, a command that sends `revokeCredentialRoot`
  *   from that address (a provider publisher whose key stays on its host) and prints the
  *   transaction hash as its last line. `{chainId}`, `{oracle}` and `{root}` in any
- *   argument are replaced.
+ *   argument are replaced (each value must be hex or decimal). The revoker must be the
+ *   root's provider publisher on the Oracle under test (see qual.example.json).
  * The wrong wallet / submitter is a fresh random address, never a role holder.
- * `@xochi/sdk` must be at `.xochi-sdk-ref` (see lib/sdk-commit.ts).
+ * `@xochi/sdk` must be at `.xochi-sdk-ref` (see lib/sdk-commit.ts). The run refuses
+ * uncommitted changes under scripts/, deployments/ or circuits/ unless QUAL_ALLOW_DIRTY=1
+ * and records `ercRef` (lib/erc-ref.ts).
  */
 
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -44,6 +48,7 @@ import {
   hexToBytes,
   http,
   pad,
+  toEventSelector,
   toHex,
   type Abi,
   type Address,
@@ -62,6 +67,7 @@ import {
 } from "@xochi/sdk";
 import { NodeCircuitLoader } from "@xochi/sdk/node";
 
+import { checkErcRef } from "./lib/erc-ref.ts";
 import { checkSdkCommit } from "./lib/sdk-commit.ts";
 
 type AbiError = Extract<Abi[number], { type: "error" }>;
@@ -200,11 +206,16 @@ function cast(args: string[], input?: string): string {
 
 /** Run the configured revoker command; its last stdout line is the transaction hash. */
 function runRevoker(command: string[], vars: Record<string, string>): Hex {
+  for (const [key, value] of Object.entries(vars)) {
+    if (!/^0x[0-9a-fA-F]+$|^\d+$/.test(value))
+      throw new Error(`revoker: {${key}} must be hex or decimal, got ${value}`);
+  }
   const [bin, ...args] = command.map((arg) =>
     arg.replace(/\{(chainId|oracle|root)\}/g, (_, key: string) => vars[key] as string),
   );
   if (!bin) throw new Error("revoker.command is empty");
-  const run = spawnSync(bin, args, { encoding: "utf8" });
+  const run = spawnSync(bin, args, { encoding: "utf8", timeout: 120_000 });
+  if (run.error) throw new Error(`revoker failed: ${run.error.message}`);
   if (run.status !== 0) throw new Error(`revoker failed: ${run.stderr.slice(0, 500)}`);
   const tx = run.stdout.trim().split("\n").at(-1) ?? "";
   if (!/^0x[0-9a-f]{64}$/i.test(tx)) throw new Error(`revoker printed no transaction hash: ${tx}`);
@@ -233,10 +244,18 @@ async function main(): Promise<void> {
   if (!configPath || !outPath)
     throw new Error("usage: qualify-credential.ts <qual.json> <results.json>");
   const cfg = JSON.parse(readFileSync(configPath, "utf8")) as QualConfig;
-  if (!cfg.issuer || !(cfg.keystores.owner || cfg.revoker?.command.length))
+  if (!cfg.issuer || !(cfg.keystores.owner || cfg.revoker))
     throw new Error(`${configPath}: issuer and one of keystores.owner or revoker required`);
+  if (cfg.revoker) {
+    const { address, command } = cfg.revoker;
+    const argv = Array.isArray(command) ? command : [];
+    if (argv.length === 0 || argv.some((a) => typeof a !== "string" || a === ""))
+      throw new Error(`${configPath}: revoker.command must be a non-empty argv`);
+    cfg.revoker = { address: getAddress(address), command };
+  }
   if (!/^[0-9a-f]{40}$/.test(cfg.issuerRef ?? ""))
     throw new Error(`${configPath}: needs issuerRef (the issuer's 40-hex xochi-sdk commit)`);
+  const ercRef = checkErcRef();
   const sdk = checkSdkCommit();
   // A throwaway address that holds no role and no credential.
   const otherWallet = privateKeyToAccount(generatePrivateKey()).address;
@@ -346,6 +365,10 @@ async function main(): Promise<void> {
       merkleIndex: string;
       merklePath: Hex[];
     };
+    const word = /^0x[0-9a-f]{64}$/;
+    const path = Array.isArray(issued.merklePath) ? issued.merklePath : [];
+    if (!word.test(issued.credentialRoot) || path.length === 0 || !path.every((h) => word.test(h)))
+      throw new Error(`issuer: credentialRoot and merklePath must be 32-byte lowercase hex`);
     return {
       providerId: BigInt(issued.providerId),
       submitter: getAddress(issued.submitter),
@@ -621,6 +644,18 @@ async function main(): Promise<void> {
     outcome: infoC.providerId === 1n && infoC.registeredAt > 0n ? "pass" : "FAIL",
     path: "issuer",
   });
+  if (cfg.revoker) {
+    const publisher = (await home.readContract({
+      address: oracle,
+      abi: ABI,
+      functionName: "getProviderPublisher",
+      args: [credB.providerId],
+    })) as Address;
+    if (getAddress(publisher) !== cfg.revoker.address)
+      throw new Error(
+        `revoker ${cfg.revoker.address} is not provider ${credB.providerId.toString()}'s publisher ${publisher}`,
+      );
+  }
   const revokeTx = cfg.revoker
     ? runRevoker(cfg.revoker.command, { chainId: String(HOME), oracle, root: rootB })
     : (
@@ -639,16 +674,26 @@ async function main(): Promise<void> {
       ).transactionHash;
   const revokeReceipt = await home.waitForTransactionReceipt({ hash: revokeTx });
   const revokedB = await rootInfo(home, oracle, rootB);
+  const revokedTopic = toEventSelector("CredentialRootRevoked(bytes32)");
+  const revokedLogged = revokeReceipt.logs.some(
+    (l) =>
+      getAddress(l.address) === getAddress(oracle) &&
+      l.topics[0] === revokedTopic &&
+      l.topics[1]?.toLowerCase() === rootB.toLowerCase(),
+  );
   const revokerOk =
-    !cfg.revoker || getAddress(revokeReceipt.from) === getAddress(cfg.revoker.address);
+    (!cfg.revoker || getAddress(revokeReceipt.from) === cfg.revoker.address) &&
+    !!revokeReceipt.to &&
+    getAddress(revokeReceipt.to) === getAddress(oracle) &&
+    revokedLogged;
   record({
     id: "K14",
     criterion: "setup",
     title: cfg.revoker
       ? `provider 1 publisher ${getAddress(cfg.revoker.address)} revokeCredentialRoot(root B)`
       : `Oracle owner revokeCredentialRoot(root B)`,
-    expected: "status 1, revoked true",
-    observed: `status ${revokeReceipt.status}, from ${revokeReceipt.from}, revoked ${String(revokedB.revoked)}`,
+    expected: "status 1 to the Oracle, CredentialRootRevoked(B), revoked true",
+    observed: `status ${revokeReceipt.status}, from ${revokeReceipt.from}, to ${String(revokeReceipt.to)}, CredentialRootRevoked(B) logged ${String(revokedLogged)}, revoked ${String(revokedB.revoked)}`,
     outcome: revokeReceipt.status === "success" && revokerOk && revokedB.revoked ? "pass" : "FAIL",
     tx: revokeTx,
     path: "admin",
@@ -710,6 +755,7 @@ async function main(): Promise<void> {
     oracle,
     holder,
     otherWallet,
+    ercRef,
     xochiSdk: sdk,
     issuer: issuerOrigin,
     issuerRef: cfg.issuerRef,
