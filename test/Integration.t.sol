@@ -87,6 +87,10 @@ contract IntegrationTest is Test {
     /// @dev Generated HonkVerifier error for a proof whose transcript does not match its inputs.
     bytes4 internal constant SUMCHECK_FAILED = bytes4(keccak256("SumcheckFailed()"));
 
+    /// @dev Generated HonkVerifier error for a proof whose length does not match its LOG_N.
+    bytes4 internal constant PROOF_LENGTH_WRONG_WITH_LOG_N =
+        bytes4(keccak256("ProofLengthWrongWithLogN(uint256,uint256,uint256)"));
+
     function _defaultProviders() internal pure returns (uint256[] memory ps) {
         ps = new uint256[](1);
         ps[0] = 1;
@@ -350,12 +354,14 @@ contract IntegrationTest is Test {
     function test_realProof_compliance_corruptedProofFails() public {
         (bytes memory proof, bytes memory publicInputs) = _loadFixture("compliance");
 
-        // Corrupt one byte of the proof
-        proof[42] = proof[42] ^ 0xff;
+        // Flip the low bit of the first sumcheck univariate (bb 6.0.0 layout: 8 pairing-point
+        // limbs, 10 G1 commitments, libraSum, then the univariates at byte 928). The word stays
+        // canonical, so the proof passes every encoding check and fails in the sumcheck.
+        uint256 lastByteOfFirstUnivariate = 8 * 32 + 10 * 64 + 32 + 31;
+        proof[lastByteOfFirstUnivariate] = proof[lastByteOfFirstUnivariate] ^ 0x01;
 
-        // Corrupted proof should revert (verifier reverts on invalid proofs)
         vm.prank(FIXTURE_SUBMITTER);
-        vm.expectRevert();
+        vm.expectRevert(SUMCHECK_FAILED);
         oracle.submitCompliance(0, ProofTypes.COMPLIANCE, proof, publicInputs, FIXTURE_PROVIDER_SET_HASH);
     }
 
@@ -1024,20 +1030,36 @@ contract IntegrationTest is Test {
         } catch { /* revert from VK mismatch / sumcheck failure is acceptable */ }
     }
 
-    function test_crossType_membershipProof_rejectedByNonMembershipVerifier() public {
-        (bytes memory membershipProof,) = _loadFixture("membership");
-        (, bytes memory nonMembershipInputs) = _loadFixture("non_membership");
+    /// @dev compliance and membership share LOG_N 15 (8,384-byte proofs), so a compliance
+    ///      proof clears the membership verifier's length checks and is refused by the
+    ///      sumcheck: the VKs differ, not just the sizes.
+    function test_crossType_complianceProof_rejectedByMembershipVerifier() public {
+        (bytes memory complianceProof,) = _loadFixture("compliance");
+        (bytes memory membershipProof, bytes memory membershipInputs) = _loadFixture("membership");
+        assertEq(complianceProof.length, membershipProof.length, "fixtures no longer share LOG_N");
 
-        try verifier.verifyProof(ProofTypes.NON_MEMBERSHIP, membershipProof, nonMembershipInputs) returns (bool valid) {
-            assertFalse(valid, "cross-type proof verified -- VK COLLISION");
-        } catch { /* revert acceptable */ }
+        vm.expectRevert(SUMCHECK_FAILED);
+        verifier.verifyProof(ProofTypes.MEMBERSHIP, complianceProof, membershipInputs);
+    }
+
+    /// @dev membership (LOG_N 15) and non_membership (LOG_N 16) differ in proof length, so
+    ///      the verifier refuses on length before any cryptography.
+    function test_crossType_membershipProof_rejectedByNonMembershipVerifier_onLength() public {
+        (bytes memory membershipProof,) = _loadFixture("membership");
+        (bytes memory nonMembershipProof, bytes memory nonMembershipInputs) = _loadFixture("non_membership");
+
+        vm.expectRevert(
+            abi.encodeWithSelector(PROOF_LENGTH_WRONG_WITH_LOG_N, 16, membershipProof.length, nonMembershipProof.length)
+        );
+        verifier.verifyProof(ProofTypes.NON_MEMBERSHIP, membershipProof, nonMembershipInputs);
     }
 
     // -------------------------------------------------------------------------
     // Verifier flat-count vs logical count invariant
     //
-    // bb-generated verifiers expose NUMBER_OF_PUBLIC_INPUTS which includes 16
-    // pairing-point inputs the prover supplies in the proof itself. The
+    // bb-generated verifiers expose NUMBER_OF_PUBLIC_INPUTS which includes the
+    // PAIRING_POINTS_SIZE (8 with bb 6.0.0) pairing-point inputs the prover
+    // supplies in the proof itself. The
     // ProofTypes library only knows about the LOGICAL public inputs (the
     // semantic fields the circuit declares as `pub`). The integration must
     // ensure: NUMBER_OF_PUBLIC_INPUTS - PAIRING_POINTS_SIZE == logicalCount.

@@ -18,27 +18,22 @@ Usage: build-manifest.py [project-root] [output-path]
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 import subprocess
 import sys
 from pathlib import Path
 
-DEPLOYED = {
-    "ERC8262Oracle.sol": "ERC8262Oracle",
-    "ERC8262Verifier.sol": "ERC8262Verifier",
-    "SettlementRegistry.sol": "SettlementRegistry",
-    "Timelock.sol": "Timelock",
-    "compliance_verifier.sol": "ComplianceVerifier",
-    "risk_score_verifier.sol": "RiskScoreVerifier",
-    "pattern_verifier.sol": "PatternVerifier",
-    "attestation_verifier.sol": "AttestationVerifier",
-    "membership_verifier.sol": "MembershipVerifier",
-    "non_membership_verifier.sol": "NonMembershipVerifier",
-    "compliance_signed_verifier.sol": "ComplianceSignedVerifier",
-    "risk_score_signed_verifier.sol": "RiskScoreSignedVerifier",
-    "compliance_multi_signed_verifier.sol": "ComplianceMultiSignedVerifier",
-}
+def deployed_contracts(root: Path) -> list[tuple[str, str]]:
+    """The contracts script/ deploys, derived the same way the size gate derives them."""
+    spec = importlib.util.spec_from_file_location("size_gate", Path(__file__).with_name("size-gate.py"))
+    size_gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(size_gate)
+    contracts, unknown = size_gate.deployed_contracts(root)
+    if unknown:
+        raise SystemExit(f"script/ deploys contracts no source defines: {', '.join(unknown)}")
+    return contracts
 
 LINK_PLACEHOLDER_RE = re.compile(r"__\$[0-9a-f]{34}\$__")
 VK_HASH_RE = re.compile(r"^uint256 constant VK_HASH = (0x[0-9a-fA-F]{64});", re.MULTILINE)
@@ -96,7 +91,7 @@ def main() -> int:
     output = Path(sys.argv[2]) if len(sys.argv) > 2 else root / "docs" / "audit" / "build-manifest.json"
     manifest = {
         "toolchain": toolchain(root),
-        "contracts": {c: contract_entry(root, s, c) for s, c in DEPLOYED.items()},
+        "contracts": {c: contract_entry(root, s, c) for s, c in deployed_contracts(root)},
     }
     output.write_text(json.dumps(manifest, indent=2) + "\n")
     print(f"wrote {output.relative_to(root) if output.is_relative_to(root) else output}")

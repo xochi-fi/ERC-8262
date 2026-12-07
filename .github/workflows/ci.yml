@@ -9,7 +9,9 @@ on:
 env:
   FOUNDRY_PROFILE: ci
   NARGO_VERSION: 1.0.0
-  BB_VERSION: 6.0.0
+  # sha256 of noir-x86_64-unknown-linux-gnu.tar.gz for NARGO_VERSION (the release's published
+  # asset digest); bump both together. bb is not installed in CI (.tool-versions pins it locally).
+  NARGO_SHA256: a62f5b44a6db8ca8f0c20f841aa788ea56776e5aaf2ebd672c02dcf397901264
   # .gas-snapshot is version-sensitive: floating `stable` broke `forge snapshot --check`.
   FOUNDRY_VERSION: v1.5.1
 
@@ -115,6 +117,7 @@ jobs:
         uses: ./.github/actions/install-nargo
         with:
           version: ${{ env.NARGO_VERSION }}
+          sha256: ${{ env.NARGO_SHA256 }}
 
       - name: Run circuit tests
         run: cd circuits && nargo test --workspace
@@ -146,6 +149,7 @@ jobs:
         uses: ./.github/actions/install-nargo
         with:
           version: ${{ env.NARGO_VERSION }}
+          sha256: ${{ env.NARGO_SHA256 }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -211,6 +215,7 @@ jobs:
         uses: ./.github/actions/install-nargo
         with:
           version: ${{ env.NARGO_VERSION }}
+          sha256: ${{ env.NARGO_SHA256 }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4

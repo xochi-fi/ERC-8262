@@ -1,17 +1,27 @@
 name: Install nargo
-description: Install a nargo release and put it on PATH for later steps
+description: Install a nargo release, verified against a pinned sha256, and put it on PATH for later steps
 inputs:
   version:
     description: nargo version, without the leading "v" (the workflow's NARGO_VERSION)
+    required: true
+  sha256:
+    description: sha256 of noir-x86_64-unknown-linux-gnu.tar.gz for that version (the workflow's NARGO_SHA256)
     required: true
 runs:
   using: composite
   steps:
     - shell: bash
+      env:
+        NARGO_VERSION: ${{ inputs.version }}
+        NARGO_SHA256: ${{ inputs.sha256 }}
       run: |
+        set -euo pipefail
         mkdir -p "$HOME/.nargo/bin"
         # Releases ship as noir-<target>.tar.gz (nargo-<target> before 1.0.0); nargo is at its root.
-        curl -fL "https://github.com/noir-lang/noir/releases/download/v${{ inputs.version }}/noir-x86_64-unknown-linux-gnu.tar.gz" \
-          | tar xz -C "$HOME/.nargo/bin"
+        tarball="$RUNNER_TEMP/noir-x86_64-unknown-linux-gnu.tar.gz"
+        curl -fsSL -o "$tarball" \
+          "https://github.com/noir-lang/noir/releases/download/v${NARGO_VERSION}/noir-x86_64-unknown-linux-gnu.tar.gz"
+        printf '%s  %s\n' "$NARGO_SHA256" "$tarball" | sha256sum --check --strict
+        tar xzf "$tarball" -C "$HOME/.nargo/bin"
         echo "$HOME/.nargo/bin" >> "$GITHUB_PATH"
         "$HOME/.nargo/bin/nargo" --version

@@ -16,7 +16,7 @@ the owner kept as specified. The freeze itself is described in
 
 ## Build
 
-One compiler setting for every contract; there are no per-file profiles.
+One compiler setting for every contract; there are no per-file profiles. Why not `via_ir`, and what runs 50 costs: [`compiler-settings.md`](compiler-settings.md).
 
 | Setting | Value |
 | ------- | ----- |

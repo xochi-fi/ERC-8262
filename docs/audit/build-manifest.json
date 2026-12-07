@@ -56,129 +56,6 @@
       "runtimeSize": 2821,
       "runtimeKeccak": "0x53053a708723e4b0f511e628b05883f94f658dfce11b3febad06688dc93b285d"
     },
-    "ComplianceVerifier": {
-      "source": "src/generated/compliance_verifier.sol",
-      "compiler": {
-        "solc": "0.8.28+commit.7893614a",
-        "evmVersion": "cancun",
-        "optimizer": true,
-        "optimizerRuns": 50,
-        "viaIR": false
-      },
-      "runtimeSize": 17496,
-      "runtimeKeccak": "0x23eaf6d12742b263dc793881d1a5b9bc4095cd3fb27d5a7d3d497a59045736a8",
-      "vkHash": "0x285b5b797521324b9d1a9b3479db2f13b29dae2902475620f58d4cb35c9eeb80",
-      "linkedLibraries": {
-        "RelationsLib": {
-          "source": "src/generated/compliance_verifier.sol",
-          "compiler": {
-            "solc": "0.8.28+commit.7893614a",
-            "evmVersion": "cancun",
-            "optimizer": true,
-            "optimizerRuns": 50,
-            "viaIR": false
-          },
-          "runtimeSize": 8254,
-          "runtimeKeccak": "0x1e5706f6921b03909083e23131b4918c26a791a15f17f91635eea58c8509c594",
-          "vkHash": "0x285b5b797521324b9d1a9b3479db2f13b29dae2902475620f58d4cb35c9eeb80"
-        },
-        "ZKTranscriptLib": {
-          "source": "src/generated/compliance_verifier.sol",
-          "compiler": {
-            "solc": "0.8.28+commit.7893614a",
-            "evmVersion": "cancun",
-            "optimizer": true,
-            "optimizerRuns": 50,
-            "viaIR": false
-          },
-          "runtimeSize": 6049,
-          "runtimeKeccak": "0x5306a3bc40e64200e0e33e8e2c22e3cca01e620dc0f089749728625f6b4ea876",
-          "vkHash": "0x285b5b797521324b9d1a9b3479db2f13b29dae2902475620f58d4cb35c9eeb80"
-        }
-      }
-    },
-    "RiskScoreVerifier": {
-      "source": "src/generated/risk_score_verifier.sol",
-      "compiler": {
-        "solc": "0.8.28+commit.7893614a",
-        "evmVersion": "cancun",
-        "optimizer": true,
-        "optimizerRuns": 50,
-        "viaIR": false
-      },
-      "runtimeSize": 17496,
-      "runtimeKeccak": "0xca30f6374caec0c84b8871b96e50932cdd59d96a72d10d8939db996bf32531a7",
-      "vkHash": "0x0683edc56d8728c959653815ded08388cf176c7f1c175e034d118367ccd53c02",
-      "linkedLibraries": {
-        "RelationsLib": {
-          "source": "src/generated/risk_score_verifier.sol",
-          "compiler": {
-            "solc": "0.8.28+commit.7893614a",
-            "evmVersion": "cancun",
-            "optimizer": true,
-            "optimizerRuns": 50,
-            "viaIR": false
-          },
-          "runtimeSize": 8254,
-          "runtimeKeccak": "0x0cdccd415226ee99d6814666e97adecef25f86361e917ca2d83e4eb2a0717600",
-          "vkHash": "0x0683edc56d8728c959653815ded08388cf176c7f1c175e034d118367ccd53c02"
-        },
-        "ZKTranscriptLib": {
-          "source": "src/generated/risk_score_verifier.sol",
-          "compiler": {
-            "solc": "0.8.28+commit.7893614a",
-            "evmVersion": "cancun",
-            "optimizer": true,
-            "optimizerRuns": 50,
-            "viaIR": false
-          },
-          "runtimeSize": 6049,
-          "runtimeKeccak": "0x158c9dc8f0f3aa994305f7d8180ceba97ddfcaffbb488d094eb2a271ede3002b",
-          "vkHash": "0x0683edc56d8728c959653815ded08388cf176c7f1c175e034d118367ccd53c02"
-        }
-      }
-    },
-    "PatternVerifier": {
-      "source": "src/generated/pattern_verifier.sol",
-      "compiler": {
-        "solc": "0.8.28+commit.7893614a",
-        "evmVersion": "cancun",
-        "optimizer": true,
-        "optimizerRuns": 50,
-        "viaIR": false
-      },
-      "runtimeSize": 17496,
-      "runtimeKeccak": "0x4ec636ddf10dd3fa4370022fea0b1fbeac66019497c39e0290b732ff895887b3",
-      "vkHash": "0x2127131fc0d3c1e7bfaa09e9e3fc17d55650ff77ab2ee730e421952f7eaa9d97",
-      "linkedLibraries": {
-        "RelationsLib": {
-          "source": "src/generated/pattern_verifier.sol",
-          "compiler": {
-            "solc": "0.8.28+commit.7893614a",
-            "evmVersion": "cancun",
-            "optimizer": true,
-            "optimizerRuns": 50,
-            "viaIR": false
-          },
-          "runtimeSize": 8254,
-          "runtimeKeccak": "0x82c7f6502ca05326ab5da6661535bed36a4ec4fe75d88a6023636fed7e7856f5",
-          "vkHash": "0x2127131fc0d3c1e7bfaa09e9e3fc17d55650ff77ab2ee730e421952f7eaa9d97"
-        },
-        "ZKTranscriptLib": {
-          "source": "src/generated/pattern_verifier.sol",
-          "compiler": {
-            "solc": "0.8.28+commit.7893614a",
-            "evmVersion": "cancun",
-            "optimizer": true,
-            "optimizerRuns": 50,
-            "viaIR": false
-          },
-          "runtimeSize": 6049,
-          "runtimeKeccak": "0xda6abf9dfe65a3db570548c1d3bbe33878e2b3dfaeb3cee75d6d8e788f2eab64",
-          "vkHash": "0x2127131fc0d3c1e7bfaa09e9e3fc17d55650ff77ab2ee730e421952f7eaa9d97"
-        }
-      }
-    },
     "AttestationVerifier": {
       "source": "src/generated/attestation_verifier.sol",
       "compiler": {
@@ -217,6 +94,129 @@
           "runtimeSize": 6049,
           "runtimeKeccak": "0x6463c862998d8e8fc406af37a474db1a3f7e7123654ca3c3e178e4c21ff39a4e",
           "vkHash": "0x23ecbe76fd2135abe527e41dc66b43b868cab985464bd8c6696a3c45087674fe"
+        }
+      }
+    },
+    "ComplianceMultiSignedVerifier": {
+      "source": "src/generated/compliance_multi_signed_verifier.sol",
+      "compiler": {
+        "solc": "0.8.28+commit.7893614a",
+        "evmVersion": "cancun",
+        "optimizer": true,
+        "optimizerRuns": 50,
+        "viaIR": false
+      },
+      "runtimeSize": 17560,
+      "runtimeKeccak": "0x310d4742241de989a29706ff2a4e52e9c014636923ce40fc18f1d7d5bf4a8ce9",
+      "vkHash": "0x2f0b149ba3de848756e5c277ec7c003a1f2c399b4b75b063f07aa0f04c99cd34",
+      "linkedLibraries": {
+        "RelationsLib": {
+          "source": "src/generated/compliance_multi_signed_verifier.sol",
+          "compiler": {
+            "solc": "0.8.28+commit.7893614a",
+            "evmVersion": "cancun",
+            "optimizer": true,
+            "optimizerRuns": 50,
+            "viaIR": false
+          },
+          "runtimeSize": 8254,
+          "runtimeKeccak": "0xcee5aa806c489091f698afcbd5e4cbe9a6dcf757a3ca058597e54c3a1c74f6fd",
+          "vkHash": "0x2f0b149ba3de848756e5c277ec7c003a1f2c399b4b75b063f07aa0f04c99cd34"
+        },
+        "ZKTranscriptLib": {
+          "source": "src/generated/compliance_multi_signed_verifier.sol",
+          "compiler": {
+            "solc": "0.8.28+commit.7893614a",
+            "evmVersion": "cancun",
+            "optimizer": true,
+            "optimizerRuns": 50,
+            "viaIR": false
+          },
+          "runtimeSize": 6049,
+          "runtimeKeccak": "0x10ca5dc77c08b505a0b7b483f97288e96ccb125210caefa3066abfec6a459203",
+          "vkHash": "0x2f0b149ba3de848756e5c277ec7c003a1f2c399b4b75b063f07aa0f04c99cd34"
+        }
+      }
+    },
+    "ComplianceSignedVerifier": {
+      "source": "src/generated/compliance_signed_verifier.sol",
+      "compiler": {
+        "solc": "0.8.28+commit.7893614a",
+        "evmVersion": "cancun",
+        "optimizer": true,
+        "optimizerRuns": 50,
+        "viaIR": false
+      },
+      "runtimeSize": 17560,
+      "runtimeKeccak": "0xcccadbd68859d22957cf9ec69eb69d84a5f3dcb3c3293a91bcdb5f6ce58d42dd",
+      "vkHash": "0x1f15616ad96350103ea5cf3d9c336cb5c9b5d661a9fb9a5afd439bfe89d1e342",
+      "linkedLibraries": {
+        "RelationsLib": {
+          "source": "src/generated/compliance_signed_verifier.sol",
+          "compiler": {
+            "solc": "0.8.28+commit.7893614a",
+            "evmVersion": "cancun",
+            "optimizer": true,
+            "optimizerRuns": 50,
+            "viaIR": false
+          },
+          "runtimeSize": 8254,
+          "runtimeKeccak": "0xd473566fd934e216f235b4f13549673ec2d5303063953d93fce7bf879ee6dcde",
+          "vkHash": "0x1f15616ad96350103ea5cf3d9c336cb5c9b5d661a9fb9a5afd439bfe89d1e342"
+        },
+        "ZKTranscriptLib": {
+          "source": "src/generated/compliance_signed_verifier.sol",
+          "compiler": {
+            "solc": "0.8.28+commit.7893614a",
+            "evmVersion": "cancun",
+            "optimizer": true,
+            "optimizerRuns": 50,
+            "viaIR": false
+          },
+          "runtimeSize": 6049,
+          "runtimeKeccak": "0x39d38abb8386aa26419a90d15c47a41058c16d515dcea19b2d981cac54889899",
+          "vkHash": "0x1f15616ad96350103ea5cf3d9c336cb5c9b5d661a9fb9a5afd439bfe89d1e342"
+        }
+      }
+    },
+    "ComplianceVerifier": {
+      "source": "src/generated/compliance_verifier.sol",
+      "compiler": {
+        "solc": "0.8.28+commit.7893614a",
+        "evmVersion": "cancun",
+        "optimizer": true,
+        "optimizerRuns": 50,
+        "viaIR": false
+      },
+      "runtimeSize": 17496,
+      "runtimeKeccak": "0x23eaf6d12742b263dc793881d1a5b9bc4095cd3fb27d5a7d3d497a59045736a8",
+      "vkHash": "0x285b5b797521324b9d1a9b3479db2f13b29dae2902475620f58d4cb35c9eeb80",
+      "linkedLibraries": {
+        "RelationsLib": {
+          "source": "src/generated/compliance_verifier.sol",
+          "compiler": {
+            "solc": "0.8.28+commit.7893614a",
+            "evmVersion": "cancun",
+            "optimizer": true,
+            "optimizerRuns": 50,
+            "viaIR": false
+          },
+          "runtimeSize": 8254,
+          "runtimeKeccak": "0x1e5706f6921b03909083e23131b4918c26a791a15f17f91635eea58c8509c594",
+          "vkHash": "0x285b5b797521324b9d1a9b3479db2f13b29dae2902475620f58d4cb35c9eeb80"
+        },
+        "ZKTranscriptLib": {
+          "source": "src/generated/compliance_verifier.sol",
+          "compiler": {
+            "solc": "0.8.28+commit.7893614a",
+            "evmVersion": "cancun",
+            "optimizer": true,
+            "optimizerRuns": 50,
+            "viaIR": false
+          },
+          "runtimeSize": 6049,
+          "runtimeKeccak": "0x5306a3bc40e64200e0e33e8e2c22e3cca01e620dc0f089749728625f6b4ea876",
+          "vkHash": "0x285b5b797521324b9d1a9b3479db2f13b29dae2902475620f58d4cb35c9eeb80"
         }
       }
     },
@@ -302,8 +302,8 @@
         }
       }
     },
-    "ComplianceSignedVerifier": {
-      "source": "src/generated/compliance_signed_verifier.sol",
+    "PatternVerifier": {
+      "source": "src/generated/pattern_verifier.sol",
       "compiler": {
         "solc": "0.8.28+commit.7893614a",
         "evmVersion": "cancun",
@@ -311,12 +311,12 @@
         "optimizerRuns": 50,
         "viaIR": false
       },
-      "runtimeSize": 17560,
-      "runtimeKeccak": "0xcccadbd68859d22957cf9ec69eb69d84a5f3dcb3c3293a91bcdb5f6ce58d42dd",
-      "vkHash": "0x1f15616ad96350103ea5cf3d9c336cb5c9b5d661a9fb9a5afd439bfe89d1e342",
+      "runtimeSize": 17496,
+      "runtimeKeccak": "0x4ec636ddf10dd3fa4370022fea0b1fbeac66019497c39e0290b732ff895887b3",
+      "vkHash": "0x2127131fc0d3c1e7bfaa09e9e3fc17d55650ff77ab2ee730e421952f7eaa9d97",
       "linkedLibraries": {
         "RelationsLib": {
-          "source": "src/generated/compliance_signed_verifier.sol",
+          "source": "src/generated/pattern_verifier.sol",
           "compiler": {
             "solc": "0.8.28+commit.7893614a",
             "evmVersion": "cancun",
@@ -325,11 +325,11 @@
             "viaIR": false
           },
           "runtimeSize": 8254,
-          "runtimeKeccak": "0xd473566fd934e216f235b4f13549673ec2d5303063953d93fce7bf879ee6dcde",
-          "vkHash": "0x1f15616ad96350103ea5cf3d9c336cb5c9b5d661a9fb9a5afd439bfe89d1e342"
+          "runtimeKeccak": "0x82c7f6502ca05326ab5da6661535bed36a4ec4fe75d88a6023636fed7e7856f5",
+          "vkHash": "0x2127131fc0d3c1e7bfaa09e9e3fc17d55650ff77ab2ee730e421952f7eaa9d97"
         },
         "ZKTranscriptLib": {
-          "source": "src/generated/compliance_signed_verifier.sol",
+          "source": "src/generated/pattern_verifier.sol",
           "compiler": {
             "solc": "0.8.28+commit.7893614a",
             "evmVersion": "cancun",
@@ -338,8 +338,8 @@
             "viaIR": false
           },
           "runtimeSize": 6049,
-          "runtimeKeccak": "0x39d38abb8386aa26419a90d15c47a41058c16d515dcea19b2d981cac54889899",
-          "vkHash": "0x1f15616ad96350103ea5cf3d9c336cb5c9b5d661a9fb9a5afd439bfe89d1e342"
+          "runtimeKeccak": "0xda6abf9dfe65a3db570548c1d3bbe33878e2b3dfaeb3cee75d6d8e788f2eab64",
+          "vkHash": "0x2127131fc0d3c1e7bfaa09e9e3fc17d55650ff77ab2ee730e421952f7eaa9d97"
         }
       }
     },
@@ -384,8 +384,8 @@
         }
       }
     },
-    "ComplianceMultiSignedVerifier": {
-      "source": "src/generated/compliance_multi_signed_verifier.sol",
+    "RiskScoreVerifier": {
+      "source": "src/generated/risk_score_verifier.sol",
       "compiler": {
         "solc": "0.8.28+commit.7893614a",
         "evmVersion": "cancun",
@@ -393,12 +393,12 @@
         "optimizerRuns": 50,
         "viaIR": false
       },
-      "runtimeSize": 17560,
-      "runtimeKeccak": "0x310d4742241de989a29706ff2a4e52e9c014636923ce40fc18f1d7d5bf4a8ce9",
-      "vkHash": "0x2f0b149ba3de848756e5c277ec7c003a1f2c399b4b75b063f07aa0f04c99cd34",
+      "runtimeSize": 17496,
+      "runtimeKeccak": "0xca30f6374caec0c84b8871b96e50932cdd59d96a72d10d8939db996bf32531a7",
+      "vkHash": "0x0683edc56d8728c959653815ded08388cf176c7f1c175e034d118367ccd53c02",
       "linkedLibraries": {
         "RelationsLib": {
-          "source": "src/generated/compliance_multi_signed_verifier.sol",
+          "source": "src/generated/risk_score_verifier.sol",
           "compiler": {
             "solc": "0.8.28+commit.7893614a",
             "evmVersion": "cancun",
@@ -407,11 +407,11 @@
             "viaIR": false
           },
           "runtimeSize": 8254,
-          "runtimeKeccak": "0xcee5aa806c489091f698afcbd5e4cbe9a6dcf757a3ca058597e54c3a1c74f6fd",
-          "vkHash": "0x2f0b149ba3de848756e5c277ec7c003a1f2c399b4b75b063f07aa0f04c99cd34"
+          "runtimeKeccak": "0x0cdccd415226ee99d6814666e97adecef25f86361e917ca2d83e4eb2a0717600",
+          "vkHash": "0x0683edc56d8728c959653815ded08388cf176c7f1c175e034d118367ccd53c02"
         },
         "ZKTranscriptLib": {
-          "source": "src/generated/compliance_multi_signed_verifier.sol",
+          "source": "src/generated/risk_score_verifier.sol",
           "compiler": {
             "solc": "0.8.28+commit.7893614a",
             "evmVersion": "cancun",
@@ -420,8 +420,8 @@
             "viaIR": false
           },
           "runtimeSize": 6049,
-          "runtimeKeccak": "0x10ca5dc77c08b505a0b7b483f97288e96ccb125210caefa3066abfec6a459203",
-          "vkHash": "0x2f0b149ba3de848756e5c277ec7c003a1f2c399b4b75b063f07aa0f04c99cd34"
+          "runtimeKeccak": "0x158c9dc8f0f3aa994305f7d8180ceba97ddfcaffbb488d094eb2a271ede3002b",
+          "vkHash": "0x0683edc56d8728c959653815ded08388cf176c7f1c175e034d118367ccd53c02"
         }
       }
     }

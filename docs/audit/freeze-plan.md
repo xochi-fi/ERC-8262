@@ -69,29 +69,38 @@ The runtime is 24,465 B, 111 B under EIP-170. Measured options:
 - `via_ir` gives 5,340 B.
 
 **Outcome (toolchain-bump PR): `optimizer_runs` 50 for every contract, not
-`via_ir`.** The Oracle is 24,317 B (259 B margin). `via_ir` for the Oracle only was
-built and measured, and it failed both tests:
+`via_ir`.** The Oracle is 24,317 B (259 B margin). Method and full figures are in
+[`compiler-settings.md`](compiler-settings.md). `via_ir` for the Oracle only was
+built and measured on the same tree, and it failed on two counts:
 
-- A per-file `compilation_restrictions` entry also applies to every file that imports
-  the Oracle. `script/lib/DeployLogic.sol` and the Oracle tests import it, so they
-  and everything they `new` were compiled via IR: every verifier, the router, the
-  Timelock and SettlementRegistry. The deploy script would have shipped every
-  contract via IR while `out/` held legacy artifacts for most of them.
-- Gas: 0x07/0x09 `submitCompliance` fell by about 6%. But 30 of the Oracle's 76
-  functions grew by more than 5% at the median (gas report, same toolchain):
-  `hasRole` and `getProofType` +25%, constant getters +40-70%. 128 snapshot entries
-  grew by more than 5%.
+- **It spreads.** A per-file `compilation_restrictions` entry also applies to every
+  file that imports the Oracle. That is 71 files, including `Deploy.s.sol`,
+  `DeployLogic.sol`, every file in `src/` and 15 tests. The `Deploy` artifact
+  embeds the via-IR initcode of every verifier, the router, the Timelock and the
+  Oracle, while `out/` held legacy artifacts for most of them.
+- **Gas** (forge gas report, per-function median, via_ir vs runs 200): 30 of the
+  Oracle's 76 called functions grew by more than 5%. Examples: `hasRole` and
+  `getProofType` +25%, constant getters +42-72%. `submitCompliance` moved -0.46%.
 
-Against today's snapshot, runs 50 moves 0x07 `submitCompliance` by -0.06% and 0x09
-by +0.01%. Four snapshot entries grow by more than 5%, all
-`JurisdictionThresholdParity` library calls (+66 gas each). In the Oracle gas report
-two functions grow by more than 5%: `supportsInterface` (+108 gas) and
-`lastProofTimestamp` (+156 gas). The verifiers are 17.5 KB at runs 50 (7 KB
-margin), so one setting covers everything, and the artifacts in `out/` are the
-bytecode the deploy script ships.
+runs 50 vs runs 200 on the same tree (`make snapshot` both ways):
+
+- 0x07 and 0x09 real-proof submits: +0.21% and +0.20%.
+- Largest `ERC8262OracleTest` entry: +1.95%.
+- Over +5%: only the four `JurisdictionThresholdParity` library calls (+66 gas each).
+- Verification-heavy entries rise +2.5-3.1%, because the verifiers are at runs 50 too.
+
+Against main (bb 4, runs 200), which mixes the toolchain and the setting:
+
+- 0x07 submit -0.06%; 0x09 submit +0.01%.
+- The three `CheckVerifierArity` entries that run real verifiers: +22-25%, from the
+  bb 6 verifiers (+18.5-21.4% already at runs 200), not from runs.
+
+The verifiers are 17.5 KB at runs 50 (7 KB margin), so one setting covers
+everything, and the artifacts in `out/` are the bytecode the deploy script ships.
 
 The original recommendation, kept for the record: `via_ir` for the Oracle only.
-Under `via_ir` a verifier is 28.1 KB, so the setting cannot apply globally. It
+Under `via_ir` a verifier is 28.1 KB with the bb 4 template (18.3 KB with bb 6),
+so the setting cannot apply globally. It
 implies:
 
 - **Build:** a per-file profile in `foundry.toml`
