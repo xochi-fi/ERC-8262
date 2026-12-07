@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-ERC-8262: a standard for zero-knowledge compliance proofs on Ethereum. Users prove AML/sanctions compliance without revealing transaction data. Regulators verify a ZK proof, never see the trade.
+ERC-8262: a standard for zero-knowledge compliance proofs on Ethereum. Users prove AML/sanctions compliance with a ZK proof. A verifier checks the proof and learns only the answer. What an operator stores and discloses off-chain is outside this standard.
 
 - ERC PR: https://github.com/ethereum/ERCs/pull/1747
 - Discussion: https://ethereum-magicians.org/t/erc-8262-zero-knowledge-compliance-oracle/28543
@@ -115,7 +115,7 @@ Per-jurisdiction policy: `JurisdictionConfig.requireSignedSignals(uint8)` return
 
 Admin functions: `registerProviderSetHash`, `revokeProviderSetHash`, `registerMerkleRoot`, `revokeMerkleRoot`, `registerReportingThreshold`, `revokeReportingThreshold`, `revokeConfig`, `updateProviderConfig`, `setProviderPublisher`, `setCredentialSigner`, `publishCredentialRoot` (publisher), `revokeCredentialRoot`, `registerSignerPubkeyHash`, `revokeSignerPubkeyHash`.
 
-Verifier rotation: nothing on-chain checks a candidate verifier's public-input count (`setVerifierInitial` / `proposeVerifier` check code, codehash and revocation). Run `script/CheckVerifierArity.s.sol` against the candidate (with `VERIFIER_ROUTER`, so the live verifier's count is the reference) before proposing it; see README "A public-input layout change requires a full redeploy".
+Verifier rotation: nothing on-chain checks a candidate verifier's public-input count (`setVerifierInitial` / `proposeVerifier` check code, codehash and revocation). Run `script/CheckVerifierArity.s.sol` against the candidate (with `VERIFIER_ROUTER`, so the live verifier's count is the reference) before proposing it; see `docs/DEPLOYMENT.md` "A public-input layout change requires a full redeploy".
 
 ## TypeScript SDK Test
 

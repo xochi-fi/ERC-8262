@@ -39,8 +39,8 @@ contract LengthReporterThenOtherError {
 }
 
 /// @dev The pre-proposal check refuses a generated verifier whose public-input count differs
-///      from `ProofTypes.expectedPublicInputCount` or from the router's live verifier (README
-///      "A public-input layout change requires a full redeploy").
+///      from `ProofTypes.expectedPublicInputCount` or from the router's live verifier
+///      (docs/DEPLOYMENT.md "A public-input layout change requires a full redeploy").
 contract CheckVerifierArityTest is Test {
     CheckVerifierArity internal checker;
     ERC8262Verifier internal router;

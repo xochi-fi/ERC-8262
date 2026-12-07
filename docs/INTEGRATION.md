@@ -1,0 +1,90 @@
+# Integration
+
+How a proof gets from a client to an attestation, the submission errors integrators hit first, retroactive flagging, and the SettlementRegistry. The normative rules are in [ERC-8262.md](../ERC-8262.md); this file does not restate them.
+
+## How it works
+
+```
+User's client fetches signed risk signals from screening providers
+  -> Computes risk score locally (deterministic formula, published weights)
+  -> Generates ZK proof (Noir circuit, UltraHonk backend) that:
+       - Signal values were used (hidden)
+       - Published weights were applied correctly (public config hash)
+       - Score meets jurisdiction threshold (boolean: yes/no)
+  -> Proof submitted on-chain to ERC8262Oracle
+  -> Oracle routes to the correct UltraHonk verifier via ERC8262Verifier
+  -> Attestation recorded on-chain (subject, jurisdiction, timestamp, proof hash)
+```
+
+The signed variants (0x07, 0x08) verify a secp256k1 ECDSA signature in-circuit over the screening payload, so a user cannot submit fabricated signal values. 0x09 extends this to an M-of-N quorum across up to 5 registered signers, with a runtime `threshold_m`. The `signer_pubkey_hash` public input is checked against an on-chain registry (`registerSignerPubkeyHash`), so a compromised provider key can be rotated without redeploying circuits.
+
+## Jurisdiction thresholds and policy
+
+Risk scores are in basis points (0-10000 = 0.00%-100.00%). The normative thresholds are in [ERC-8262.md §Jurisdiction Configuration](../ERC-8262.md#jurisdiction-configuration) and the acceptance rules in [§Jurisdiction Policy](../ERC-8262.md#jurisdiction-policy); the on-chain source of truth is [`src/libraries/JurisdictionConfig.sol`](../src/libraries/JurisdictionConfig.sol). In this implementation `JurisdictionConfig.requireSignedSignals` makes US (BSA), Singapore (MAS) and UAE (VARA) refuse unsigned proofs, and `minMultiProviderThreshold` (2 there) makes them refuse single-provider 0x01 and 0x07, so only 0x09 with M >= 2 serves them. EU (AMLD6) and UK (MLR) accept either.
+
+## Client-side proof generation
+
+Proofs are generated client-side using `@noir-lang/noir_js` and `@aztec-foundation/bb.js`:
+
+```typescript
+import { Noir } from "@noir-lang/noir_js";
+import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js";
+import circuit from "./circuits/compliance/target/compliance.json";
+
+const api = await Barretenberg.new();
+const noir = new Noir(circuit);
+const backend = new UltraHonkBackend(circuit.bytecode, api);
+
+// Private inputs never leave the client
+const inputs = {
+  signals: ["20", "30", "10", "0", "0", "0", "0", "0"],
+  weights: ["50", "30", "20", "0", "0", "0", "0", "0"],
+  weight_sum: "100",
+  provider_ids: ["1", "2", "3", "0", "0", "0", "0", "0"],
+  num_providers: "3",
+  // Public inputs
+  jurisdiction_id: "0", // EU
+  provider_set_hash: "0x...",
+  config_hash: "0x...",
+  timestamp: "1700000000",
+  meets_threshold: "1",
+};
+
+const { witness } = await noir.execute(inputs);
+const proof = await backend.generateProof(witness, { verifierTarget: "evm" });
+
+// Submit proof.proof and proof.publicInputs to ERC8262Oracle.submitCompliance()
+await api.destroy();
+```
+
+A higher-level SDK is available at [`@xochi/sdk`](https://github.com/xochi-fi/xochi-sdk) with typed input builders and automatic validation.
+
+## Submission errors integrators hit first
+
+Oracle custom errors; decode them from the revert data (the ABI is in `out/ERC8262Oracle.sol/ERC8262Oracle.json`).
+
+| Error | When | Fix |
+| ----- | ---- | --- |
+| `InvalidProviderSetHash(bytes32 configHash, bytes32 providerSetHash)` | The proof's (`config_hash`, `provider_set_hash`) pair is not registered (0x01, 0x02, 0x07, 0x08, 0x09) | Use a provider set the deployment lists (`providerConfig.providerSetHashes` in `deployments/<chainId>.json`), or have the REGISTRAR register it; check with `isValidProviderSetHash(configHash, providerSetHash)` |
+| `SignerProviderNotInConfig(uint256 providerId, bytes32 configHash)` | A signer of a 0x07, 0x08 or 0x09 proof belongs to a provider outside its config's expansion (`getProviderConfigExpansion(configHash)`) | Sign with keys of the config's providers |
+| `MultiProviderRequired(uint8 jurisdictionId, uint8 proofType, uint8 floor)` | COMPLIANCE_SIGNED (or COMPLIANCE) for a jurisdiction whose provider minimum is above 1 (US, SG, UAE) | Submit COMPLIANCE_MULTI_SIGNED (0x09) with `threshold_m >= floor` |
+| `SignedSignalsRequired(uint8 jurisdictionId, uint8 proofType)` | Unsigned COMPLIANCE / RISK_SCORE for US, SG or UAE | Use the signed variant (0x09 for compliance) |
+
+## Retroactive flagging
+
+Sanctions lists update continuously: an address clean at transaction time may be flagged 90 days later. Each compliance attestation records the provider set queried (`providerSetHash`), the clearing decision (`meetsThreshold`), a timestamp, and the proof hash, so a counterparty can retrieve the original attestation with `getHistoricalProof()` to show it could not have known ([ERC-8262.md §Retroactive Flagging](../ERC-8262.md#retroactive-flagging)).
+
+The record is not immutable: a GUARDIAN can invalidate an attestation (`invalidateAttestation`, emits `AttestationInvalidated`), for example after a key, config or root compromise. `getHistoricalProof()` ignores current validity; check `isAttestationValid()` (live) or `isAttestationRevoked()` (invalidated, ignoring expiry).
+
+## SettlementRegistry
+
+Standalone immutable contract that links split settlement proofs to a tradeId (XIP-1). When a large trade is split into sub-trades for privacy, the registry records each sub-trade's compliance proof and enforces an anti-structuring pattern proof at finalization.
+
+- No admin, no pause, no upgradability. The contract code is immutable.
+- References the Oracle via `getHistoricalProof()` to validate proof existence; historical lookups never expire, so the registry enforces freshness.
+- `recordSubSettlement` rejects any proof type other than COMPLIANCE / COMPLIANCE_SIGNED / COMPLIANCE_MULTI_SIGNED. Substituting a MEMBERSHIP, RISK_SCORE, ATTESTATION, or PATTERN attestation reverts with `NonComplianceProofType`.
+- Each leg's attestation must be unexpired at record time (`AttestationExpired`), recorded no earlier than `registerTrade` (`AttestationPredatesTrade`), and unique within the trade (`DuplicateSubSettlementProof`).
+- `expireTrade` sets `Settlement.expired`; only a successful `finalizeTrade` sets `finalized`.
+- `finalizeTrade` binds the pattern proof to the specific settlement: the PATTERN circuit's `settlement_root` public input must equal `computeSettlementRoot(tradeId)` (keccak commitment over the recorded sub-settlement hashes, reduced into the BN254 scalar field). The same pattern proof cannot finalize two trades (`_usedPatternProofs`). The proof's `timestamp` public input (index 7) must be no earlier than `registerTrade` (`PatternProofPredatesTrade`), so a pattern proof dated before the trade cannot finalize it even if submitted afterwards. The timestamp is prover-chosen, so this does not prove the proof was generated after registration. Legs are checked on their Oracle submission time instead, because the registry never sees leg public inputs.
+- PATTERN proofs are self-attested ([THREAT_MODEL.md](THREAT_MODEL.md#pattern-proofs-are-still-self-attested)); `finalizeTrade` inherits that gap.
+- Interface: `ISettlementRegistry`

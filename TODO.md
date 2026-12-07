@@ -141,7 +141,7 @@ Prerequisite: CI green.
 - [ ] Register initial merkle roots, reporting thresholds, signer pubkey hashes
 - [ ] Verify all contracts on Etherscan/Basescan
 - [ ] Smoke test: submit a real compliance proof on testnet (both unsigned and signed variants)
-- [ ] Document deployed addresses in README
+- [x] Document deployed addresses: README links `deployments/<chainId>.json` (no hard-coded address table)
 
 ### 2. Documentation site
 
