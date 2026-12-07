@@ -71,7 +71,9 @@ contract ERC8262OracleTest is OracleTestBase {
 
         vm.prank(alice);
         vm.expectEmit(true, true, true, true);
-        emit IERC8262Oracle.ComplianceVerified(alice, 0, true, expectedHash, block.timestamp + 24 hours, 0);
+        emit IERC8262Oracle.ComplianceVerified(
+            alice, 0, true, expectedHash, block.timestamp + 24 hours, 0, ProofTypes.COMPLIANCE
+        );
         oracle.submitCompliance(0, ProofTypes.COMPLIANCE, proof, publicInputs, DEFAULT_PROVIDER_SET_HASH);
     }
 
@@ -85,8 +87,22 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes32 expectedHash = oracle.computeProofHash(proof2, ProofTypes.COMPLIANCE);
         vm.prank(alice);
         vm.expectEmit(true, true, true, true);
-        emit IERC8262Oracle.ComplianceVerified(alice, 0, true, expectedHash, block.timestamp + 24 hours, firstExpiresAt);
+        emit IERC8262Oracle.ComplianceVerified(
+            alice, 0, true, expectedHash, block.timestamp + 24 hours, firstExpiresAt, ProofTypes.COMPLIANCE
+        );
         oracle.submitCompliance(0, ProofTypes.COMPLIANCE, proof2, _complianceInputs(), DEFAULT_PROVIDER_SET_HASH);
+    }
+
+    /// Indexers tell the types apart from the event alone.
+    function test_submitCompliance_emitsEvent_carriesProofType() public {
+        bytes memory proof = _uniqueProof();
+        bytes32 expectedHash = oracle.computeProofHash(proof, ProofTypes.RISK_SCORE);
+        vm.prank(alice);
+        vm.expectEmit(true, true, true, true, address(oracle));
+        emit IERC8262Oracle.ComplianceVerified(
+            alice, 0, true, expectedHash, block.timestamp + 24 hours, 0, ProofTypes.RISK_SCORE
+        );
+        oracle.submitCompliance(0, ProofTypes.RISK_SCORE, proof, _riskScoreInputs(INITIAL_CONFIG), bytes32(0));
     }
 
     function test_submitCompliance_revert_invalidJurisdiction() public {
@@ -2773,7 +2789,7 @@ contract ERC8262OracleTest is OracleTestBase {
 
         Vm.Log[] memory entries = vm.getRecordedLogs();
         uint256 complianceVerifiedCount;
-        bytes32 eventSig = keccak256("ComplianceVerified(address,uint8,bool,bytes32,uint256,uint256)");
+        bytes32 eventSig = keccak256("ComplianceVerified(address,uint8,bool,bytes32,uint256,uint256,uint8)");
         for (uint256 i; i < entries.length; i++) {
             if (entries[i].topics[0] == eventSig) {
                 complianceVerifiedCount++;
@@ -3423,6 +3439,11 @@ contract ERC8262OracleTest is OracleTestBase {
         assertTrue(oracle.supportsInterface(type(IERC8262Oracle).interfaceId));
     }
 
+    /// ERC-165 probes hardcode this value; a change to the interface must update it deliberately.
+    function test_interfaceId_pinned() public pure {
+        assertEq(type(IERC8262Oracle).interfaceId, bytes4(0x7eaed86a));
+    }
+
     function test_supportsInterface_erc165() public view {
         assertTrue(oracle.supportsInterface(type(IERC165).interfaceId));
     }
@@ -3476,7 +3497,10 @@ contract ERC8262OracleTest is OracleTestBase {
         IERC8262Oracle.ComplianceAttestation memory att = oracle.submitCompliance(
             0, ProofTypes.COMPLIANCE, _uniqueProof(), _complianceInputs(), DEFAULT_PROVIDER_SET_HASH
         );
+        assertTrue(oracle.isAttestationValid(att.proofHash));
 
+        vm.expectEmit(true, true, false, false, address(oracle));
+        emit IERC8262Oracle.AttestationInvalidated(att.proofHash, alice);
         vm.prank(owner);
         oracle.invalidateAttestation(att.proofHash);
 
@@ -3503,6 +3527,10 @@ contract ERC8262OracleTest is OracleTestBase {
         vm.prank(owner);
         vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.AttestationNotFound.selector, bytes32(uint256(1))));
         oracle.invalidateAttestation(bytes32(uint256(1)));
+    }
+
+    function test_isAttestationValid_unknownProof_returnsFalse() public view {
+        assertFalse(oracle.isAttestationValid(bytes32(uint256(1))));
     }
 
     /// Two keys held by one provider are one provider: they must not satisfy threshold_m = 2.
