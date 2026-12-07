@@ -24,6 +24,9 @@ change the registry, Oracle and pattern circuit, and a later round audits that d
 
 Boundary: the Oracle does not call the registry. The registry calls `IERC8262Oracle`
 and `ERC8262Oracle.isAttestationRevoked`. It must not reach mainnet before its audit.
+`deploySettlementRegistry` in `deployments/config/<chainId>.json` (absent = false, test
+chains only) gates our deploy only: anyone can CREATE2 the registry at its predicted
+address, so `deployments/<chainId>.json` is the only official address list.
 
 [#37]: https://github.com/xochi-fi/ERC-8262/issues/37
 [#38]: https://github.com/xochi-fi/ERC-8262/issues/38

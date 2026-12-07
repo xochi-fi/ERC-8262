@@ -5,11 +5,14 @@ The same deployment runs on Base Sepolia (`84532`) and Ethereum Sepolia
 comes from `deployments/config/<chainId>.json`, chosen by the RPC's
 `block.chainid`, and every key holder comes from env (`.env.example`). Mainnet
 is out of scope (ERC-8262#31); the dev-only signing path runs only on the
-allowlisted test chains `84532`, `11155111` and `31337`.
+allowlisted test chains `84532`, `11155111` and `31337`. SettlementRegistry deploys
+only where `deploySettlementRegistry` is true, which those test chains alone allow.
+That gates our deploy only: anyone can CREATE2 the registry at its predicted address,
+so `deployments/<chainId>.json` is the only official address list.
 
 | Script                                | Broadcasts as          | Does                                                                                   |
 | ------------------------------------- | ---------------------- | -------------------------------------------------------------------------------------- |
-| `script/Deploy.s.sol`                 | `DEPLOYER_ADDRESS`     | Router, Oracle, SettlementRegistry, 9 verifiers; grants roles; optional timelock. Refuses a dirty working tree |
+| `script/Deploy.s.sol`                 | `DEPLOYER_ADDRESS`     | Router, Oracle, SettlementRegistry (if `deploySettlementRegistry`), 9 verifiers; grants roles; optional timelock. Refuses a dirty working tree |
 | `script/RecordDeployment.s.sol`       | nothing (reads chain)  | Writes `deployments/<chainId>.json` from verified on-chain state: code at every CREATE2 address, wiring re-checked, providers only when all are registered |
 | `script/Bootstrap.s.sol`              | `REGISTRAR_ADDRESS`    | Per provider: publisher, credential signer, signer pubkey hash; reporting thresholds; optional merkle roots. Writes only to a fresh Oracle |
 | `script/PublishCredentialRoot.s.sol`  | provider publisher     | Publishes one credential root with a signature from the provider's credential signer  |
@@ -121,7 +124,7 @@ first (`set -a; source .env; set +a`).
    - `make deploy-dry-run` with the real role env exported: it runs Deploy,
      Bootstrap (with throwaway provider keys) and a dev-signed credential root
      against forks of both chains and prints every address. CREATE2 makes the
-     Router, Oracle, SettlementRegistry and verifier addresses equal to the real
+     Router, Oracle, verifier and (where deployed) SettlementRegistry addresses equal to the real
      ones when `DEPLOYER_ADDRESS` and the salt match, so the preview in
      `deployments/dry-run/<chainId>.json` is the deployment to expect. Start each
      provider daemon with `SIGNER_CHAIN_ID` and that predicted
@@ -471,7 +474,7 @@ answer the probes exactly as a bb-generated verifier does.
 
 A regenerated verifier with a different count (for example RISK_SCORE 8 -> 9
 and PATTERN 7 -> 8 in ERC-8262#33) needs a new Oracle, Verifier router and
-SettlementRegistry. The old Oracle's attestations, ratchets and registries do
+SettlementRegistry (if deployed). The old Oracle's attestations, ratchets and registries do
 not carry over: re-run `Bootstrap.s.sol`, point consumers at the new addresses,
 and have subjects re-attest. The SDK version that proves the new layout ships in
 lockstep (`@xochi/sdk` `PUBLIC_INPUT_COUNTS`).

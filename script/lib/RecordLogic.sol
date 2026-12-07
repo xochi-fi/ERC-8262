@@ -38,13 +38,18 @@ abstract contract RecordLogic is DeployLogic {
             )
         );
         _requireCode(address(d.oracle), "ERC8262Oracle");
-        d.settlementRegistry = SettlementRegistry(
-            _create2(
-                keccak256(abi.encodePacked(salt, "settlement-registry")),
-                abi.encodePacked(type(SettlementRegistry).creationCode, abi.encode(address(d.oracle)))
-            )
+        address registry = _create2(
+            keccak256(abi.encodePacked(salt, "settlement-registry")),
+            abi.encodePacked(type(SettlementRegistry).creationCode, abi.encode(address(d.oracle)))
         );
-        _requireCode(address(d.settlementRegistry), "SettlementRegistry");
+        if (cfg.deploySettlementRegistry) {
+            d.settlementRegistry = SettlementRegistry(registry);
+            _requireCode(registry, "SettlementRegistry");
+        } else if (registry.code.length > 0) {
+            console.log(
+                "SettlementRegistry code at predicted address; recording zero (deploySettlementRegistry is false)"
+            );
+        }
         for (uint8 t = 1; t <= 9; t++) {
             d.typeVerifiers[t - 1] = d.verifier.getVerifier(t);
             _requireCode(d.typeVerifiers[t - 1], "proof-type verifier");

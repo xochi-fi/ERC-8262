@@ -48,6 +48,24 @@ contract ScriptHarness is RecordLogic, BootstrapLogic, PublishLogic, ProviderSet
         return _deploy(_loadChainConfig(), roles);
     }
 
+    function deployWithRegistryFlag(bool registry, bytes32 salt) external returns (Deployment memory) {
+        ChainConfig memory cfg = _loadChainConfig();
+        cfg.deploySettlementRegistry = registry;
+        cfg.deploySalt = salt;
+        return _deploy(cfg, _loadRoles());
+    }
+
+    function locateWithRegistryFlag(bool registry, bytes32 salt) external view returns (Deployment memory) {
+        ChainConfig memory cfg = _loadChainConfig();
+        cfg.deploySettlementRegistry = registry;
+        cfg.deploySalt = salt;
+        return _locate(cfg, _loadRoles());
+    }
+
+    function parseChainConfig(string memory json) external view returns (ChainConfig memory) {
+        return _parseChainConfig(json);
+    }
+
     function bootstrap(ERC8262Oracle oracle) external {
         ChainConfig memory cfg = _loadChainConfig();
         _bootstrap(oracle, cfg, _loadRoles(), _loadProviders(cfg), false);
@@ -447,6 +465,48 @@ contract DeployScriptsTest is DeployScriptsBase {
         for (uint256 i; i < 9; i++) {
             assertEq(located.typeVerifiers[i], d.typeVerifiers[i]);
         }
+    }
+
+    // ---- deploySettlementRegistry ----
+
+    function test_deploy_skipsSettlementRegistryWhenOff() public {
+        vm.chainId(BASE_SEPOLIA);
+        DeployLogic.Deployment memory d = h.deployWithRegistryFlag(false, bytes32("no-registry"));
+        assertEq(address(d.settlementRegistry), address(0));
+        // Nothing at the registry's CREATE2 address.
+        vm.expectRevert(bytes("SettlementRegistry has no code at its expected address: not deployed"));
+        h.locateWithRegistryFlag(true, bytes32("no-registry"));
+        DeployLogic.Deployment memory located = h.locateWithRegistryFlag(false, bytes32("no-registry"));
+        assertEq(address(located.oracle), address(d.oracle));
+        assertEq(address(located.settlementRegistry), address(0));
+    }
+
+    string internal constant REGISTRY_ON = "\"deploySettlementRegistry\": true,";
+
+    function _baseSepoliaJson() internal view returns (string memory) {
+        return vm.readFile("deployments/config/84532.json");
+    }
+
+    function test_config_registryFlagReadFromFileAbsentIsFalse() public {
+        vm.chainId(BASE_SEPOLIA);
+        string memory json = _baseSepoliaJson();
+        assertTrue(h.parseChainConfig(json).deploySettlementRegistry);
+        assertFalse(h.parseChainConfig(vm.replace(json, REGISTRY_ON, "")).deploySettlementRegistry);
+    }
+
+    function test_config_registryRefusedOffTestChains() public {
+        vm.chainId(8453);
+        string memory json = vm.replace(_baseSepoliaJson(), "\"chainId\": 84532", "\"chainId\": 8453");
+        vm.expectRevert(bytes("deploySettlementRegistry: test chains only until the registry is audited"));
+        h.parseChainConfig(json);
+        assertFalse(h.parseChainConfig(vm.replace(json, REGISTRY_ON, "")).deploySettlementRegistry);
+    }
+
+    function test_config_rejectsUnknownKey() public {
+        vm.chainId(BASE_SEPOLIA);
+        string memory json = vm.replace(_baseSepoliaJson(), "deploySettlementRegistry", "deploySettlementRegistery");
+        vm.expectRevert(bytes("unknown config key: deploySettlementRegistery"));
+        h.parseChainConfig(json);
     }
 
     /// @dev Nothing deployed under this salt: no address file can be produced.

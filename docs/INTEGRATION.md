@@ -80,6 +80,8 @@ The record is never altered or deleted, but its validity can change ([ERC-8262.m
 
 Standalone immutable contract that links split settlement proofs to a tradeId (XIP-1). When a large trade is split into sub-trades for privacy, the registry records each sub-trade's compliance proof and enforces an anti-structuring pattern proof at finalization.
 
+Not deployed on every chain: `deployments/<chainId>.json` records zero where it is off.
+
 - No admin, no pause, no upgradability. The contract code is immutable.
 - References the Oracle via `getHistoricalProof()` to validate proof existence; historical lookups never expire, so the registry enforces freshness.
 - `recordSubSettlement` rejects any proof type other than COMPLIANCE / COMPLIANCE_SIGNED / COMPLIANCE_MULTI_SIGNED. Substituting a MEMBERSHIP, RISK_SCORE, ATTESTATION, or PATTERN attestation reverts with `NonComplianceProofType`.
