@@ -15,6 +15,8 @@ toolchain, with #41 fix 2 logged as an accepted residual.
 | -------- | -------------- | ------------ | ------- |
 | A revoked root reverts `CredentialRootExpired(root, registeredAt)` | Add `RevokedCredentialRoot(bytes32)`; the name `CredentialRootRevoked` is taken by the event | -21 (measured; one argument fewer) | Done in the toolchain-bump PR (-21 B confirmed) |
 | 0x04 wrong chain/Oracle are refused only because the root is not registered there (ERC "Cross-chain replay") | Keep as specified; note it in the audit scope. Binding needs new circuit inputs, a new verifier and an SDK change | +12 for the Oracle check alone (measured) | Kept; stated in [`scope.md`](scope.md) |
+| Attestation invalidation is implementation-only: `isAttestationValid` and `AttestationInvalidated` are not in `IERC8262Oracle` | Add both to the interface and the ERC ("Attestation Lifecycle"); `invalidateAttestation` stays implementation-only (guardian admin). `interfaceId` `0x9da56d09` -> `0x7eaed86a` | 0 (measured: 24,317 B before and after) | Done in #54 |
+| `ComplianceVerified` has no proof type; indexers call `getProofType(proofHash)` per log | Add `uint8 proofType` (unindexed, last) only if the Oracle stays under 24,576 B. topic0 changes for indexers | +10 (measured: 24,327 B, 249 B margin) | Done in #54 |
 
 ## Toolchain bump (before the tag)
 
