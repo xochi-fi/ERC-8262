@@ -146,6 +146,7 @@ Prerequisite: CI green.
 ### 2. Documentation site
 
 - [ ] EIP spec as primary reference
+- [ ] Integration guide: SDK usage beyond the bb.js sample
 - [ ] Circuit architecture diagrams (incl. signed-variant flow)
 - [ ] Deployment guide (testnet + mainnet)
 - [ ] Threat model + security considerations
