@@ -51,16 +51,8 @@ regenerates it.
 Toolchain: nargo 1.0.0, bb 6.0.0, `@aztec-foundation/bb.js` 6.0.0,
 `@noir-lang/noir_js` 1.0.0, forge 1.5.1.
 
-Runtime sizes (EIP-170 limit 24,576 B; `make size-gate` enforces it in CI):
-
-| Contract | Runtime | Margin |
-| -------- | ------- | ------ |
-| ERC8262Oracle | 24,317 B | 259 B |
-| ERC8262Verifier | 10,023 B | 14,553 B |
-| SettlementRegistry (not audited) | 6,112 B | 18,464 B |
-| Timelock | 2,821 B | 21,755 B |
-| Generated verifiers (9) | 17,496-17,561 B | 7,015-7,080 B |
-| RelationsLib / ZKTranscriptLib | 8,254 B / 6,049 B | 16,322 B / 18,527 B |
+Runtime sizes (EIP-170 limit 24,576 B) are in the manifest; `make size-gate`
+enforces the limit in CI.
 
 ## Kept as specified
 

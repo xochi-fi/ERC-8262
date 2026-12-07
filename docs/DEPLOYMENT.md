@@ -43,8 +43,7 @@ The same holders on Base Sepolia and Ethereum Sepolia; contract addresses are
 in `deployments/84532.json` and `deployments/11155111.json` (v2 Oracle
 `0x88CC9cd6C5df1E83f1629052d4E6610E9A4D4a18` on both chains). Testnet-only keys:
 the role and publisher keys are Foundry encrypted keystores, the provider
-signer keys live on SoftHSM tokens behind the `@xochi/provider` daemons that
-axol-io/ansible-riddler runs on ovh-solver.
+signer keys live on SoftHSM tokens behind hosted `@xochi/provider` daemons.
 
 | Role                | Address                                      |
 | ------------------- | -------------------------------------------- |
@@ -59,41 +58,36 @@ axol-io/ansible-riddler runs on ovh-solver.
 | 2        | `0x5616E6C334453212ae740BB2eCa7028A06862c78` | `0xF427B4547b85C2AF8D74e189a6f7e7Fee0b1d289` | `0x04956ec810208952312b4fab57db1636d44b29ecaf9e2f29b32e50c85b13c6e7` |
 | 3        | `0x47B9840F96e7D0DBB111811E3C807ec28DCA8e75` | `0x98daE27513C52580C0A798d2e575d5d33A1F039E` | `0x02773061ff97d0ffbad6611e63685ec8487a927acb6799f36254c984e0f4d996` |
 
-Bootstrap registered these hosted keys directly (axol-io/ansible-riddler
-`docs/runbook-erc8262-issuer.md`, "Hosted signer keys, all providers"); none of
-the workstation or revoked v1 keys is registered on v2. Providers 2 and 3's
-publishers are the workstation keystores and are unused.
+Bootstrap registered these hosted keys directly; none of the workstation or
+revoked v1 keys is registered on v2. Providers 2 and 3's publishers are the
+workstation keystores and are unused.
 
 The `erc8262-testnet-v1` Oracle `0xC07a6Cb873135474674c3eFb4769573583558386`
-stays deployed on both chains with the provider 1 rotation and the provider 2
-and 3 rotations recorded in that runbook; nothing points at it any more.
+stays deployed on both chains; nothing points at it any more.
 
 ### Trust tier disclosure (`erc8262-testnet-v2`)
 
-Addresses: `deployments/84532.json`, `deployments/11155111.json`. Tiers as in
-the [README](../README.md#policy-tiers-non-normative); enforced by
-`JurisdictionConfig` and the Oracle at submission.
+Oracle `0x88CC9cd6C5df1E83f1629052d4E6610E9A4D4a18` and Verifier router
+`0x00c098BF41A6772a9F86D90c739015041E95AEeC` on both chains
+([`84532.json`](../deployments/84532.json),
+[`11155111.json`](../deployments/11155111.json)); providers and signer pubkey
+hashes in the table above. The Oracle enforces the policy at submission
+(`JurisdictionConfig`).
 
-| Jurisdiction (ID)       | Accepted proof types              | Refused                                                                                     |
-| ----------------------- | --------------------------------- | ------------------------------------------------------------------------------------------- |
-| EU (0), UK (2)          | 0x01-0x09                         | none                                                                                        |
-| US (1), SG (3), UAE (4) | 0x03-0x06, 0x08, 0x09 with M >= 2 | 0x01, 0x02 (`SignedSignalsRequired`), 0x07 (`MultiProviderRequired`), 0x09 with M < 2 (`BelowJurisdictionMinProviders`) |
+| Jurisdiction (ID) | Accepted by policy | ERC tier | Refused |
+| --- | --- | --- | --- |
+| EU (0), UK (2) | 0x01-0x09 | self-, provider- and credential-attested | none |
+| US (1), SG (3), UAE (4) | 0x03-0x06, 0x08, 0x09 with M >= 2 | provider- and credential-attested; self-attested only 0x03 | 0x01, 0x02 (`SignedSignalsRequired`), 0x07 (`MultiProviderRequired`), 0x09 with M < 2 (`BelowJurisdictionMinProviders`) |
 
+Self-attested: 0x01-0x03; credential-attested: 0x04; provider-attested:
+0x07-0x09. 0x04-0x06 also need a registered root (none for 0x05/0x06 on v2).
 UAE stays compiled in; Xochi's launch scope is EU, UK, US and Singapore.
 
-| Provider | Signer pubkey hash (0x07-0x09)                                       | Custody                                                        | Host       | Operator                         |
-| -------- | -------------------------------------------------------------------- | -------------------------------------------------------------- | ---------- | -------------------------------- |
-| 1        | `0x304c6649b766797ff9be48b538458543ff2063ac0cce009bf4cda198cac6ad33` | SoftHSM, one `@xochi/provider` daemon per chain                | ovh-solver | Xochi, on axol-io infrastructure |
-| 2        | `0x04956ec810208952312b4fab57db1636d44b29ecaf9e2f29b32e50c85b13c6e7` | SoftHSM, quorum daemons in provider 1's network namespace      | ovh-solver | same                             |
-| 3        | `0x02773061ff97d0ffbad6611e63685ec8487a927acb6799f36254c984e0f4d996` | same as provider 2                                             | ovh-solver | same                             |
-
-All three are deployed by axol-io/ansible-riddler, role `erc8262_issuer`
-(providers 2 and 3: `roles/erc8262_issuer/tasks/quorum-providers.yml`). Root on
-ovh-solver can read every token and PIN file (that repo's
-`docs/runbook-erc8262-issuer.md`). Several vendors behind one operator count as
-one attestor, so the testnet has one attestor: a 0x09 proof with M >= 2 shows
-two registry entries signed, not two independent parties. Independent
-production attestors (ERC-8262#24) are not qualified.
+On the testnet all three signer keys sit on one host under one operator (Xochi,
+on axol-io infrastructure), so it has one attestor: an M >= 2 proof shows M
+registry entries signed, not independent parties. Mainnet signers run on
+separate hosts. No Timelock: the REGISTRAR or owner can register a signer key
+or provider set at once, so those keys are part of the attestor.
 
 ### Funding and key use (v1)
 
@@ -329,12 +323,10 @@ on Sepolia).
 
 ### Test issuer (provider 1)
 
-Provider 1 is the test issuer on both testnets. Since 2026-12-06 it runs on
-ovh-solver, deployed by axol-io/ansible-riddler (`erc8262-issuer.yml`, role
-`erc8262_issuer`): its credential signer is the SoftHSM key
-`provider1-signer-ovh` behind one `@xochi/provider` daemon per chain, and its
-publisher is a Foundry keystore on the same host (addresses in the table
-above). The hosted issuer service at `https://issuer-stg.xochi.fi` issues
+Provider 1 is the test issuer on both testnets. Since 2026-12-06 it is hosted:
+its credential signer is a SoftHSM key behind one `@xochi/provider` daemon per
+chain, and its publisher is a Foundry keystore on the same host (addresses in
+the table above). The hosted issuer service at `https://issuer-stg.xochi.fi` issues
 credentials to holders on request. A credential is a leaf in a depth-20
 Pedersen tree that the attestation circuit checks (`circuits/attestation`).
 `scripts/credential-tree.ts` builds that tree. `test/sdk/credential-tree.test.ts`
@@ -384,8 +376,8 @@ its witnesses in the compiled circuit.
    wallet after every refresh. The path changes every epoch, and a path only
    proves against the root of its own epoch.
 
-**Who refreshes, and when.** The riddler-hosted issuer does. A systemd timer
-on ovh-solver (`erc8262-issuer-refresh.timer`, 03:00 and 15:00 UTC) builds a
+**Who refreshes, and when.** The hosted issuer does. A systemd timer
+(`erc8262-issuer-refresh.timer`, 03:00 and 15:00 UTC) builds a
 new epoch tree from the operator holders plus every holder the issuer service
 has issued, has each chain's daemon sign, and publishes with this script; an
 hourly check alerts (SigNoz, `ERC8262Issuer*` rules) when a root has under 12 h

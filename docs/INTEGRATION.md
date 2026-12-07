@@ -91,13 +91,13 @@ Standalone immutable contract that links split settlement proofs to a tradeId (X
 
 ## Verifying a deposit receipt
 
-A receipt names a `tradeId` on the SettlementRegistry. Read it against the registry and Oracle addresses in `deployments/<chainId>.json`, and check `registry.oracle()` is that Oracle.
+A receipt carries `chainId`, the SettlementRegistry address, `tradeId`, and per leg the `proofHash` and `publicInputs`. Trades have 2-100 legs; a single attestation needs only steps 3-6. Check both addresses against `deployments/<chainId>.json` and `registry.oracle()` against that Oracle, and read at the `finalized` (or `safe`) block tag. The registry is outside `audit-candidate-1` ([scope](audit/scope.md)), so step 4 re-checks each leg.
 
-1. `getSettlement(tradeId)`: check `subject`, `jurisdictionId`, and that `settledCount == subTradeCount` (and `finalized`, if you require the PATTERN proof).
-2. `getSubSettlements(tradeId)`: one `proofHash` per recorded leg.
-3. Per `proofHash`, `isAttestationValid(proofHash)`: `false` for an unknown, expired or invalidated attestation, or one from a revoked verifier version. A leg expires after the TTL (`attestationTTL()`, 24 h default); for a receipt checked later, `isAttestationRevoked(proofHash) == false` says it still stands.
-4. `getHistoricalProof(proofHash)`: check `proofType` against the [policy tier](../README.md#policy-tiers-non-normative) you accept, and keep `publicInputsHash`. The record outlives expiry and invalidation, so this call alone proves nothing current.
-5. A value carried only in the public inputs, such as `threshold_m` for 0x09, is not stored on-chain. Take `publicInputs` from the receipt (or the calldata of the transaction that recorded the attestation), require `keccak256(publicInputs) == publicInputsHash`, then decode: 32-byte words, `threshold_m` is word 5 (bytes 160-191).
-6. Watch the Oracle for `AttestationInvalidated(proofHash, subject)`. Invalidation is permanent; drop any receipt whose leg it names.
+1. `getSettlement(tradeId)`: `subject` is the depositor, `jurisdictionId` is the one you require (EU and UK admit single-provider legs), `settledCount == subTradeCount`, and either `finalized` or `!expired && block.timestamp <= expiresAt`. Require `finalized` if you need the PATTERN proof.
+2. `getSubSettlements(tradeId)`: one `proofHash` per recorded leg, matching the receipt.
+3. Per `proofHash`, `isAttestationValid(proofHash)`: `false` for an unknown, expired or invalidated attestation, or one from a revoked verifier version. A leg expires at `getHistoricalProof(proofHash).expiresAt`; after that, `isAttestationRevoked(proofHash) == false` (`ERC8262Oracle` only, not in `IERC8262Oracle`) says it was not invalidated. Revoking its signer key, provider or config does not affect it.
+4. `getHistoricalProof(proofHash)`: `subject` and `jurisdictionId` equal the settlement's, `proofType` is 0x01, 0x07 or 0x09 and in the [policy tier](../README.md#policy-tiers-non-normative) you accept, and `timestamp >= settlement.createdAt`. Keep `publicInputsHash`. The record outlives expiry and invalidation, so this call alone proves nothing current.
+5. A value carried only in the public inputs, such as `threshold_m` for 0x09, is not stored on-chain. Take `publicInputs` from the receipt, require `keccak256(publicInputs) == publicInputsHash`, then decode: 32-byte words, `threshold_m` is word 5 (bytes 160-191). If the receipt lacks them, find the transaction by the `ComplianceVerified` log for `proofHash` and decode the Oracle call from its trace (batches, relayers and smart accounts nest it). On `erc8262-testnet-v2`, M >= 2 is one attestor ([disclosure](DEPLOYMENT.md#trust-tier-disclosure-erc8262-testnet-v2)).
+6. Watch the Oracle for `AttestationInvalidated(proofHash, subject)` and the router (`ERC8262Verifier`) for `VerifierVersionRevoked(proofType, version, verifier)`. Drop a leg the first names, or whose `verifierUsed` is the second's `verifier`. Both are permanent. Alternatively re-call `isAttestationRevoked` instead of caching.
 
 Normative rules: [ERC-8262.md §Attestation Lifecycle](../ERC-8262.md#attestation-lifecycle).
