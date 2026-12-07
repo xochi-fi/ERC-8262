@@ -30,7 +30,7 @@ expectations are unchanged from v2; see that file for the case-by-case table.
 | ---- | ---- | -- |
 | S1 `registerSignerPubkeyHash(p2rot, 2)` | REGISTRAR | `0x34d497a5...f2172d0b` |
 | S2 `revokeSignerPubkeyHash(p2rot)` | REGISTRAR | `0x14785de1...43deca26` |
-| S3 `denyProvider(3)` | GUARDIAN | `0x9752e4b7...c8543f36e` |
+| S3 `denyProvider(3)` | GUARDIAN | `0x9752e4b7...8c543f36e` |
 | S4 `undenyProvider(3)` | GUARDIAN | `0x8022a43d...e4b5d031` |
 | S5 `registerProviderSetHash(config, 0x...071b5e7d)` | REGISTRAR | `0x10eebed0...b739ba0f` |
 | S6 `revokeProviderSetHash(config, 0x...071b5e7d)` (permanent) | REGISTRAR | `0x801bc5dc...33d890f0` |

@@ -43,7 +43,7 @@ The same holders on Base Sepolia and Ethereum Sepolia, unchanged since v2;
 contract addresses are in `deployments/84532.json` and
 `deployments/11155111.json` (v3 Oracle
 `0x1407215092f588e64fE67Fa9a3a067419fa3DD8D` on both chains, deployed from
-`09eed14`, the audit candidate). Testnet-only keys:
+`09eed14`, before #54 (old `ComplianceVerified`, interfaceId `0x9da56d09`); `audit-candidate-1` needs a v4 deploy). Testnet-only keys:
 the role and publisher keys are Foundry encrypted keystores, the provider
 signer keys live on SoftHSM tokens behind the `@xochi/provider` daemons that
 axol-io/ansible-riddler runs on ovh-solver.
@@ -73,8 +73,12 @@ through `NON_MEMBERSHIP_ROOTS`, on both chains. v2 registered it later, on
 transactions per chain, not v2's 26, because the bb 6.0.0 verifiers link two
 libraries each (`RelationsLib`, `ZKTranscriptLib`). The deployed runtime code
 of all 30 contracts on each chain matches the `forge build` of `09eed14`
-(immutables and library self-addresses masked), and all 30 are verified on
-Basescan and Etherscan.
+(immutables and library self-addresses masked). All 30 per chain are verified
+on Etherscan and Basescan: Etherscan API v2 `getsourcecode` (`chainid` 84532
+and 11155111) returns source for every address, and `forge script --resume
+--verify` on 84532 reported "All (30) contracts were verified!". Base Sepolia
+Blockscout and Sourcify were not submitted to and show partial or no
+verification.
 
 The `erc8262-testnet-v2` Oracle `0x88CC9cd6C5df1E83f1629052d4E6610E9A4D4a18`
 stays deployed on both chains with the same keys; its address files are kept
@@ -443,6 +447,54 @@ A public-input layout change or an Oracle code change needs a fresh deployment
 `deployments/<chainId>.json`. The salt bump is not optional: the verifier
 router's bytecode is unchanged, so under the old salt its CREATE2 address is
 already taken.
+
+### v3: toolchain bump (09eed14) (2026-12-07)
+
+ERC-8262#52 moved to nargo 1.0.0 and bb 6.0.0, which regenerated all nine
+verifiers and changed every VK. It also added `RevokedCredentialRoot` and set
+optimizer runs to 50. That changed the Oracle and verifier bytecode, so
+`erc8262-testnet-v2` was redeployed as `erc8262-testnet-v3` from `09eed14`
+(#52 plus the `.xochi-sdk-ref` pin, #57) with salt `erc8262-testnet-v3`. This is
+`09eed14`, before #54 (old `ComplianceVerified`, interfaceId `0x9da56d09`); `audit-candidate-1` needs a v4 deploy. Bootstrap registered the same hosted keys and provider sets as v2,
+plus the demo sanctions root.
+
+| Chain | Deploy blocks | Bootstrap blocks |
+| ----- | ------------- | ---------------- |
+| Base Sepolia (84532) | 68742552-68742717 (44 tx) | 68748899-68748941 (13 tx) |
+| Sepolia (11155111) | 12290654-12290698 (44 tx) | 12290706-12290719 (13 tx) |
+
+The ranges come from the receipts in `broadcast/{Deploy,Bootstrap}.s.sol/<chainId>/run-latest.json`.
+
+The address files list 12 contracts. The other 18 are the libraries the
+verifiers link, recorded only in `broadcast/Deploy.s.sol/<chainId>/run-latest.json`
+(`.libraries`). They sit at the same addresses on both chains:
+
+| Verifier | `RelationsLib` | `ZKTranscriptLib` |
+| -------- | -------------- | ----------------- |
+| attestation | `0x36654d99d78f76e88cb9ddD52Cec389DEeF9B822` | `0x5f68B5bE6d9918e177FcCcB36610b7Af8D5b7010` |
+| compliance | `0xD2348a41A61F1aD1B0E5aF96FBc24ced239A6e30` | `0x93Abc015c3fCEF0ee6902D1FfF0DFaBBB6Ea8dE5` |
+| compliance_multi_signed | `0xEa86AE8f4730C0D4c299882A3039DF0e45DC5f47` | `0xad863CD9eca23D9968a3E87231E55677e904CfeD` |
+| compliance_signed | `0x5897595ea1494069986158d292219CF2D638d891` | `0x66B71A20e402FEdB54cbB24Bc4ee75Da3FDd7549` |
+| membership | `0x11214D7d81DF88D4D377F4DB8D07F3fabA0ffce4` | `0x3E370439Ff1ea90664d74550166C7CDdC65Ea3aA` |
+| non_membership | `0x6E57792e5FBcEA48d90Ec5288892Be8cEe858a74` | `0x19167aD3717aA32559B0D107228B68Fa5379E72D` |
+| pattern | `0x7D699D6db743837eDAe7011d5f5971404c2b7035` | `0xDf5d970B1e1a52e82bE2b8895a0545e3D402a36c` |
+| risk_score | `0xA976428A47f7635b878DA8632455A0C6F243171b` | `0xA105dF26979e50d6d953620DDfF21dE3057475c4` |
+| risk_score_signed | `0xD8fEc184E80E325Df94c9C3c6bD635ac8d700000` | `0xaA7dD556578350c022E24a14de135751A52555db` |
+
+Post-Bootstrap state changes on 84532: see
+`docs/qualification/28-base-sepolia-v3.md` and
+`docs/qualification/29-base-sepolia-v3.md`. Those runs made:
+
+- attestations;
+- a throwaway signer hash, registered and revoked twice;
+- a tombstoned provider set;
+- live and revoked credential roots;
+- provider 3 denied, then undenied.
+
+Consumers have not moved. The issuer, every provider daemon's
+`SIGNER_ORACLE_ADDRESS` (axol-io/ansible-riddler) and Xochi staging
+`ORACLE_ADDRESS` all still point at v2. The xochi-sdk vendored deployments move
+in xochi-sdk#361, which is not merged.
 
 ### v2: provider-set binding and the single-provider floor (2026-12-06)
 

@@ -2,7 +2,7 @@
 
 Run 2026-12-07 19:51-19:52 UTC against the `erc8262-testnet-v3` Oracle
 `0x1407215092f588e64fE67Fa9a3a067419fa3DD8D` (84532), deployed from main
-`09eed14` (audit candidate: nargo 1.0.0, bb 6.0.0, optimizer runs 50). Script
+`09eed14` (nargo 1.0.0, bb 6.0.0, optimizer runs 50). That is `09eed14`, before #54 (old `ComplianceVerified`, interfaceId `0x9da56d09`); `audit-candidate-1` needs a v4 deploy. Script
 `scripts/qualify-credential.ts`; raw output `28-base-sepolia-v3-results.json`.
 **18 checks, 0 failed.** Supersedes `28-base-sepolia-v2.md` for v3.
 
@@ -30,7 +30,11 @@ Run 2026-12-07 19:51-19:52 UTC against the `erc8262-testnet-v3` Oracle
 - Wrong wallet / submitter: a fresh random address `0xC22E58d6...7638B7`.
 - Alternate Oracle: v2 `0x88CC9cd6...4a18` on 84532.
 - Revocation is live: the Oracle owner (`0x6926DF27...58594`, an EOA on
-  testnet, Timelock 0) revokes root B after root C supersedes it.
+  testnet, Timelock 0) revokes root B after root C supersedes it. This used
+  the owner/deployer key on purpose, and only on testnet. DEPLOYMENT.md
+  otherwise keeps that key cold after Deploy. Next time, run K14 from provider
+  1's publisher `0x295549B4...45da9D3`; `revokeCredentialRoot` also accepts the
+  root's provider publisher.
 - Expiry needs 48 h, so K17 runs on an anvil fork of 84532 at block 68756196.
 
 ## Results
@@ -51,7 +55,7 @@ Run 2026-12-07 19:51-19:52 UTC against the `erc8262-testnet-v3` Oracle
 | K11 | stale (MAX_PROOF_AGE + 60 s) | `ProofTimestampStale` | `(1796669438, 1796673100)` | ProofBundler |
 | K12 | control: held proof over B | success | success | ProofBundler |
 | K13 | third credential publishes C | registered | provider 1, 1796673105 | issuer |
-| K14 | owner `revokeCredentialRoot(B)` | status 1 | `0xfa95a504...6a6564f10`, `revoked` true | admin |
+| K14 | owner `revokeCredentialRoot(B)` (deployer key, testnet only; next time provider 1's publisher) | status 1 | `0xfa95a504...6a6564f10`, `revoked` true | admin |
 | K15 | revoked root (live): K12's proof | `RevokedCredentialRoot` | `RevokedCredentialRoot(B)` | ProofBundler |
 | K16 | fork control: K3's proof | success | success | fork |
 | K17 | expired root: fork clock at A + 48 h + 1 s | `CredentialRootExpired` | `CredentialRootExpired(A, 1796673090)` | fork |
