@@ -76,8 +76,9 @@ stays deployed on both chains; nothing points at it any more.
 
 Oracle `0x88CC9cd6C5df1E83f1629052d4E6610E9A4D4a18` and Verifier router
 `0x00c098BF41A6772a9F86D90c739015041E95AEeC` on both chains
-([`84532.json`](../deployments/84532.json),
-[`11155111.json`](../deployments/11155111.json)); providers and signer pubkey
+([`84532.json`](https://github.com/xochi-fi/ERC-8262/blob/7ed3407/deployments/84532.json),
+[`11155111.json`](https://github.com/xochi-fi/ERC-8262/blob/7ed3407/deployments/11155111.json), v2's files at `7ed3407`; the
+files on this branch now record v4); providers and signer pubkey
 hashes in the table above. The Oracle enforces the policy at submission
 (`JurisdictionConfig`).
 
@@ -87,16 +88,21 @@ hashes in the table above. The Oracle enforces the policy at submission
 | US (1), SG (3), UAE (4) | 0x03-0x06, 0x08, 0x09 with M >= 2 | provider- and credential-attested; self-attested only 0x03 | 0x01, 0x02 (`SignedSignalsRequired`), 0x07 (`MultiProviderRequired`), 0x09 with M < 2 (`BelowJurisdictionMinProviders`) |
 
 Self-attested: 0x01-0x03; credential-attested: 0x04; provider-attested:
-0x07-0x09. 0x04-0x06 also need a registered root (none for 0x05/0x06 on v2).
+0x07-0x09. 0x04-0x06 also need a registered root (0x05: none; 0x06: the demo
+root `0x0d1b...4192` on v2/84532 and on v4 on both chains).
 UAE stays compiled in; Xochi's launch scope is EU, UK, US and Singapore.
 v4 enforces the same policy (the same `JurisdictionConfig`) with the same keys
-and provider sets; this section moves to v4 at the staging cutover.
+and provider sets, and 0x06 is live on v4 against a made-up demo list
+(`config/sanctions-demo-testnet.json`), not a real sanctions list; this section
+moves to v4 at the staging cutover.
 
 On the testnet all three signer keys sit on one host under one operator (Xochi,
 on axol-io infrastructure), so it has one attestor: an M >= 2 proof shows M
 registry entries signed, not independent parties. Mainnet signers run on
 separate hosts. No Timelock: the REGISTRAR or owner can register a signer key
-or provider set at once, so those keys are part of the attestor.
+or provider set at once, so those keys are part of the attestor. Provider 1's
+publisher and credential signer run on the same host under the same operator,
+so 0x04 credentials are the same single attestor.
 
 ### Funding and key use (v1)
 
@@ -591,11 +597,16 @@ transactions per chain, not v3's 44.
 
 Verification: the deployed runtime code of all 30 (12 contracts and 18
 libraries) on each chain matches a local `forge build` of `9e62ca8`
-(immutables and library self-addresses masked). `forge script --verify`
-reported "All (12) contracts were verified!" on both chains (the libraries were
-verified with v3). Etherscan API v2 `getsourcecode` (`chainid` 84532 for
-Basescan, 11155111 for Etherscan) returns source for all 30 addresses on each
-chain, solc `0.8.28`, optimizer runs 50; for example
+(immutables and library self-addresses masked). On Basescan and Etherscan
+(Etherscan API v2 `getsourcecode`, `chainid` 84532 and 11155111; solc `0.8.28`,
+optimizer runs 50), 29 of the 30 on each chain are exact matches and the router
+`0xeD7Af3a2...ACD0` is a "Similar Match" to the v3 router `0xaE468e2a...42ed7`
+(its runtime code and constructor argument are identical, so the explorers
+matched it on sight). `forge script --verify` therefore reported "All (12)
+contracts were verified!" while skipping the router, and a direct
+`verifysourcecode` submission of the router's standard JSON input on both chains
+(GUIDs `qumfmd69...g2ga` on 84532, `agwyx5vz...7wiq` on 11155111) was answered
+"Already Verified". The libraries are exact matches from v3. For example
 [Basescan](https://sepolia.basescan.org/address/0x8d4C0fE05503Fb2e693bC315fe617BB675A10557#code)
 and [Etherscan](https://sepolia.etherscan.io/address/0x8d4C0fE05503Fb2e693bC315fe617BB675A10557#code)
 for the Oracle.
