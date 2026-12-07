@@ -48,6 +48,24 @@ contract ScriptHarness is RecordLogic, BootstrapLogic, PublishLogic, ProviderSet
         return _deploy(_loadChainConfig(), roles);
     }
 
+    function deployWithRegistryFlag(bool registry, bytes32 salt) external returns (Deployment memory) {
+        ChainConfig memory cfg = _loadChainConfig();
+        cfg.deploySettlementRegistry = registry;
+        cfg.deploySalt = salt;
+        return _deploy(cfg, _loadRoles());
+    }
+
+    function locateWithRegistryFlag(bool registry, bytes32 salt) external view returns (Deployment memory) {
+        ChainConfig memory cfg = _loadChainConfig();
+        cfg.deploySettlementRegistry = registry;
+        cfg.deploySalt = salt;
+        return _locate(cfg, _loadRoles());
+    }
+
+    function boolOrFalse(string memory json, string memory key) external view returns (bool) {
+        return _boolOrFalse(json, key);
+    }
+
     function bootstrap(ERC8262Oracle oracle) external {
         ChainConfig memory cfg = _loadChainConfig();
         _bootstrap(oracle, cfg, _loadRoles(), _loadProviders(cfg), false);
@@ -447,6 +465,26 @@ contract DeployScriptsTest is DeployScriptsBase {
         for (uint256 i; i < 9; i++) {
             assertEq(located.typeVerifiers[i], d.typeVerifiers[i]);
         }
+    }
+
+    // ---- deploySettlementRegistry ----
+
+    function test_deploy_skipsSettlementRegistryWhenOff() public {
+        vm.chainId(BASE_SEPOLIA);
+        DeployLogic.Deployment memory d = h.deployWithRegistryFlag(false, bytes32("no-registry"));
+        assertEq(address(d.settlementRegistry), address(0));
+        // Nothing at the registry's CREATE2 address.
+        vm.expectRevert(bytes("SettlementRegistry has no code at its expected address: not deployed"));
+        h.locateWithRegistryFlag(true, bytes32("no-registry"));
+        DeployLogic.Deployment memory located = h.locateWithRegistryFlag(false, bytes32("no-registry"));
+        assertEq(address(located.oracle), address(d.oracle));
+        assertEq(address(located.settlementRegistry), address(0));
+    }
+
+    function test_config_registryFlagAbsentIsFalse() public view {
+        assertFalse(h.boolOrFalse("{\"chainId\":8453}", ".deploySettlementRegistry"));
+        assertFalse(h.boolOrFalse("{\"deploySettlementRegistry\":false}", ".deploySettlementRegistry"));
+        assertTrue(h.boolOrFalse("{\"deploySettlementRegistry\":true}", ".deploySettlementRegistry"));
     }
 
     /// @dev Nothing deployed under this salt: no address file can be produced.

@@ -25,6 +25,7 @@ script run against any other chain reverts with
 | `explorer`            | string    | Block explorer base URL copied to the output                                                |
 | `deploySalt`          | string    | CREATE2 salt (UTF-8, at most 32 bytes, right-padded); `DEPLOY_SALT` (bytes32) overrides     |
 | `useTimelock`         | bool      | Deploy the Timelock and start the ownership handoff; `USE_TIMELOCK` overrides              |
+| `deploySettlementRegistry` | bool | Deploy SettlementRegistry. Absent means false. Keep false on mainnet until its audit closes |
 | `initialConfigHash`   | bytes32   | Provider weight config hash (Pedersen over the weights; the default is the SDK default, weights `[100, 0, ...]`) |
 | `providerIds`         | number[]  | Provider expansion of `initialConfigHash`; each ID also gets publisher / signer keys in Bootstrap |
 | `providerSetHashes`   | `{label, hash}`[] | `provider_set_hash` values Bootstrap binds to `initialConfigHash` (`registerProviderSetHash`); proofs of 0x01, 0x02, 0x07, 0x08 and 0x09 must carry one. `provider-1-single` (`0x14b6...94b2`) is the SDK's single-provider witness, Pedersen over `[1, 100, 0, ...]`. `providers-1-2-3-canonical` (`0x1e31...6f5b`) is the config's canonical set, Pedersen over `[1, 100, 2, 0, 3, 0, 0, ...]` (expansion {1, 2, 3} under the config weights `[100, 0, ...]`), which every 0x09 proof carries whichever providers sign (ERC-8262.md, "Which set a proof commits to") |
@@ -47,7 +48,7 @@ Addresses of key holders are never stored here; they come from env (see
   "contracts": {
     "ERC8262Verifier": "0x...",  // verifier router (IERC8262Verifier)
     "ERC8262Oracle": "0x...",    // IERC8262Oracle; the oracle_address bound in 0x07-0x09
-    "SettlementRegistry": "0x...",
+    "SettlementRegistry": "0x...", // zero address when deploySettlementRegistry is false
     "Timelock": "0x000...0",     // zero address when useTimelock is false
     "proofTypeVerifiers": {      // generated UltraHonk verifier per proof type
       "COMPLIANCE": "0x...", "RISK_SCORE": "0x...", "PATTERN": "0x...",

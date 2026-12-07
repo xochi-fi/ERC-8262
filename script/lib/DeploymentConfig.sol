@@ -21,6 +21,8 @@ abstract contract DeploymentConfig is Script {
         string explorer;
         bytes32 deploySalt;
         bool useTimelock;
+        /// @dev Absent reads as false (`_boolOrFalse`)
+        bool deploySettlementRegistry;
         bytes32 initialConfigHash;
         uint256[] providerIds;
         /// @dev provider_set_hash values Bootstrap binds to `initialConfigHash`
@@ -107,6 +109,11 @@ abstract contract DeploymentConfig is Script {
         return string.concat("deployments/config/", vm.toString(chainId), ".json");
     }
 
+    /// @dev Absent key reads as false, so a config that omits a switch fails closed.
+    function _boolOrFalse(string memory json, string memory key) internal view returns (bool) {
+        return vm.keyExistsJson(json, key) && vm.parseJsonBool(json, key);
+    }
+
     function _loadChainConfig() internal view returns (ChainConfig memory cfg) {
         string memory path = _configPath(block.chainid);
         require(vm.isFile(path), string.concat("no deployment config for this chain: ", path));
@@ -118,6 +125,7 @@ abstract contract DeploymentConfig is Script {
         cfg.explorer = vm.parseJsonString(json, ".explorer");
         cfg.deploySalt = vm.envOr("DEPLOY_SALT", bytes32(bytes(vm.parseJsonString(json, ".deploySalt"))));
         cfg.useTimelock = vm.envOr("USE_TIMELOCK", vm.parseJsonBool(json, ".useTimelock"));
+        cfg.deploySettlementRegistry = _boolOrFalse(json, ".deploySettlementRegistry");
         cfg.initialConfigHash = vm.parseJsonBytes32(json, ".initialConfigHash");
         cfg.providerIds = vm.parseJsonUintArray(json, ".providerIds");
         ProviderSet[] memory sets = abi.decode(vm.parseJson(json, ".providerSetHashes"), (ProviderSet[]));

@@ -19,7 +19,8 @@ import {MembershipVerifier} from "../../src/generated/membership_verifier.sol";
 import {NonMembershipVerifier} from "../../src/generated/non_membership_verifier.sol";
 
 /// @title DeployLogic -- deploys and wires the ERC-8262 contracts for one chain
-/// @notice Deploys the verifier router, the Oracle, the SettlementRegistry and the nine
+/// @notice Deploys the verifier router, the Oracle, the SettlementRegistry (if
+///         `deploySettlementRegistry`) and the nine
 ///         generated UltraHonk verifiers via CREATE2, registers each verifier, grants
 ///         REGISTRAR / CONFIG / GUARDIAN to distinct holders, optionally starts the
 ///         timelock handoff, asserts post-conditions and writes the address file.
@@ -43,6 +44,7 @@ abstract contract DeployLogic is DeploymentConfig {
         console.log("CONFIG:", roles.config);
         console.log("GUARDIAN:", roles.guardian);
         console.log("Use timelock:", cfg.useTimelock);
+        console.log("Deploy SettlementRegistry:", cfg.deploySettlementRegistry);
 
         vm.startBroadcast(roles.deployer);
 
@@ -52,8 +54,13 @@ abstract contract DeployLogic is DeploymentConfig {
         d.oracle = new ERC8262Oracle{salt: keccak256(abi.encodePacked(salt, "oracle"))}(
             address(d.verifier), roles.deployer, cfg.initialConfigHash, cfg.providerIds
         );
-        d.settlementRegistry =
-            new SettlementRegistry{salt: keccak256(abi.encodePacked(salt, "settlement-registry"))}(address(d.oracle));
+        if (cfg.deploySettlementRegistry) {
+            d.settlementRegistry = new SettlementRegistry{
+                salt: keccak256(abi.encodePacked(salt, "settlement-registry"))
+            }(
+                address(d.oracle)
+            );
+        }
         d.typeVerifiers = _deployAndRegisterVerifiers(d.verifier, salt);
         _grantRoles(d, roles);
         if (cfg.useTimelock) {
@@ -147,7 +154,11 @@ abstract contract DeployLogic is DeploymentConfig {
         bool strictOwnership
     ) internal view {
         require(address(d.oracle.verifier()) == address(d.verifier), "post-deploy: oracle.verifier mismatch");
-        require(address(d.settlementRegistry.oracle()) == address(d.oracle), "post-deploy: settlement registry oracle");
+        if (cfg.deploySettlementRegistry) {
+            require(
+                address(d.settlementRegistry.oracle()) == address(d.oracle), "post-deploy: settlement registry oracle"
+            );
+        }
         for (uint8 t = 1; t <= 9; t++) {
             address v = d.verifier.getVerifier(t);
             require(v == d.typeVerifiers[t - 1], "post-deploy: verifier not registered for proof type");
