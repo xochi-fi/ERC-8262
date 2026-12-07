@@ -3362,6 +3362,60 @@ contract ERC8262OracleTest is OracleTestBase {
         assertEq(att.jurisdictionId, 1);
     }
 
+    /// Test vector: threshold_m is not stored. Two 0x09 attestations for one subject in EU
+    /// (floor 1), M=1 then M=2, are both accepted and differ on-chain only in their hashes and
+    /// times; a reader recovers M from the public inputs once they match `publicInputsHash`.
+    function test_multiSigned_thresholdM_onlyInPublicInputs() public {
+        _registerThreeSigners();
+        bytes memory inputsM1 = _complianceMultiSignedInputs(
+            0, DEFAULT_PROVIDER_SET_HASH, 1, [SIGNER_HASH_A, bytes32(0), bytes32(0), bytes32(0), bytes32(0)], alice
+        );
+        vm.prank(alice);
+        bytes32 hashM1 =
+            oracle.submitCompliance(
+            0, ProofTypes.COMPLIANCE_MULTI_SIGNED, _uniqueProof(), inputsM1, DEFAULT_PROVIDER_SET_HASH
+        )
+        .proofHash;
+
+        vm.warp(block.timestamp + 1);
+        bytes memory inputsM2 = _complianceMultiSignedInputs(
+            0, DEFAULT_PROVIDER_SET_HASH, 2, [SIGNER_HASH_A, SIGNER_HASH_B, bytes32(0), bytes32(0), bytes32(0)], alice
+        );
+        vm.prank(alice);
+        bytes32 hashM2 =
+            oracle.submitCompliance(
+            0, ProofTypes.COMPLIANCE_MULTI_SIGNED, _uniqueProof(), inputsM2, DEFAULT_PROVIDER_SET_HASH
+        )
+        .proofHash;
+
+        assertTrue(oracle.isAttestationValid(hashM1));
+        assertTrue(oracle.isAttestationValid(hashM2));
+
+        IERC8262Oracle.ComplianceAttestation memory m1 = oracle.getHistoricalProof(hashM1);
+        IERC8262Oracle.ComplianceAttestation memory m2 = oracle.getHistoricalProof(hashM2);
+        assertEq(m1.subject, m2.subject);
+        assertEq(m1.jurisdictionId, m2.jurisdictionId);
+        assertEq(m1.proofType, m2.proofType);
+        assertEq(m1.meetsThreshold, m2.meetsThreshold);
+        assertEq(m1.providerSetHash, m2.providerSetHash);
+        assertEq(m1.verifierUsed, m2.verifierUsed);
+        assertTrue(m1.publicInputsHash != m2.publicInputsHash);
+
+        // Reader: accept a receipt's public inputs only if they hash to the stored value.
+        assertEq(keccak256(inputsM1), m1.publicInputsHash);
+        assertEq(keccak256(inputsM2), m2.publicInputsHash);
+        assertTrue(keccak256(inputsM1) != m2.publicInputsHash);
+        assertEq(_thresholdM(inputsM1), 1);
+        assertEq(_thresholdM(inputsM2), 2);
+    }
+
+    /// @dev Public input 5 of COMPLIANCE_MULTI_SIGNED.
+    function _thresholdM(bytes memory publicInputs) internal pure returns (uint256 m) {
+        assembly {
+            m := mload(add(publicInputs, 0xc0))
+        }
+    }
+
     function test_submitCompliance_multiSigned_revert_chainIdMismatch() public {
         _registerThreeSigners();
         bytes32[5] memory hashes = [SIGNER_HASH_A, SIGNER_HASH_B, bytes32(0), bytes32(0), bytes32(0)];
