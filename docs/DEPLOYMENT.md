@@ -454,8 +454,8 @@ ERC-8262#52 moved to nargo 1.0.0 and bb 6.0.0, which regenerated all nine
 verifiers and changed every VK. It also added `RevokedCredentialRoot` and set
 optimizer runs to 50. That changed the Oracle and verifier bytecode, so
 `erc8262-testnet-v2` was redeployed as `erc8262-testnet-v3` from `09eed14`
-(#52 plus the `.xochi-sdk-ref` pin, #57) with salt `erc8262-testnet-v3`. This is
-`09eed14`, before #54 (old `ComplianceVerified`, interfaceId `0x9da56d09`); `audit-candidate-1` needs a v4 deploy. Bootstrap registered the same hosted keys and provider sets as v2,
+(#52 plus the `.xochi-sdk-ref` pin, #57) with salt `erc8262-testnet-v3`. It is from
+before #54 (old `ComplianceVerified`, interfaceId `0x9da56d09`); `audit-candidate-1` needs a v4 deploy. Bootstrap registered the same hosted keys and provider sets as v2,
 plus the demo sanctions root.
 
 | Chain | Deploy blocks | Bootstrap blocks |

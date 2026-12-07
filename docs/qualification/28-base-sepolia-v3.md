@@ -2,7 +2,7 @@
 
 Run 2026-12-07 19:51-19:52 UTC against the `erc8262-testnet-v3` Oracle
 `0x1407215092f588e64fE67Fa9a3a067419fa3DD8D` (84532), deployed from main
-`09eed14` (nargo 1.0.0, bb 6.0.0, optimizer runs 50). That is `09eed14`, before #54 (old `ComplianceVerified`, interfaceId `0x9da56d09`); `audit-candidate-1` needs a v4 deploy. Script
+`09eed14` (nargo 1.0.0, bb 6.0.0, optimizer runs 50). It is from before #54 (old `ComplianceVerified`, interfaceId `0x9da56d09`); `audit-candidate-1` needs a v4 deploy. Script
 `scripts/qualify-credential.ts`; raw output `28-base-sepolia-v3-results.json`.
 **18 checks, 0 failed.** Supersedes `28-base-sepolia-v2.md` for v3.
 
