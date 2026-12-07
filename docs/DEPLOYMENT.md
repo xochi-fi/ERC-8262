@@ -34,8 +34,8 @@ key therefore remains a superuser: keep it offline after Deploy and use the
 role keys for day-to-day work. With `useTimelock: true` Deploy also deploys the
 Timelock (`TIMELOCK_PROPOSER`, optional `TIMELOCK_GUARDIAN`) and starts the
 ownership handoff; the proposer must schedule and execute `acceptOwnership()`
-for both contracts within 48 hours (README, "Post-deployment ownership
-handoff"). Bootstrap needs only `REGISTRAR_ROLE`, so it works either way.
+for both contracts within 48 hours ([Ownership handoff](#ownership-handoff-usetimelock-true)).
+Bootstrap needs only `REGISTRAR_ROLE`, so it works either way.
 
 ### Current testnet holders (`erc8262-testnet-v2`)
 
@@ -255,6 +255,31 @@ Repeat 2-5 for the other chain. The two deployments are independent: each
 Oracle binds its own `block.chainid` and address into signed proofs, so a
 provider daemon is pinned to one of them.
 
+## Ownership handoff (`useTimelock: true`)
+
+Deploy grants `GUARDIAN_ROLE` on both contracts to `GUARDIAN_ADDRESS`
+(required); under the timelock, owner `pause`/`pauseProofType`/`denyProvider`
+wait 24 hours, so the guardian is the only instant path. Deploy then initiates
+`Ownable2Step.transferOwnership(timelock)` for both the verifier and oracle. To
+complete the handoff, the proposer multisig must drive each `acceptOwnership()`
+call through the timelock itself (no shortcut exists -- the permissive
+`acceptOwnership(address)` was removed in audit fix F-5):
+
+```text
+timelock.schedule(target, 0, abi.encodeWithSignature("acceptOwnership()"), salt)
+# wait 24h (HIGH-tier delay)
+timelock.execute(target, 0, abi.encodeWithSignature("acceptOwnership()"), salt)
+```
+
+Both schedules must be issued and executed within Ownable2Step's 48-hour
+acceptance window -- effectively a 24-hour scheduling window once the HIGH-tier
+delay is subtracted. Miss it and the deploy must be re-run.
+
+`script/Bootstrap.s.sol` needs only `REGISTRAR_ROLE`, so it runs from the
+registrar key before or after the timelock accepts ownership; owner-only
+operations (`grantRole`, `revokeRole`) go through `Timelock.schedule(...)` and
+`execute(...)` once the timelock owns the contracts.
+
 ## Credential roots: refresh and the test issuer
 
 A root is valid for `CREDENTIAL_ROOT_TTL` (48 h) from the block that published
@@ -421,12 +446,35 @@ still hold.
 
 ## Redeploying
 
-A public-input layout change or an Oracle code change needs a fresh deployment
-(README, "A public-input layout change requires a full redeploy"). Bump
-`deploySalt` in both configs, re-run 1-5, and bump consumers to the new
+A public-input layout change or an Oracle code change needs a fresh deployment.
+Bump `deploySalt` in both configs, re-run 1-5, and bump consumers to the new
 `deployments/<chainId>.json`. The salt bump is not optional: the verifier
 router's bytecode is unchanged, so under the old salt its CREATE2 address is
 already taken.
+
+### A public-input layout change requires a full redeploy
+
+`ProofTypes.expectedPublicInputCount` is an `internal` library function inlined
+into both the Oracle and the Verifier router, so the per-type arity is fixed at
+deploy time. Nothing on-chain checks a verifier's public-input count:
+`setVerifierInitial` and `proposeVerifier` check code presence, codehash and
+revocation only, so a verifier for a circuit with a different count is accepted
+and, once executed, makes every submission of that type revert
+`PublicInputsLengthWrong()` until another timelocked swap. Operators must not
+propose such a verifier; run
+`VERIFIER_CANDIDATE=<address> PROOF_TYPE=<id> VERIFIER_ROUTER=<router> forge script script/CheckVerifierArity.s.sol --rpc-url $RPC_URL`
+from the deployed commit first. It refuses a candidate whose count differs from
+the checkout's `ProofTypes`, a router whose live verifier for the type disagrees
+with that count (a checkout that is not the deployed commit), a `PROOF_TYPE`
+outside 0x01-0x09, and any verifier that accepts an all-zero proof or does not
+answer the probes exactly as a bb-generated verifier does.
+
+A regenerated verifier with a different count (for example RISK_SCORE 8 -> 9
+and PATTERN 7 -> 8 in ERC-8262#33) needs a new Oracle, Verifier router and
+SettlementRegistry. The old Oracle's attestations, ratchets and registries do
+not carry over: re-run `Bootstrap.s.sol`, point consumers at the new addresses,
+and have subjects re-attest. The SDK version that proves the new layout ships in
+lockstep (`@xochi/sdk` `PUBLIC_INPUT_COUNTS`).
 
 ### v2: provider-set binding and the single-provider floor (2026-12-06)
 
