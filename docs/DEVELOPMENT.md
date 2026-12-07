@@ -66,18 +66,11 @@ in inline Yul (single `staticcall` to the bn254 precompile, ~186 B and ~800 gas 
 idempotently inside `scripts/generate-fixtures.sh`, so any regenerated verifier
 picks it up.
 
-Runtime sizes at optimizer runs 50 (bb 6.0.0; from
-[`docs/audit/build-manifest.json`](audit/build-manifest.json), EIP-170 limit
-24,576 B):
-
-| Contract | Runtime | Margin |
-| -------- | ------- | ------ |
-| ERC8262Oracle | 24,327 B | 249 B |
-| Generated verifiers (9) | 17,496-17,561 B | 7,015-7,080 B |
-
-`make size-gate` (CI, and the last step of `make fixtures`) fails if any deployed
-contract or linked library is over EIP-170 or a verifier lacks the pairing patch;
-`make manifest` regenerates the manifest. Full table: [docs/audit/scope.md](audit/scope.md).
+Runtime sizes (EIP-170 limit 24,576 B) are recorded per build in
+[`docs/audit/build-manifest.json`](audit/build-manifest.json) (`make manifest`
+regenerates it). `make size-gate` (CI, and the last step of `make fixtures`)
+fails if any deployed contract or linked library is over EIP-170 or a verifier
+lacks the pairing patch; `forge build --sizes` prints the current sizes.
 
 ## Repository structure
 

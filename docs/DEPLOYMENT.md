@@ -68,6 +68,30 @@ The `erc8262-testnet-v1` Oracle `0xC07a6Cb873135474674c3eFb4769573583558386`
 stays deployed on both chains with the provider 1 rotation and the provider 2
 and 3 rotations recorded in that runbook; nothing points at it any more.
 
+### Trust tier disclosure (`erc8262-testnet-v2`)
+
+Addresses: `deployments/84532.json`, `deployments/11155111.json`. Tiers as in
+the [README](../README.md#policy-tiers-non-normative); enforced by
+`JurisdictionConfig` and the Oracle at submission.
+
+| Jurisdiction (ID)       | Accepted proof types              | Refused                                                                                     |
+| ----------------------- | --------------------------------- | ------------------------------------------------------------------------------------------- |
+| EU (0), UK (2)          | 0x01-0x09                         | none                                                                                        |
+| US (1), SG (3), UAE (4) | 0x03-0x06, 0x08, 0x09 with M >= 2 | 0x01, 0x02 (`SignedSignalsRequired`), 0x07 (`MultiProviderRequired`), 0x09 with M < 2 (`BelowJurisdictionMinProviders`) |
+
+UAE stays compiled in; Xochi's launch scope is EU, UK, US and Singapore.
+
+| Provider | Signer pubkey hash (0x07-0x09)                                       | Custody                                              | Host       | Operator                        |
+| -------- | -------------------------------------------------------------------- | ---------------------------------------------------- | ---------- | ------------------------------- |
+| 1        | `0x304c6649b766797ff9be48b538458543ff2063ac0cce009bf4cda198cac6ad33` | SoftHSM, one `@xochi/provider` daemon per chain      | ovh-solver | axol-io/ansible-riddler deployment |
+| 2        | `0x04956ec810208952312b4fab57db1636d44b29ecaf9e2f29b32e50c85b13c6e7` | same                                                 | ovh-solver | same                            |
+| 3        | `0x02773061ff97d0ffbad6611e63685ec8487a927acb6799f36254c984e0f4d996` | same                                                 | ovh-solver | same                            |
+
+Several vendors behind one operator count as one attestor. All three testnet
+signers share one host and one operator, so the testnet has one attestor: a
+0x09 proof with M >= 2 shows two registry entries signed, not two independent
+parties. Independent production attestors (ERC-8262#24) are not qualified.
+
 ### Funding and key use (v1)
 
 - **GUARDIAN and CONFIG are unfunded.** Neither has sent a transaction or holds

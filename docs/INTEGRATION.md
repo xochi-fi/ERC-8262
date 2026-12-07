@@ -88,3 +88,16 @@ Standalone immutable contract that links split settlement proofs to a tradeId (X
 - `finalizeTrade` binds the pattern proof to the specific settlement: the PATTERN circuit's `settlement_root` public input must equal `computeSettlementRoot(tradeId)` (keccak commitment over the recorded sub-settlement hashes, reduced into the BN254 scalar field). The same pattern proof cannot finalize two trades (`_usedPatternProofs`). The proof's `timestamp` public input (index 7) must be no earlier than `registerTrade` (`PatternProofPredatesTrade`), so a pattern proof dated before the trade cannot finalize it even if submitted afterwards. The timestamp is prover-chosen, so this does not prove the proof was generated after registration. Legs are checked on their Oracle submission time instead, because the registry never sees leg public inputs.
 - PATTERN proofs are self-attested ([THREAT_MODEL.md](THREAT_MODEL.md#pattern-proofs-are-still-self-attested)); `finalizeTrade` inherits that gap.
 - Interface: `ISettlementRegistry`
+
+## Verifying a deposit receipt
+
+A receipt names a `tradeId` on the SettlementRegistry. Read it against the registry and Oracle addresses in `deployments/<chainId>.json`, and check `registry.oracle()` is that Oracle.
+
+1. `getSettlement(tradeId)`: check `subject`, `jurisdictionId`, and that `settledCount == subTradeCount` (and `finalized`, if you require the PATTERN proof).
+2. `getSubSettlements(tradeId)`: one `proofHash` per recorded leg.
+3. Per `proofHash`, `isAttestationValid(proofHash)`: `false` for an unknown, expired or invalidated attestation, or one from a revoked verifier version. A leg expires after the TTL (`attestationTTL()`, 24 h default); for a receipt checked later, `isAttestationRevoked(proofHash) == false` says it still stands.
+4. `getHistoricalProof(proofHash)`: check `proofType` against the [policy tier](../README.md#policy-tiers-non-normative) you accept, and keep `publicInputsHash`. The record outlives expiry and invalidation, so this call alone proves nothing current.
+5. A value carried only in the public inputs, such as `threshold_m` for 0x09, is not stored on-chain. Take `publicInputs` from the receipt (or the calldata of the transaction that recorded the attestation), require `keccak256(publicInputs) == publicInputsHash`, then decode: 32-byte words, `threshold_m` is word 5 (bytes 160-191).
+6. Watch the Oracle for `AttestationInvalidated(proofHash, subject)`. Invalidation is permanent; drop any receipt whose leg it names.
+
+Normative rules: [ERC-8262.md §Attestation Lifecycle](../ERC-8262.md#attestation-lifecycle).

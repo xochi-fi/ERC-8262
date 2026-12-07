@@ -146,7 +146,6 @@ Prerequisite: CI green.
 ### 2. Documentation site
 
 - [ ] EIP spec as primary reference
-- [ ] Integration guide (SDK usage, proof generation, signing daemon, on-chain verification)
 - [ ] Circuit architecture diagrams (incl. signed-variant flow)
 - [ ] Deployment guide (testnet + mainnet)
 - [ ] Threat model + security considerations
