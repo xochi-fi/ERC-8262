@@ -1,0 +1,147 @@
+{
+  "chainId": 84532,
+  "oracle": "0x88CC9cd6C5df1E83f1629052d4E6610E9A4D4a18",
+  "holder": "0x30B4dbC3264aeCdc6ccA4648f3C682412860804F",
+  "otherWallet": "0xEbF3F26258a31Cde816bCFD730183DDBffB09Cd3",
+  "issuer": "https://issuer-stg.xochi.fi",
+  "credentialRoot": "0x05ee837f438dbdabe024796b0cc4b16dee61e60e8a828b6e20acad7c012bb6ba",
+  "finishedAt": "2026-12-07T13:40:07.193Z",
+  "results": [
+    {
+      "id": "K0",
+      "criterion": "setup",
+      "title": "issuer credential for the holder: provider 1, type 1, index 2, root 0x05ee837f438dbdabe024796b0cc4b16dee61e60e8a828b6e20acad7c012bb6ba",
+      "expected": "root registered to provider 1 on 84532",
+      "observed": "providerId 1, registeredAt 1796650787, revoked false",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "K1",
+      "criterion": "valid",
+      "title": "0x04 proof over the issued credential",
+      "expected": "accepted",
+      "observed": "status success, checkComplianceByType(holder, EU, 0x04) true",
+      "outcome": "pass",
+      "tx": "0xbf946e64621b808cca3a1d518e87a41a2e94f6c621e0590e51307efecf3b351f",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "K2",
+      "criterion": "replay",
+      "title": "K1's proof submitted again",
+      "expected": "ProofAlreadyUsed(",
+      "observed": "eth_call: ProofAlreadyUsed(0x901c1167aa03e6d268e0f274c02d6635fbf25edb7b349bea7a9b78c83cc7127e)",
+      "outcome": "pass",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "K3",
+      "criterion": "control",
+      "title": "held proof from the holder on 84532 (control for K4-K9)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "K4",
+      "criterion": "wrong submitter",
+      "title": "held proof submitted by 0xEbF3F26258a31Cde816bCFD730183DDBffB09Cd3",
+      "expected": "SubmitterMismatch(",
+      "observed": "eth_call: SubmitterMismatch()",
+      "outcome": "pass",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "K5",
+      "criterion": "wrong wallet",
+      "title": "holder's credential proved as 0xEbF3F26258a31Cde816bCFD730183DDBffB09Cd3: witness",
+      "expected": "Credential not in tree",
+      "observed": "Circuit execution failed: Credential not in tree",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "K6",
+      "criterion": "wrong chain",
+      "title": "held proof on chain 11155111 (root registeredAt there: 0)",
+      "expected": "CredentialRootNotFound(0x05ee837f438dbdabe024796b0cc4b16dee61e60e8a828b6e20acad7c012bb6ba)",
+      "observed": "eth_call: CredentialRootNotFound(0x05ee837f438dbdabe024796b0cc4b16dee61e60e8a828b6e20acad7c012bb6ba)",
+      "outcome": "pass",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "K7",
+      "criterion": "wrong Oracle",
+      "title": "held proof submitted to 0xC07a6Cb873135474674c3eFb4769573583558386 on 84532",
+      "expected": "CredentialRootNotFound(0x05ee837f438dbdabe024796b0cc4b16dee61e60e8a828b6e20acad7c012bb6ba)",
+      "observed": "eth_call: CredentialRootNotFound(0x05ee837f438dbdabe024796b0cc4b16dee61e60e8a828b6e20acad7c012bb6ba)",
+      "outcome": "pass",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "K8",
+      "criterion": "unregistered provider",
+      "title": "0x04 proof over an unpublished provider-4 tree (root 0x28940e52e18e2c0e86f90b53b033031147a908a7c946a86f42282dd4b896e87f)",
+      "expected": "CredentialRootNotFound(0x28940e52e18e2c0e86f90b53b033031147a908a7c946a86f42282dd4b896e87f)",
+      "observed": "eth_call: CredentialRootNotFound(0x28940e52e18e2c0e86f90b53b033031147a908a7c946a86f42282dd4b896e87f)",
+      "outcome": "pass",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "K9",
+      "criterion": "unregistered provider",
+      "title": "held proof with provider_id set to 4 (provider 1's root)",
+      "expected": "CredentialRootProviderMismatch(1, 4)",
+      "observed": "eth_call: CredentialRootProviderMismatch(1, 4)",
+      "outcome": "pass",
+      "path": "crafted"
+    },
+    {
+      "id": "K10",
+      "criterion": "unregistered provider",
+      "title": "publishCredentialRoot for provider 4 (no publisher registered)",
+      "expected": "NotProviderPublisher(4, 0x30B4dbC3264aeCdc6ccA4648f3C682412860804F)",
+      "observed": "eth_call: NotProviderPublisher(4, 0x30B4dbC3264aeCdc6ccA4648f3C682412860804F)",
+      "outcome": "pass",
+      "path": "crafted"
+    },
+    {
+      "id": "K11",
+      "criterion": "stale",
+      "title": "0x04 proof dated MAX_PROOF_AGE + 60 s before the chain head",
+      "expected": "ProofTimestampStale(",
+      "observed": "eth_call: ProofTimestampStale(1796647134, 1796650795)",
+      "outcome": "pass",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "K12",
+      "criterion": "control",
+      "title": "fork of 84532 at block 68644635: proof accepted before any change",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "K13",
+      "criterion": "revoked root",
+      "title": "provider 1's publisher revokes the root on the fork (revoked=true), same proof",
+      "expected": "CredentialRootExpired(0x05ee837f438dbdabe024796b0cc4b16dee61e60e8a828b6e20acad7c012bb6ba, 1796650787)",
+      "observed": "eth_call: CredentialRootExpired(0x05ee837f438dbdabe024796b0cc4b16dee61e60e8a828b6e20acad7c012bb6ba, 1796650787)",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "K14",
+      "criterion": "expired root",
+      "title": "fork clock moved to registeredAt + 48 h + 1 s (1796823588), same proof",
+      "expected": "CredentialRootExpired(0x05ee837f438dbdabe024796b0cc4b16dee61e60e8a828b6e20acad7c012bb6ba, 1796650787)",
+      "observed": "eth_call: CredentialRootExpired(0x05ee837f438dbdabe024796b0cc4b16dee61e60e8a828b6e20acad7c012bb6ba, 1796650787)",
+      "outcome": "pass",
+      "path": "anvil fork"
+    }
+  ]
+}
