@@ -29,7 +29,7 @@ One value an integrator can filter on. Not part of the standard.
 | Sanctions-only      | 0x06             | The registered root is the trust anchor                                                   |
 | One signed attestor | 0x07, 0x08       | 0x07 is refused in US, SG and UAE; 0x08 has no jurisdiction floor                         |
 | Two attestors       | 0x09 with M >= 2 | M is not stored on-chain; check the public inputs against `publicInputsHash`. M counts registered signers; whether they are independent is per deployment ([disclosure](docs/DEPLOYMENT.md#trust-tier-disclosure-erc8262-testnet-v2)) |
-| Credential          | 0x04             | Provider-published credential root                                                        |
+| Credential          | 0x04             | Provider-published credential root. On the v4 testnet provider 4's credentials attest personhood, not KYC: filter on `provider_id` ([disclosure](docs/DEPLOYMENT.md#v4-provider-4-2026-12-08)) |
 | Self-attested       | 0x01, 0x02, 0x03 | Not for exchange-facing receipts                                                          |
 
 ## Architecture
