@@ -26,7 +26,8 @@
  * Prints { root, epoch, cid, credentials: [ { ...entry, index, merklePath } ] } (or writes out.json).
  */
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { Barretenberg } from "@aztec-foundation/bb.js";
 
 export const TREE_DEPTH = 20;
@@ -69,7 +70,7 @@ export interface CredentialTree {
   credentials: CredentialWitness[];
 }
 
-const toHex = (v: bigint): string => `0x${v.toString(16).padStart(64, "0")}`;
+export const toHex = (v: bigint): string => `0x${v.toString(16).padStart(64, "0")}`;
 
 function toField(value: bigint | string | number, what: string): bigint {
   const v = BigInt(value);
@@ -107,7 +108,7 @@ export async function credentialHash(api: Barretenberg, providerId: bigint, c: C
 }
 
 /** Sparse depth-20 tree: `leaves` maps index -> leaf; absent nodes are 0. */
-async function buildLevels(api: Barretenberg, leaves: Map<bigint, bigint>): Promise<Map<bigint, bigint>[]> {
+export async function buildLevels(api: Barretenberg, leaves: Map<bigint, bigint>): Promise<Map<bigint, bigint>[]> {
   const levels = [leaves];
   for (let d = 0; d < TREE_DEPTH; d++) {
     const below = levels[d];
@@ -123,7 +124,7 @@ async function buildLevels(api: Barretenberg, leaves: Map<bigint, bigint>): Prom
   return levels;
 }
 
-function pathFor(levels: Map<bigint, bigint>[], index: bigint): bigint[] {
+export function pathFor(levels: Map<bigint, bigint>[], index: bigint): bigint[] {
   return levels.slice(0, TREE_DEPTH).map((level, d) => level.get((index >> BigInt(d)) ^ 1n) ?? 0n);
 }
 
@@ -198,7 +199,7 @@ async function main(argv: string[]): Promise<void> {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] !== undefined && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {
   main(process.argv.slice(2)).catch((err: unknown) => {
     process.stderr.write(`credential-tree: ${err instanceof Error ? err.message : String(err)}\n`);
     process.exit(1);
