@@ -35,8 +35,9 @@ function files(dir: string): string[] {
 
 /**
  * Refuses unless `@xochi/sdk` is xochi-sdk `packages/sdk` at `.xochi-sdk-ref` (or
- * QUAL_XOCHI_SDK_COMMIT, e.g. cdc9bbb4e062d4c2a21ecb74fb33abed3319be3a to reproduce v2),
- * unmodified, with a `dist/` identical to a fresh build of it.
+ * QUAL_XOCHI_SDK_COMMIT, e.g. cdc9bbb4e062d4c2a21ecb74fb33abed3319be3a to reproduce v2, or
+ * 152b2ddf966af71ad26f1074d4bb6efbaa713d22 for v4), unmodified, with a `dist/` identical
+ * to a fresh build of it.
  */
 export function checkSdkCommit(): SdkPin {
   const ref = readFileSync(resolve(import.meta.dirname, "../../.xochi-sdk-ref"), "utf8").trim();

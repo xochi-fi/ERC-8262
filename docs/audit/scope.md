@@ -1,8 +1,9 @@
 # Audit scope (ERC-8262#30)
 
-What the audit covers at `audit-candidate-1`, how it is built, and the behaviour
-the owner kept as specified. The freeze itself is described in
-[`freeze-plan.md`](freeze-plan.md).
+The audit scope planned for `audit-candidate-1` (`9e62ca8`), kept as a record.
+Candidate 1 was frozen, not audited. Main is open for development;
+`audit-candidate-2` is cut before the Q1 audit, with a new scope, manifest and
+SDK pin ([`freeze-plan.md`](freeze-plan.md#cutting-audit-candidate-2)).
 
 ## In scope
 
@@ -47,9 +48,9 @@ One compiler setting for every contract; there are no per-file profiles. Why not
 The same settings apply to the linked verifier libraries (`RelationsLib`,
 `ZKTranscriptLib`), which forge deploys as separate contracts. Source
 verification submits these settings for every contract.
-[`build-manifest.json`](build-manifest.json) records the settings for each contract,
-with its runtime size and keccak and the VK_HASH of each verifier. `make manifest`
-regenerates it.
+[`build-manifest.json` at the tag](https://github.com/xochi-fi/ERC-8262/blob/audit-candidate-1/docs/audit/build-manifest.json)
+records the settings for each contract, with its runtime size and keccak and the
+VK_HASH of each verifier. `make manifest` regenerates main's copy.
 
 Toolchain: nargo 1.0.0, bb 6.0.0, `@aztec-foundation/bb.js` 6.0.0,
 `@noir-lang/noir_js` 1.0.0, forge 1.5.1.
