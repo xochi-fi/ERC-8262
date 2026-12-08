@@ -1,6 +1,8 @@
 # Audit freeze plan (ERC-8262#30)
 
-Status 2026-12-08: freeze lifted ([After the tag](#after-the-tag)).
+Status 2026-12-08: freeze lifted ([After the tag](#after-the-tag)). v4 operations
+build from `9e62ca8` and xochi-sdk `152b2dd`, not from main
+([Testnet v4 after the lift](#testnet-v4-after-the-lift)).
 
 ## Candidate
 
@@ -25,7 +27,7 @@ Status 2026-12-08: freeze lifted ([After the tag](#after-the-tag)).
 | bb | 4.0.0-nightly.20260120 | 6.0.0 |
 | bb.js | `@aztec/bb.js` 4.0.0-nightly.20260120 | `@aztec-foundation/bb.js` 6.x (package renamed) |
 | noir_js (SDK) | 1.0.0-beta.19 | 1.0.0 |
-| xochi-sdk | `cdc9bbb4` (0.8.0; #51 moved `.xochi-sdk-ref` here from `e593d66`) | `152b2dd` (0.9.0, signed tag `sdk-v0.9.0`, #67; replaces `527ca690` under [After the tag](#after-the-tag)) |
+| xochi-sdk | `cdc9bbb4` (0.8.0; #51 moved `.xochi-sdk-ref` here from `e593d66`) | `152b2dd` (0.9.0, signed tag `sdk-v0.9.0`, #67; replaces `527ca690` under the [post-tag rules](#record-post-tag-rules-2026-12-07-to-2026-12-08-superseded)) |
 
 Measured on a scratch copy with nargo 1.0.0 and bb 6.0.0:
 
@@ -102,8 +104,8 @@ so the setting cannot apply globally. It
 implies:
 
 - **Build:** a per-file profile in `foundry.toml`
-  (`additional_compiler_profiles` plus `compilation_restrictions`). That file is
-  frozen.
+  (`additional_compiler_profiles` plus `compilation_restrictions`). That file
+  was frozen at the tag.
 - **Source verification:** Basescan/Etherscan submit `viaIR: true` for the
   Oracle only. The manifest records the settings per contract, and the audit
   scope names them.
@@ -113,36 +115,101 @@ implies:
   only if `submitCompliance` for 0x07/0x09 stays within +2% of today's
   4.44-4.75M and no Oracle entry grows by more than 5%. Otherwise use runs = 50.
 
-## Frozen at the tag
+## Frozen at the tag (record, lifted 2026-12-08)
+
+What the freeze covered while it held (2026-12-07 to 2026-12-08):
 
 - `src/` (including `src/generated/` and the VK_HASHes) and `circuits/`.
 - `script/`, `foundry.toml`, `.tool-versions` and the package manifests.
 - `.xochi-sdk-ref` = `527ca690459b18705ac1acb19e247afb086e3933` (xochi-sdk#362)
-  is the SDK for CI; the v4 qualification and the issuer/daemon image are
-  rebuilt from `.xochi-sdk-ref` (527ca690, then the release commit X) after the
-  tag; moved to `152b2dd` (`@xochi/sdk` 0.9.0) in #67. The `@xochi/provider`
-  daemon commit is `527ca690`; the hosted v2 image (`cdc9bbb4e062-01b5ccbb75bd`)
-  moves with v4. Build the v4 issuer and daemon images for providers 1-3, and
-  every qualification image, from the full SHA in `.xochi-sdk-ref` (now
-  `152b2dd`), never from xochi-sdk main. The staging-only World ID issuer
+  was the SDK for CI at the tag; it moved to `152b2dd` (`@xochi/sdk` 0.9.0) in
+  #67. The `@xochi/provider` daemon commit is `527ca690`; the hosted v2 image
+  (`cdc9bbb4e062-01b5ccbb75bd`) moves with v4. The staging-only World ID issuer
   (provider 4, outside `providerConfig`) is built from a recorded xochi-sdk main
   commit; it is outside the audit pin and recorded separately in
   `DEPLOYMENT.md`.
 - `package-lock.json`'s `../xochi-sdk/packages/sdk` entry is npm link metadata
-  and does not pin the SDK; `.xochi-sdk-ref` does. Refresh it with
-  `npm install --package-lock-only` at the next audit tag.
+  and does not pin the SDK; `.xochi-sdk-ref` does.
 - The normative ERC sections.
 - The tag is the commit. The manifest records each contract's runtime keccak
   and compiler settings, every VK_HASH, and the nargo, bb, bb.js, noir_js,
-  solc, forge and xochi-sdk pins. After the tag the manifest follows
-  `.xochi-sdk-ref`; the tag's manifest is
+  solc, forge and xochi-sdk pins. The tag's manifest is
   `git show audit-candidate-1:docs/audit/build-manifest.json`.
 
 ## After the tag
 
 `audit-candidate-1` (`9e62ca8`) stays as a record. The freeze is lifted: main is
-open for development. `audit-candidate-2` is cut before the Q1 audit, with a new
-scope, manifest and SDK pin.
+open for development. `audit-candidate-2` is cut before the Q1 audit
+([Cutting audit-candidate-2](#cutting-audit-candidate-2)).
+
+### Testnet v4 after the lift
+
+Main may differ from deployed v4 in `src/`, `circuits/`, `script/` and
+`.xochi-sdk-ref`. v4 operations build from the deploy commit and the SDK
+release, never from main or main's `.xochi-sdk-ref`:
+
+- **Contracts and scripts:** `9e62ca8` (tag `audit-candidate-1`), the commit v4
+  was deployed from. Run `RecordDeployment`, `Bootstrap`,
+  `RegisterProviderSets`, `PublishCredentialRoot` and `CheckVerifierArity`
+  against v4 from a checkout of it: `RecordLogic` recomputes CREATE2 addresses
+  from the checkout's `creationCode`, and main's may no longer match.
+- **SDK:** xochi-sdk `152b2ddf966af71ad26f1074d4bb6efbaa713d22` (`sdk-v0.9.0`).
+  Build the v4 issuer and daemon images for providers 1-3, and every
+  qualification image, from it, never from xochi-sdk main. Qualification runs
+  with `QUAL_XOCHI_SDK_COMMIT=152b2ddf966af71ad26f1074d4bb6efbaa713d22`: the
+  qualification scripts at `9e62ca8` predate the SDK-commit check (#65), and
+  those on main default to main's `.xochi-sdk-ref`.
+
+### Record: post-tag rules (2026-12-07 to 2026-12-08, superseded)
+
+While the freeze held, only docs, tests, qualification scripts, CI workflows and
+`deployments/<chainId>.json` (written by `RecordDeployment` for v4) changed, and
+`.xochi-sdk-ref` moved only to an SDK release commit X whose diff from
+`527ca690` under `packages/sdk`, `packages/provider`, `packages/issuer`,
+`package-lock.json` and `.github/actions/erc8262` was version and pin lines,
+CHANGELOGs, `ERC_8262_REF`, the generated `deployments.published.ts` and tests.
+The full rule and the lockfile check are in
+[`freeze-plan.md` at `38dd577`](https://github.com/xochi-fi/ERC-8262/blob/38dd577/docs/audit/freeze-plan.md#after-the-tag).
+CI's "Post-tag freeze" step (`ci.yml` at `38dd577`) enforced the contract paths.
+
+Under that rule `.xochi-sdk-ref` moved to `152b2dd` (#67): `527ca690` plus
+`a87eb3c` (`deployments.published.ts`) plus version and pin lines, so the v4
+qualification at `527ca690` (28-v4, 29-v4) carries over with no rerun. xochi-sdk
+tags `527ca690` as `erc8262-audit-candidate-1` (signed). `sdk-v0.9.0` on
+`152b2dd` is signed by the key in [`allowed_signers`](allowed_signers) (the
+`ssh-ed25519` key GitHub lists for DROOdotFOO). From this repo, with xochi-sdk
+checked out beside it:
+
+```console
+$ git -C ../xochi-sdk -c gpg.ssh.allowedSignersFile="$PWD/docs/audit/allowed_signers" tag -v sdk-v0.9.0
+Good "git" signature for drew@axol.io with ED25519 key SHA256:zNcEpit2Ymi2iEgpPSC1qpaEklojotUVuEsENCBT/dc
+object 152b2ddf966af71ad26f1074d4bb6efbaa713d22
+type commit
+tag sdk-v0.9.0
+tagger DROOdotFOO <drew@axol.io> 1796691032 +0100
+
+sdk-v0.9.0
+```
+
+### Between candidates
+
+`.xochi-sdk-ref` may point at an unreleased commit on xochi-sdk `main` (a
+circuit change must move it in lockstep), never at an unmerged branch. CI does
+not enforce this; the candidate-2 cut replaces it with a signed release.
+
+### Cutting audit-candidate-2
+
+1. Pin a signed xochi-sdk release: tag the SDK release commit, add its signing
+   key to [`allowed_signers`](allowed_signers), check it with `git tag -v` as
+   above, set `.xochi-sdk-ref` to its full SHA, and refresh `package-lock.json`
+   with `npm install --package-lock-only`.
+2. Regenerate `build-manifest.json` (`make manifest`) and rewrite
+   [`scope.md`](scope.md) for the new candidate.
+3. Tag the merge as `audit-candidate-2`.
+4. Re-freeze: restore the "Post-tag freeze" step and `FREEZE_TAG` from `ci.yml`
+   at `38dd577` with `FREEZE_TAG: audit-candidate-2`.
+5. Findings: audit fixes go one PR per finding (#30), and each moves
+   `FREEZE_TAG` to its new tag. A critical or high finding blocks E8.
 
 ## Open risks
 

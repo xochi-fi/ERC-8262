@@ -556,9 +556,17 @@ staging `ORACLE_ADDRESS`) move to the v2 address in their own repos.
 main after #64; `.xochi-sdk-ref` `527ca690`, moved to `152b2dd` (`@xochi/sdk`
 0.9.0) in #67), salt `erc8262-testnet-v4` set
 through `DEPLOY_SALT` (the configs still name v2's salt; `deployments/config/`
-is frozen at the tag). `gitCommit` in both address files is `9e62ca8`. v3
+was frozen at the tag, so v4 used `DEPLOY_SALT`). `gitCommit` in both address
+files is `9e62ca8`. v3
 (`0x1407215092f588e64fE67Fa9a3a067419fa3DD8D`, from `09eed14`, before #54) was
 superseded before it was recorded on main and stays deployed, unused.
+
+Main may differ from v4. Run v4 scripts (`RecordDeployment`, `Bootstrap`,
+`RegisterProviderSets`, `PublishCredentialRoot`, `CheckVerifierArity`) from a
+checkout of `9e62ca8` (tag `audit-candidate-1`), and build v4 images and run v4
+qualification with xochi-sdk `152b2dd` (`QUAL_XOCHI_SDK_COMMIT`), not main's
+`.xochi-sdk-ref`
+([freeze-plan](audit/freeze-plan.md#testnet-v4-after-the-lift)).
 
 | Chain | Deploy blocks | Bootstrap blocks |
 | ----- | ------------- | ---------------- |
