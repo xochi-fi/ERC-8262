@@ -13,11 +13,14 @@ uint256 constant PATTERN_STRUCTURING = 1;
 /// @notice Immutable contract (no owner, no pause) that tracks multi-leg trade settlements.
 ///         Each sub-trade must reference a verified compliance attestation in the ERC-8262 Oracle.
 ///         Anti-structuring: finalization requires a pattern detection proof for the subject.
+/// @dev Depends on the reference `ERC8262Oracle`, not only `IERC8262Oracle`: it also calls
+///      `isAttestationRevoked` and `jurisdictionReportingThreshold`, which the ERC interface
+///      does not define.
 contract SettlementRegistry is ISettlementRegistry {
     error ZeroAddress();
 
     /// @notice The oracle contract used for attestation lookups
-    IERC8262Oracle public immutable override oracle;
+    ERC8262Oracle internal immutable _oracle;
 
     /// @notice Trade expiry duration (7 days from registration)
     uint256 internal constant TRADE_TTL = 7 days;
@@ -25,8 +28,10 @@ contract SettlementRegistry is ISettlementRegistry {
     /// @notice Minimum number of sub-trades per settlement
     uint8 internal constant MIN_SUB_TRADES = 2;
 
-    /// @notice Maximum number of sub-trades per settlement
-    uint8 internal constant MAX_SUB_TRADES = 100;
+    /// @notice Maximum number of sub-trades per settlement: the PATTERN circuit's capacity
+    ///         (`amounts[16]`). One pattern proof cannot analyse more legs than it has slots,
+    ///         so a larger trade could be finalized with legs the analysis never saw.
+    uint8 internal constant MAX_SUB_TRADES = 16;
 
     /// @notice Settlement storage by tradeId
     mapping(bytes32 tradeId => Settlement settlement) internal _settlements;
@@ -40,8 +45,9 @@ contract SettlementRegistry is ISettlementRegistry {
     ///         finalizing more than one settlement.
     mapping(bytes32 patternProofHash => bool used) internal _usedPatternProofs;
 
-    /// @notice Compliance proof hashes already backing a leg of each trade.
-    mapping(bytes32 tradeId => mapping(bytes32 proofHash => bool used)) internal _usedLegProofs;
+    /// @notice Trade each compliance proof hash backs a leg of. Global, not per trade: one
+    ///         attestation evidences one payment, so it backs at most one leg of one trade.
+    mapping(bytes32 proofHash => bytes32 tradeId) internal _legProofTrade;
 
     /// @notice BN254 scalar field modulus. Settlement_root public input is a Field
     ///         element; the keccak commitment must be reduced mod this so the
@@ -52,7 +58,7 @@ contract SettlementRegistry is ISettlementRegistry {
     /// @param oracle_ The ERC8262Oracle contract address
     constructor(address oracle_) {
         if (oracle_ == address(0)) revert ZeroAddress();
-        oracle = IERC8262Oracle(oracle_);
+        _oracle = ERC8262Oracle(oracle_);
     }
 
     // -------------------------------------------------------------------------
@@ -60,10 +66,23 @@ contract SettlementRegistry is ISettlementRegistry {
     // -------------------------------------------------------------------------
 
     /// @inheritdoc ISettlementRegistry
-    function registerTrade(bytes32 tradeId, uint8 jurisdictionId, uint8 subTradeCount) external {
+    function registerTrade(bytes32 tradeRef, uint8 jurisdictionId, uint8 subTradeCount)
+        external
+        returns (bytes32 tradeId)
+    {
+        tradeId = computeTradeId(msg.sender, tradeRef);
         if (_settlements[tradeId].createdAt != 0) revert TradeAlreadyExists(tradeId);
         if (subTradeCount < MIN_SUB_TRADES || subTradeCount > MAX_SUB_TRADES) {
             revert InvalidSubTradeCount(subTradeCount);
+        }
+        // The value must still be registered (a revoked one would fail every PATTERN proof)
+        // and fit the pattern circuit's u64 `reporting_threshold`.
+        bytes32 threshold = _oracle.jurisdictionReportingThreshold(jurisdictionId);
+        if (
+            threshold == bytes32(0) || uint256(threshold) > type(uint64).max
+                || !_oracle.isValidReportingThreshold(threshold)
+        ) {
+            revert UnsupportedJurisdiction(jurisdictionId);
         }
 
         _settlements[tradeId] = Settlement({
@@ -75,10 +94,17 @@ contract SettlementRegistry is ISettlementRegistry {
             createdAt: block.timestamp,
             expiresAt: block.timestamp + TRADE_TTL,
             finalized: false,
-            expired: false
+            expired: false,
+            lastSettledAt: 0,
+            reportingThreshold: uint64(uint256(threshold))
         });
 
         emit TradeRegistered(tradeId, msg.sender, jurisdictionId, subTradeCount);
+    }
+
+    /// @inheritdoc ISettlementRegistry
+    function computeTradeId(address subject, bytes32 tradeRef) public pure returns (bytes32 tradeId) {
+        return keccak256(abi.encode(subject, tradeRef));
     }
 
     /// @inheritdoc ISettlementRegistry
@@ -121,18 +147,20 @@ contract SettlementRegistry is ISettlementRegistry {
         // PATTERN proof in `finalizeTrade` a leg proven before `registerTrade` and submitted
         // after it passes.
         if (block.timestamp > attestation.expiresAt) revert AttestationExpired(proofHash, attestation.expiresAt);
-        if (ERC8262Oracle(address(oracle)).isAttestationRevoked(proofHash)) revert AttestationRevoked(proofHash);
+        if (_oracle.isAttestationRevoked(proofHash)) revert AttestationRevoked(proofHash);
         if (attestation.timestamp < settlement.createdAt) {
             revert AttestationPredatesTrade(proofHash, attestation.timestamp, settlement.createdAt);
         }
-        if (_usedLegProofs[tradeId][proofHash]) revert DuplicateSubSettlementProof(tradeId, proofHash);
+        bytes32 holder = _legProofTrade[proofHash];
+        if (holder != bytes32(0)) revert DuplicateSubSettlementProof(holder, proofHash);
 
-        _usedLegProofs[tradeId][proofHash] = true;
+        _legProofTrade[proofHash] = tradeId;
 
         _subSettlements[tradeId][index] =
             SubSettlement({index: index, proofHash: proofHash, settledAt: block.timestamp});
 
         settlement.settledCount++;
+        settlement.lastSettledAt = uint64(block.timestamp);
 
         emit SubSettlementRecorded(tradeId, index, proofHash);
     }
@@ -148,19 +176,22 @@ contract SettlementRegistry is ISettlementRegistry {
             revert TradeNotComplete(tradeId, settlement.settledCount, settlement.subTradeCount);
         }
 
+        // Every recorded leg must still be unrevoked: a leg invalidated (or minted by a verifier
+        // version revoked) after it was recorded no longer evidences a compliant payment. Bounded
+        // by MAX_SUB_TRADES external calls; checked last, with the settlement root, so the leg
+        // hashes are read from storage once.
+        //
         // Anti-structuring: verify a pattern detection proof (0x03) exists for the subject.
         // Checks:
         //   1. patternProofHash is not zero
         //   2. The proof type is PATTERN (0x03) via oracle.getProofType()
         //   3. The attestation exists and subject matches
-        //   4. The pattern proof's own `timestamp` public input (word 7) is >= the trade's
-        //      createdAt. This is stricter than the attestation (submission) time, which the
-        //      Oracle already holds at or after the proof timestamp. It does not prove the
-        //      proof was generated after registerTrade: the timestamp is prover-chosen and
-        //      `settlement_root` does not commit to tradeId, so a prover holding the leg proof
-        //      hashes can build inputs dated after createdAt in advance and submit them once
-        //      the chain reaches that date. Legs use the submission time instead (see
-        //      `recordSubSettlement`).
+        //   4. The pattern proof's own `timestamp` public input (word 7) is >= the time the
+        //      last leg was recorded (`lastSettledAt`, itself >= createdAt). The Oracle
+        //      rejects future-dated proofs, so the PATTERN attestation was submitted after
+        //      every leg was on-chain, and the circuit's analysed range
+        //      `[timestamp - time_window, timestamp]` reaches the last leg. It does not prove
+        //      the analysed amounts are the legs' amounts: those are private witness data.
         //   5. Caller-supplied patternPublicInputs hashes to the stored publicInputsHash
         //      (checked before reading any field, including the timestamp in check 4)
         //   6. analysis_type == STRUCTURING (1) -- VELOCITY / ROUND_AMOUNT proofs do NOT
@@ -170,18 +201,19 @@ contract SettlementRegistry is ISettlementRegistry {
         //      (audit H-1; binds the pattern attestation to THIS specific settlement)
         //   8. The pattern proof has not been used to finalize a different trade
         //      (audit H-1 reuse-prevention; one PATTERN attestation per trade)
-        //
-        // Jurisdiction is intentionally not checked. PATTERN proofs are jurisdiction-agnostic:
-        // they analyze transaction patterns, not jurisdiction-specific thresholds.
+        //   9. reporting_threshold equals the threshold copied onto the trade at registration
+        //      (the Oracle's `jurisdictionReportingThreshold` then); the Oracle only checks it
+        //      is one of the globally registered values, so another jurisdiction's (higher)
+        //      threshold would otherwise pass.
         if (patternProofHash == bytes32(0)) revert PatternProofRequired(tradeId);
         if (_usedPatternProofs[patternProofHash]) revert PatternProofAlreadyUsed(patternProofHash);
-        uint8 proofType = oracle.getProofType(patternProofHash);
+        uint8 proofType = _oracle.getProofType(patternProofHash);
         if (proofType != ProofTypes.PATTERN) revert PatternProofRequired(tradeId);
         IERC8262Oracle.ComplianceAttestation memory patternAttestation = _fetchAttestation(patternProofHash);
         if (patternAttestation.subject != settlement.subject) {
             revert SubjectMismatch(settlement.subject, patternAttestation.subject);
         }
-        if (ERC8262Oracle(address(oracle)).isAttestationRevoked(patternProofHash)) {
+        if (_oracle.isAttestationRevoked(patternProofHash)) {
             revert AttestationRevoked(patternProofHash);
         }
 
@@ -193,20 +225,45 @@ contract SettlementRegistry is ISettlementRegistry {
         //   [0]=analysis_type, [1]=result, [2]=reporting_threshold, [3]=time_window,
         //   [4]=tx_set_hash, [5]=submitter, [6]=settlement_root, [7]=timestamp
         // Length is enforced by the Oracle on submission.
-        uint256 proofTimestamp = uint256(bytes32(patternPublicInputs[224:256]));
-        if (proofTimestamp < settlement.createdAt) {
-            revert PatternProofPredatesTrade(patternProofHash, proofTimestamp, settlement.createdAt);
+        {
+            uint256 proofTimestamp = uint256(bytes32(patternPublicInputs[224:256]));
+            if (proofTimestamp < settlement.lastSettledAt) {
+                revert PatternProofPredatesLastLeg(patternProofHash, proofTimestamp, settlement.lastSettledAt);
+            }
+            // The circuit analyses transactions in `[timestamp - time_window, timestamp]`; that
+            // range must reach back to registration so it spans every leg. Legs are recorded
+            // at or after `createdAt` (AttestationPredatesTrade), and the Oracle caps
+            // time_window at MAX_TIME_WINDOW (90 days) > TRADE_TTL, so an honest prover can
+            // always comply.
+            uint256 timeWindow = uint256(bytes32(patternPublicInputs[96:128]));
+            if (timeWindow < proofTimestamp - settlement.createdAt) {
+                revert PatternWindowTooShort(patternProofHash, timeWindow, proofTimestamp - settlement.createdAt);
+            }
         }
-
-        uint256 analysisType = uint256(bytes32(patternPublicInputs[0:32]));
-        if (analysisType != PATTERN_STRUCTURING) {
-            revert PatternAnalysisTypeMismatch(PATTERN_STRUCTURING, analysisType);
+        {
+            uint256 analysisType = uint256(bytes32(patternPublicInputs[0:32]));
+            if (analysisType != PATTERN_STRUCTURING) {
+                revert PatternAnalysisTypeMismatch(PATTERN_STRUCTURING, analysisType);
+            }
         }
-
-        bytes32 expectedSettlementRoot = _computeSettlementRoot(tradeId, settlement.subTradeCount);
-        bytes32 patternSettlementRoot = bytes32(patternPublicInputs[192:224]);
-        if (patternSettlementRoot != expectedSettlementRoot) {
-            revert SettlementRootMismatch(expectedSettlementRoot, patternSettlementRoot);
+        {
+            uint256 expectedThreshold = settlement.reportingThreshold;
+            uint256 patternThreshold = uint256(bytes32(patternPublicInputs[64:96]));
+            if (patternThreshold != expectedThreshold) {
+                revert ReportingThresholdMismatch(expectedThreshold, patternThreshold);
+            }
+        }
+        {
+            uint8 legCount = settlement.subTradeCount;
+            bytes32[] memory legs = _legProofHashes(tradeId, legCount);
+            for (uint256 i; i < legCount; ++i) {
+                if (_oracle.isAttestationRevoked(legs[i])) revert AttestationRevoked(legs[i]);
+            }
+            bytes32 expectedSettlementRoot = _settlementRoot(legCount, legs);
+            bytes32 patternSettlementRoot = bytes32(patternPublicInputs[192:224]);
+            if (patternSettlementRoot != expectedSettlementRoot) {
+                revert SettlementRootMismatch(expectedSettlementRoot, patternSettlementRoot);
+            }
         }
 
         _usedPatternProofs[patternProofHash] = true;
@@ -241,7 +298,7 @@ contract SettlementRegistry is ISettlementRegistry {
     function computeSettlementRoot(bytes32 tradeId) external view returns (bytes32 root) {
         Settlement storage settlement = _settlements[tradeId];
         if (settlement.createdAt == 0) revert TradeNotFound(tradeId);
-        return _computeSettlementRoot(tradeId, settlement.subTradeCount);
+        return _settlementRoot(settlement.subTradeCount, _legProofHashes(tradeId, settlement.subTradeCount));
     }
 
     /// @notice Whether a pattern proof has already been consumed to finalize a trade.
@@ -249,16 +306,19 @@ contract SettlementRegistry is ISettlementRegistry {
         return _usedPatternProofs[patternProofHash];
     }
 
-    function _computeSettlementRoot(bytes32 tradeId, uint8 subTradeCount) internal view returns (bytes32 root) {
-        bytes32[] memory hashes = new bytes32[](subTradeCount);
+    /// @dev Recorded leg proof hashes in index order (zero for an unrecorded index).
+    function _legProofHashes(bytes32 tradeId, uint8 subTradeCount) internal view returns (bytes32[] memory hashes) {
+        hashes = new bytes32[](subTradeCount);
         for (uint8 i; i < subTradeCount;) {
             hashes[i] = _subSettlements[tradeId][i].proofHash;
             unchecked {
                 ++i;
             }
         }
-        uint256 reduced = uint256(keccak256(abi.encode(subTradeCount, hashes))) % BN254_FR_MODULUS;
-        return bytes32(reduced);
+    }
+
+    function _settlementRoot(uint8 subTradeCount, bytes32[] memory hashes) internal pure returns (bytes32 root) {
+        return bytes32(uint256(keccak256(abi.encode(subTradeCount, hashes))) % BN254_FR_MODULUS);
     }
 
     /// @inheritdoc ISettlementRegistry
@@ -319,6 +379,11 @@ contract SettlementRegistry is ISettlementRegistry {
         }
     }
 
+    /// @inheritdoc ISettlementRegistry
+    function oracle() external view returns (IERC8262Oracle) {
+        return _oracle;
+    }
+
     // -------------------------------------------------------------------------
     // Internal
     // -------------------------------------------------------------------------
@@ -329,7 +394,7 @@ contract SettlementRegistry is ISettlementRegistry {
         view
         returns (IERC8262Oracle.ComplianceAttestation memory attestation)
     {
-        try oracle.getHistoricalProof(proofHash) returns (IERC8262Oracle.ComplianceAttestation memory att) {
+        try _oracle.getHistoricalProof(proofHash) returns (IERC8262Oracle.ComplianceAttestation memory att) {
             attestation = att;
         } catch {
             revert AttestationNotFound(proofHash);

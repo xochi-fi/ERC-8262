@@ -37,6 +37,15 @@ contract SettlementRegistryTest is Test {
         ps[0] = 1;
     }
 
+    /// @dev Reporting threshold 10000 for every jurisdiction (0-4: EU, US, UK, SG, UAE).
+    uint64 internal constant THRESHOLD = 10000;
+    uint8 internal constant JURISDICTION_COUNT = 5;
+
+    function _setJurisdictionThreshold(uint8 jurisdictionId, uint256 threshold) internal {
+        vm.prank(owner);
+        oracle.registerReportingThreshold(jurisdictionId, bytes32(threshold));
+    }
+
     function setUp() public {
         verifier = new ERC8262Verifier(owner);
         oracle = new ERC8262Oracle(address(verifier), owner, INITIAL_CONFIG, _defaultProviders());
@@ -46,8 +55,10 @@ contract SettlementRegistryTest is Test {
         for (uint8 i = ProofTypes.COMPLIANCE; i <= ProofTypes.NON_MEMBERSHIP; i++) {
             verifier.setVerifierInitial(i, address(stubVerifier));
         }
-        oracle.registerReportingThreshold(bytes32(uint256(10000)));
         oracle.registerProviderSetHash(INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH);
+        for (uint8 j; j < JURISDICTION_COUNT; j++) {
+            oracle.registerReportingThreshold(j, bytes32(uint256(THRESHOLD)));
+        }
         vm.stopPrank();
 
         registry = new SettlementRegistry(address(oracle));
@@ -66,6 +77,44 @@ contract SettlementRegistryTest is Test {
         new SettlementRegistry(address(0));
     }
 
+    /// @notice No threshold was ever set for jurisdiction 5.
+    function test_registerTrade_revert_unsupportedJurisdiction() public {
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.UnsupportedJurisdiction.selector, 5));
+        registry.registerTrade(keccak256("trade-1"), 5, 2);
+    }
+
+    /// @notice A revoked threshold would fail every PATTERN proof, so no trade registers on it.
+    function test_registerTrade_revert_revokedJurisdictionThreshold() public {
+        vm.prank(owner);
+        oracle.revokeReportingThreshold(bytes32(uint256(THRESHOLD)));
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.UnsupportedJurisdiction.selector, 0));
+        registry.registerTrade(keccak256("trade-1"), 0, 2);
+    }
+
+    /// @notice A threshold wider than the pattern circuit's u64 could never be proven against.
+    function test_registerTrade_revert_thresholdAboveU64() public {
+        _setJurisdictionThreshold(0, uint256(type(uint64).max) + 1);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.UnsupportedJurisdiction.selector, 0));
+        registry.registerTrade(keccak256("trade-1"), 0, 2);
+    }
+
+    /// @notice The trade keeps the threshold in force at registration; a later Oracle change
+    ///         applies only to trades registered after it.
+    function test_registerTrade_copiesJurisdictionThreshold() public {
+        vm.prank(alice);
+        bytes32 before = registry.registerTrade(keccak256("trade-before"), 0, 2);
+
+        _setJurisdictionThreshold(0, 20000);
+        vm.prank(alice);
+        bytes32 later = registry.registerTrade(keccak256("trade-after"), 0, 2);
+
+        assertEq(registry.getSettlement(before).reportingThreshold, THRESHOLD);
+        assertEq(registry.getSettlement(later).reportingThreshold, 20000);
+    }
+
     // -------------------------------------------------------------------------
     // registerTrade
     // -------------------------------------------------------------------------
@@ -74,7 +123,7 @@ contract SettlementRegistryTest is Test {
         bytes32 tradeId = keccak256("trade-1");
 
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 3);
+        tradeId = registry.registerTrade(tradeId, 0, 3);
 
         ISettlementRegistry.Settlement memory s = registry.getSettlement(tradeId);
         assertEq(s.tradeId, tradeId);
@@ -85,26 +134,45 @@ contract SettlementRegistryTest is Test {
         assertEq(s.createdAt, block.timestamp);
         assertEq(s.expiresAt, block.timestamp + 7 days);
         assertFalse(s.finalized);
+        assertEq(s.lastSettledAt, 0);
+        assertEq(s.reportingThreshold, THRESHOLD);
     }
 
     function test_registerTrade_emitsEvent() public {
-        bytes32 tradeId = keccak256("trade-1");
+        bytes32 tradeRef = keccak256("trade-1");
+        bytes32 tradeId = registry.computeTradeId(alice, tradeRef);
 
         vm.prank(alice);
         vm.expectEmit(true, true, true, true);
         emit ISettlementRegistry.TradeRegistered(tradeId, alice, 0, 3);
-        registry.registerTrade(tradeId, 0, 3);
+        registry.registerTrade(tradeRef, 0, 3);
     }
 
     function test_registerTrade_revert_duplicate() public {
-        bytes32 tradeId = keccak256("trade-1");
+        bytes32 tradeRef = keccak256("trade-1");
 
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 3);
+        bytes32 tradeId = registry.registerTrade(tradeRef, 0, 3);
 
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeAlreadyExists.selector, tradeId));
-        registry.registerTrade(tradeId, 0, 3);
+        registry.registerTrade(tradeRef, 0, 3);
+    }
+
+    /// @notice A tradeRef is scoped to its caller: registering someone else's ref first
+    ///         neither blocks them nor gives the front-runner their trade.
+    function test_registerTrade_sameRefDifferentCallers() public {
+        bytes32 tradeRef = keccak256("trade-1");
+
+        vm.prank(bob);
+        bytes32 bobTrade = registry.registerTrade(tradeRef, 0, 2);
+        vm.prank(alice);
+        bytes32 aliceTrade = registry.registerTrade(tradeRef, 0, 2);
+
+        assertTrue(aliceTrade != bobTrade);
+        assertEq(aliceTrade, registry.computeTradeId(alice, tradeRef));
+        assertEq(registry.getSettlement(aliceTrade).subject, alice);
+        assertEq(registry.getSettlement(bobTrade).subject, bob);
     }
 
     function test_registerTrade_revert_subTradeCountTooLow() public {
@@ -119,20 +187,21 @@ contract SettlementRegistryTest is Test {
         registry.registerTrade(keccak256("trade-1"), 0, 0);
     }
 
+    /// @notice More legs than the PATTERN circuit's 16 slots cannot be analysed by one proof.
     function test_registerTrade_revert_subTradeCountTooHigh() public {
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.InvalidSubTradeCount.selector, 101));
-        registry.registerTrade(keccak256("trade-1"), 0, 101);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.InvalidSubTradeCount.selector, 17));
+        registry.registerTrade(keccak256("trade-1"), 0, 17);
     }
 
     function test_registerTrade_boundsAccepted() public {
         vm.startPrank(alice);
-        registry.registerTrade(keccak256("trade-min"), 0, 2);
-        registry.registerTrade(keccak256("trade-max"), 0, 100);
+        bytes32 minTrade = registry.registerTrade(keccak256("trade-min"), 0, 2);
+        bytes32 maxTrade = registry.registerTrade(keccak256("trade-max"), 0, 16);
         vm.stopPrank();
 
-        assertEq(registry.getSettlement(keccak256("trade-min")).subTradeCount, 2);
-        assertEq(registry.getSettlement(keccak256("trade-max")).subTradeCount, 100);
+        assertEq(registry.getSettlement(minTrade).subTradeCount, 2);
+        assertEq(registry.getSettlement(maxTrade).subTradeCount, 16);
     }
 
     // -------------------------------------------------------------------------
@@ -142,7 +211,7 @@ contract SettlementRegistryTest is Test {
     function test_recordSubSettlement_storesAndIncrements() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 3);
+        tradeId = registry.registerTrade(tradeId, 0, 3);
 
         bytes32 proofHash = _submitComplianceForAlice(0);
 
@@ -162,7 +231,7 @@ contract SettlementRegistryTest is Test {
     function test_recordSubSettlement_emitsEvent() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         bytes32 proofHash = _submitComplianceForAlice(0);
 
@@ -175,7 +244,7 @@ contract SettlementRegistryTest is Test {
     function test_recordSubSettlement_revert_notSubject() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         bytes32 proofHash = _submitComplianceForAlice(0);
 
@@ -187,7 +256,7 @@ contract SettlementRegistryTest is Test {
     function test_recordSubSettlement_revert_indexOutOfBounds() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         bytes32 proofHash = _submitComplianceForAlice(0);
 
@@ -199,7 +268,7 @@ contract SettlementRegistryTest is Test {
     function test_recordSubSettlement_revert_alreadySettled() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         bytes32 proofHash1 = _submitComplianceForAlice(0);
         bytes32 proofHash2 = _submitComplianceForAlice(0);
@@ -215,7 +284,7 @@ contract SettlementRegistryTest is Test {
     function test_recordSubSettlement_revert_attestationNotFound() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         bytes32 fakeProofHash = bytes32(uint256(0xdead));
 
@@ -227,7 +296,7 @@ contract SettlementRegistryTest is Test {
     function test_recordSubSettlement_revert_subjectMismatch() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         // Bob submits a proof to the oracle (proof belongs to bob, not alice)
         bytes32 proofHash = _submitComplianceFor(bob, 0);
@@ -240,7 +309,7 @@ contract SettlementRegistryTest is Test {
     function test_recordSubSettlement_revert_jurisdictionMismatch() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2); // jurisdiction 0 (EU)
+        tradeId = registry.registerTrade(tradeId, 0, 2); // jurisdiction 0 (EU)
 
         // Alice submits a proof for jurisdiction 2 (UK). UK is permissive (does not
         // require signed signals), preserving the test's focus on jurisdiction-mismatch
@@ -255,7 +324,7 @@ contract SettlementRegistryTest is Test {
     function test_recordSubSettlement_revert_tradeExpired() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         bytes32 proofHash = _submitComplianceForAlice(0);
 
@@ -287,7 +356,7 @@ contract SettlementRegistryTest is Test {
     function test_recordSubSettlement_revert_expiredAttestation() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         bytes32 proofHash = _submitComplianceForAlice(0);
         uint256 attExpiresAt = oracle.getHistoricalProof(proofHash).expiresAt;
@@ -306,7 +375,7 @@ contract SettlementRegistryTest is Test {
     function test_recordSubSettlement_revert_revokedAttestation() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         bytes32 proofHash = _submitComplianceForAlice(0);
         vm.prank(owner);
@@ -321,7 +390,7 @@ contract SettlementRegistryTest is Test {
     function test_finalizeTrade_revert_revokedPatternAttestation() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
         bytes32 proof1 = _submitComplianceForAlice(0);
         bytes32 proof2 = _submitComplianceForAlice(0);
         vm.startPrank(alice);
@@ -342,7 +411,7 @@ contract SettlementRegistryTest is Test {
     function test_recordSubSettlement_acceptsAttestationAtExactExpiry() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         bytes32 proofHash = _submitComplianceForAlice(0);
         vm.warp(oracle.getHistoricalProof(proofHash).expiresAt);
@@ -360,7 +429,7 @@ contract SettlementRegistryTest is Test {
         vm.warp(block.timestamp + 1);
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         vm.prank(alice);
         vm.expectRevert(
@@ -375,7 +444,7 @@ contract SettlementRegistryTest is Test {
     function test_recordSubSettlement_revert_sameProofOnTwoLegs() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         bytes32 proofHash = _submitComplianceForAlice(0);
 
@@ -388,6 +457,26 @@ contract SettlementRegistryTest is Test {
         vm.stopPrank();
     }
 
+    /// @notice One compliance attestation must not back legs of two trades.
+    function test_recordSubSettlement_revert_sameProofOnTwoTrades() public {
+        bytes32 tradeA = keccak256("trade-a");
+        bytes32 tradeB = keccak256("trade-b");
+        vm.startPrank(alice);
+        tradeA = registry.registerTrade(tradeA, 0, 2);
+        tradeB = registry.registerTrade(tradeB, 0, 2);
+        vm.stopPrank();
+
+        bytes32 proofHash = _submitComplianceForAlice(0);
+
+        vm.startPrank(alice);
+        registry.recordSubSettlement(tradeA, 0, proofHash);
+        vm.expectRevert(
+            abi.encodeWithSelector(ISettlementRegistry.DuplicateSubSettlementProof.selector, tradeA, proofHash)
+        );
+        registry.recordSubSettlement(tradeB, 0, proofHash);
+        vm.stopPrank();
+    }
+
     /// @notice Sub-settlements MUST be one of the compliance variants.
     /// @dev Without the proof-type guard, a MEMBERSHIP proof (subject in some
     ///      registered set) satisfies `subject` + `jurisdictionId` matching and
@@ -397,7 +486,7 @@ contract SettlementRegistryTest is Test {
     function test_recordSubSettlement_revert_membershipProofRejected() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         bytes32 proofHash = _submitMembershipForAlice(0);
 
@@ -416,7 +505,7 @@ contract SettlementRegistryTest is Test {
     function test_recordSubSettlement_revert_patternProofRejected() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         (bytes32 patternProofHash,) = _submitPatternForAlice();
 
@@ -436,7 +525,7 @@ contract SettlementRegistryTest is Test {
     function test_finalizeTrade_succeeds() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         // Record two sub-settlements
         bytes32 proof1 = _submitComplianceForAlice(0);
@@ -461,7 +550,7 @@ contract SettlementRegistryTest is Test {
     function test_finalizeTrade_revert_notComplete() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         // Only record one sub-settlement
         bytes32 proof1 = _submitComplianceForAlice(0);
@@ -488,7 +577,7 @@ contract SettlementRegistryTest is Test {
     function test_finalizeTrade_revert_patternProofZero() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         bytes32 proof1 = _submitComplianceForAlice(0);
         bytes32 proof2 = _submitComplianceForAlice(0);
@@ -505,7 +594,7 @@ contract SettlementRegistryTest is Test {
     function test_finalizeTrade_revert_patternProofNotFound() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         bytes32 proof1 = _submitComplianceForAlice(0);
         bytes32 proof2 = _submitComplianceForAlice(0);
@@ -523,7 +612,7 @@ contract SettlementRegistryTest is Test {
     function test_finalizeTrade_revert_patternProofSubjectMismatch() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         bytes32 proof1 = _submitComplianceForAlice(0);
         bytes32 proof2 = _submitComplianceForAlice(0);
@@ -549,7 +638,7 @@ contract SettlementRegistryTest is Test {
 
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         bytes32 proof1 = _submitComplianceForAlice(0);
         bytes32 proof2 = _submitComplianceForAlice(0);
@@ -561,7 +650,7 @@ contract SettlementRegistryTest is Test {
         vm.prank(alice);
         vm.expectRevert(
             abi.encodeWithSelector(
-                ISettlementRegistry.PatternProofPredatesTrade.selector, patternProof, proofTs, block.timestamp
+                ISettlementRegistry.PatternProofPredatesLastLeg.selector, patternProof, proofTs, block.timestamp
             )
         );
         registry.finalizeTrade(tradeId, patternProof, patternInputs);
@@ -577,7 +666,7 @@ contract SettlementRegistryTest is Test {
         uint256 createdAt = block.timestamp;
         bytes32 tradeId = keccak256("trade-predates");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         bytes32 p1 = _submitComplianceForAlice(0);
         bytes32 p2 = _submitComplianceForAlice(0);
@@ -595,19 +684,20 @@ contract SettlementRegistryTest is Test {
         vm.prank(alice);
         vm.expectRevert(
             abi.encodeWithSelector(
-                ISettlementRegistry.PatternProofPredatesTrade.selector, patternProof, createdAt - 1, createdAt
+                ISettlementRegistry.PatternProofPredatesLastLeg.selector, patternProof, createdAt - 1, createdAt
             )
         );
         registry.finalizeTrade(tradeId, patternProof, patternInputs);
     }
 
-    /// @notice Boundary: a PATTERN proof timestamp equal to `createdAt` is accepted.
+    /// @notice Boundary: a PATTERN proof timestamp equal to the last leg's record time
+    ///         (here also `createdAt`) is accepted.
     function test_finalizeTrade_patternProofTimestampAtCreatedAt() public {
         vm.warp(1_000_000);
         uint256 createdAt = block.timestamp;
         bytes32 tradeId = keccak256("trade-boundary");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         bytes32 p1 = _submitComplianceForAlice(0);
         bytes32 p2 = _submitComplianceForAlice(0);
@@ -625,10 +715,153 @@ contract SettlementRegistryTest is Test {
         assertTrue(registry.getSettlement(tradeId).finalized);
     }
 
+    /// @notice A PATTERN proof dated after registration but before the last leg was
+    ///         recorded must not finalize the trade, even though its settlement_root
+    ///         (computable off-chain from the leg proof hashes) matches.
+    function test_finalizeTrade_revert_patternProofPredatesLastLeg() public {
+        vm.warp(1_000_000);
+        bytes32 tradeId = keccak256("trade-early-pattern");
+        vm.prank(alice);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
+
+        bytes32 p1 = _submitComplianceForAlice(0);
+        bytes32 p2 = _submitComplianceForAlice(0);
+        vm.prank(alice);
+        registry.recordSubSettlement(tradeId, 0, p1);
+
+        bytes32[] memory hashes = new bytes32[](2);
+        hashes[0] = p1;
+        hashes[1] = p2;
+        bytes32 root = bytes32(
+            uint256(keccak256(abi.encode(uint8(2), hashes)))
+                % 21888242871839275222246405745257275088548364400416034343698204186575808495617
+        );
+        vm.warp(block.timestamp + 10 minutes);
+        uint256 patternTs = block.timestamp;
+        (bytes32 patternProof, bytes memory patternInputs) = _submitPatternFor(alice, 1, root, patternTs);
+
+        vm.warp(block.timestamp + 10 minutes);
+        vm.prank(alice);
+        registry.recordSubSettlement(tradeId, 1, p2);
+        assertEq(registry.computeSettlementRoot(tradeId), root);
+
+        vm.prank(alice);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                ISettlementRegistry.PatternProofPredatesLastLeg.selector, patternProof, patternTs, block.timestamp
+            )
+        );
+        registry.finalizeTrade(tradeId, patternProof, patternInputs);
+    }
+
+    /// @notice The PATTERN time_window must reach back to registration: a one-day window
+    ///         over legs spread across two days leaves the first leg unanalysed.
+    function test_finalizeTrade_revert_patternWindowTooShort() public {
+        uint256 createdAt = block.timestamp;
+        bytes32 tradeId = keccak256("trade-short-window");
+        vm.prank(alice);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
+
+        bytes32 p1 = _submitComplianceForAlice(0);
+        vm.prank(alice);
+        registry.recordSubSettlement(tradeId, 0, p1);
+        vm.warp(block.timestamp + 2 days);
+        bytes32 p2 = _submitComplianceForAlice(0);
+        vm.prank(alice);
+        registry.recordSubSettlement(tradeId, 1, p2);
+
+        // _submitPatternFor uses time_window = 1 day.
+        (bytes32 patternProof, bytes memory patternInputs) = _submitPatternBoundTo(tradeId);
+
+        vm.prank(alice);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                ISettlementRegistry.PatternWindowTooShort.selector, patternProof, 1 days, block.timestamp - createdAt
+            )
+        );
+        registry.finalizeTrade(tradeId, patternProof, patternInputs);
+    }
+
+    /// @notice A PATTERN proof against a threshold the Oracle accepts but that is not the
+    ///         one copied onto the trade must not finalize it, even after the Oracle's
+    ///         jurisdiction threshold moves to the proof's value.
+    function test_finalizeTrade_revert_reportingThresholdMismatch() public {
+        _setJurisdictionThreshold(0, 20000);
+
+        vm.prank(alice);
+        bytes32 tradeId = registry.registerTrade(keccak256("trade-threshold"), 0, 2);
+        bytes32 p1 = _submitComplianceForAlice(0);
+        bytes32 p2 = _submitComplianceForAlice(0);
+        vm.startPrank(alice);
+        registry.recordSubSettlement(tradeId, 0, p1);
+        registry.recordSubSettlement(tradeId, 1, p2);
+        vm.stopPrank();
+        _setJurisdictionThreshold(0, THRESHOLD);
+
+        // _submitPatternFor uses reporting_threshold = 10000 (registered in the Oracle).
+        (bytes32 patternProof, bytes memory patternInputs) = _submitPatternBoundTo(tradeId);
+
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.ReportingThresholdMismatch.selector, 20000, 10000));
+        registry.finalizeTrade(tradeId, patternProof, patternInputs);
+    }
+
+    /// @notice A leg invalidated after it was recorded no longer counts: finalize re-checks
+    ///         every recorded leg.
+    function test_finalizeTrade_revert_legInvalidatedAfterRecord() public {
+        vm.prank(alice);
+        bytes32 tradeId = registry.registerTrade(keccak256("trade-invalidated-leg"), 0, 2);
+        bytes32 p1 = _submitComplianceForAlice(0);
+        bytes32 p2 = _submitComplianceForAlice(0);
+        vm.startPrank(alice);
+        registry.recordSubSettlement(tradeId, 0, p1);
+        registry.recordSubSettlement(tradeId, 1, p2);
+        vm.stopPrank();
+
+        vm.prank(owner);
+        oracle.invalidateAttestation(p2);
+        (bytes32 patternProof, bytes memory patternInputs) = _submitPatternBoundTo(tradeId);
+
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.AttestationRevoked.selector, p2));
+        registry.finalizeTrade(tradeId, patternProof, patternInputs);
+    }
+
+    /// @notice Revoking the verifier version that verified the legs after they were
+    ///         recorded blocks finalization. The COMPLIANCE replacement is proposed first so
+    ///         its 24h timelock elapses within the pattern proof's one-day window.
+    function test_finalizeTrade_revert_legVerifierVersionRevoked() public {
+        AlwaysPassVerifier replacement = new AlwaysPassVerifier();
+        vm.prank(owner);
+        verifier.proposeVerifier(ProofTypes.COMPLIANCE, address(replacement), address(replacement).codehash);
+        (, uint256 readyAt,) = verifier.getPendingVerifier(ProofTypes.COMPLIANCE);
+        vm.warp(readyAt - 10 minutes);
+
+        vm.prank(alice);
+        bytes32 tradeId = registry.registerTrade(keccak256("trade-revoked-version"), 0, 2);
+        bytes32 p1 = _submitComplianceForAlice(0);
+        bytes32 p2 = _submitComplianceForAlice(0);
+        vm.startPrank(alice);
+        registry.recordSubSettlement(tradeId, 0, p1);
+        registry.recordSubSettlement(tradeId, 1, p2);
+        vm.stopPrank();
+
+        vm.warp(readyAt);
+        vm.startPrank(owner);
+        verifier.executeVerifierUpdate(ProofTypes.COMPLIANCE);
+        verifier.revokeVerifierVersion(ProofTypes.COMPLIANCE, 1);
+        vm.stopPrank();
+        (bytes32 patternProof, bytes memory patternInputs) = _submitPatternBoundTo(tradeId);
+
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.AttestationRevoked.selector, p1));
+        registry.finalizeTrade(tradeId, patternProof, patternInputs);
+    }
+
     function test_finalizeTrade_revert_wrongProofType() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         bytes32 proof1 = _submitComplianceForAlice(0);
         bytes32 proof2 = _submitComplianceForAlice(0);
@@ -648,7 +881,7 @@ contract SettlementRegistryTest is Test {
     function test_finalizeTrade_revert_notSubject() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         bytes32 proof1 = _submitComplianceForAlice(0);
         bytes32 proof2 = _submitComplianceForAlice(0);
@@ -667,7 +900,7 @@ contract SettlementRegistryTest is Test {
     function test_finalizeTrade_revert_tradeExpired() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         bytes32 proof1 = _submitComplianceForAlice(0);
         bytes32 proof2 = _submitComplianceForAlice(0);
@@ -692,7 +925,7 @@ contract SettlementRegistryTest is Test {
     function test_finalizeTrade_revert_velocityAnalysisRejected() public {
         bytes32 tradeId = keccak256("trade-velocity");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         bytes32 proof1 = _submitComplianceForAlice(0);
         bytes32 proof2 = _submitComplianceForAlice(0);
@@ -712,7 +945,7 @@ contract SettlementRegistryTest is Test {
     function test_finalizeTrade_revert_roundAmountAnalysisRejected() public {
         bytes32 tradeId = keccak256("trade-round");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         bytes32 proof1 = _submitComplianceForAlice(0);
         bytes32 proof2 = _submitComplianceForAlice(0);
@@ -731,7 +964,7 @@ contract SettlementRegistryTest is Test {
     function test_finalizeTrade_revert_publicInputsMismatch() public {
         bytes32 tradeId = keccak256("trade-mismatch");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         bytes32 proof1 = _submitComplianceForAlice(0);
         bytes32 proof2 = _submitComplianceForAlice(0);
@@ -769,7 +1002,7 @@ contract SettlementRegistryTest is Test {
         // Trade A: alice's bound trade
         bytes32 tradeIdA = keccak256("trade-A");
         vm.prank(alice);
-        registry.registerTrade(tradeIdA, 0, 2);
+        tradeIdA = registry.registerTrade(tradeIdA, 0, 2);
         bytes32 a1 = _submitComplianceForAlice(0);
         bytes32 a2 = _submitComplianceForAlice(0);
         vm.startPrank(alice);
@@ -780,7 +1013,7 @@ contract SettlementRegistryTest is Test {
         // Trade B: alice's second trade with different sub-settlements
         bytes32 tradeIdB = keccak256("trade-B");
         vm.prank(alice);
-        registry.registerTrade(tradeIdB, 0, 2);
+        tradeIdB = registry.registerTrade(tradeIdB, 0, 2);
         bytes32 b1 = _submitComplianceForAlice(0);
         bytes32 b2 = _submitComplianceForAlice(0);
         vm.startPrank(alice);
@@ -808,7 +1041,7 @@ contract SettlementRegistryTest is Test {
     function test_finalizeTrade_revert_unboundPatternProofRejected() public {
         bytes32 tradeId = keccak256("trade-unbound");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
         bytes32 p1 = _submitComplianceForAlice(0);
         bytes32 p2 = _submitComplianceForAlice(0);
         vm.startPrank(alice);
@@ -827,36 +1060,29 @@ contract SettlementRegistryTest is Test {
     }
 
     /// @notice A single PATTERN proof cannot finalize two distinct trades.
-    /// @dev Setup: record the SAME two compliance proofHashes in two distinct
-    ///      trades A and B (same order). `recordSubSettlement` only validates
-    ///      that the attestation exists in the Oracle -- it has no per-trade
-    ///      "used" flag -- so the same `proofHash` can legitimately appear in
-    ///      multiple trades. Both trades therefore compute identical
-    ///      `settlement_root`s, which means a single PATTERN proof bound to
-    ///      A's root also matches B's. The reuse-prevention flag fires on the
-    ///      second finalize.
+    /// @dev Leg proof hashes are globally unique, so two trades never share a
+    ///      `settlement_root`; the reuse flag is checked first and fires on the
+    ///      second finalize regardless.
     function test_finalizeTrade_revert_patternProofReuse() public {
         bytes32 tradeA = keccak256("reuse-A");
         bytes32 tradeB = keccak256("reuse-B");
         vm.prank(alice);
-        registry.registerTrade(tradeA, 0, 2);
+        tradeA = registry.registerTrade(tradeA, 0, 2);
         vm.prank(alice);
-        registry.registerTrade(tradeB, 0, 2);
+        tradeB = registry.registerTrade(tradeB, 0, 2);
 
         bytes32 p1 = _submitComplianceForAlice(0);
         bytes32 p2 = _submitComplianceForAlice(0);
+        bytes32 p3 = _submitComplianceForAlice(0);
+        bytes32 p4 = _submitComplianceForAlice(0);
 
         vm.startPrank(alice);
         registry.recordSubSettlement(tradeA, 0, p1);
         registry.recordSubSettlement(tradeA, 1, p2);
-        registry.recordSubSettlement(tradeB, 0, p1);
-        registry.recordSubSettlement(tradeB, 1, p2);
+        registry.recordSubSettlement(tradeB, 0, p3);
+        registry.recordSubSettlement(tradeB, 1, p4);
         vm.stopPrank();
 
-        // Both trades have the same expected settlement root.
-        assertEq(registry.computeSettlementRoot(tradeA), registry.computeSettlementRoot(tradeB));
-
-        // Single pattern proof bound to both (since the root is identical).
         (bytes32 patternProof, bytes memory patternInputs) = _submitPatternBoundTo(tradeA);
 
         // Finalize tradeA first -- pattern proof is consumed.
@@ -903,7 +1129,7 @@ contract SettlementRegistryTest is Test {
     function test_expireTrade_afterExpiry() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         vm.warp(block.timestamp + 7 days + 1);
 
@@ -919,7 +1145,7 @@ contract SettlementRegistryTest is Test {
     function test_expireTrade_permissionless() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         vm.warp(block.timestamp + 7 days + 1);
 
@@ -936,7 +1162,7 @@ contract SettlementRegistryTest is Test {
     function test_expireTrade_blocksFurtherTransitions() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         vm.warp(block.timestamp + 7 days + 1);
         registry.expireTrade(tradeId);
@@ -958,7 +1184,7 @@ contract SettlementRegistryTest is Test {
     function test_expireTrade_revert_beforeExpiry() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeNotExpired.selector, tradeId));
         registry.expireTrade(tradeId);
@@ -967,7 +1193,7 @@ contract SettlementRegistryTest is Test {
     function test_expireTrade_revert_atExactExpiry() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         vm.warp(block.timestamp + 7 days); // exactly at expiry, not past
 
@@ -997,7 +1223,7 @@ contract SettlementRegistryTest is Test {
     function test_getSettlement_returnsCorrectData() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 1, 5);
+        tradeId = registry.registerTrade(tradeId, 1, 5);
 
         ISettlementRegistry.Settlement memory s = registry.getSettlement(tradeId);
         assertEq(s.tradeId, tradeId);
@@ -1020,7 +1246,7 @@ contract SettlementRegistryTest is Test {
     function test_getSubSettlements_returnsAllRecorded() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 3);
+        tradeId = registry.registerTrade(tradeId, 0, 3);
 
         bytes32 proof0 = _submitComplianceForAlice(0);
         bytes32 proof2 = _submitComplianceForAlice(0);
@@ -1041,7 +1267,7 @@ contract SettlementRegistryTest is Test {
     function test_getSubSettlements_emptyWhenNoneRecorded() public {
         bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         ISettlementRegistry.SubSettlement[] memory subs = registry.getSubSettlements(tradeId);
         assertEq(subs.length, 0);
@@ -1170,7 +1396,7 @@ contract SettlementRegistryTest is Test {
     function _setupAndFinalizeTradeForAlice() internal returns (bytes32 tradeId) {
         tradeId = keccak256(abi.encodePacked("finalized-trade-", _proofNonce));
         vm.prank(alice);
-        registry.registerTrade(tradeId, 0, 2);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
 
         bytes32 proof1 = _submitComplianceForAlice(0);
         bytes32 proof2 = _submitComplianceForAlice(0);
