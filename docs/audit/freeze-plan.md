@@ -1,6 +1,6 @@
 # Audit freeze plan (ERC-8262#30)
 
-Status 2026-12-07. Owner sign-off required before the tag.
+Status 2026-12-08: freeze lifted ([After the tag](#after-the-tag)).
 
 ## Candidate
 
@@ -140,75 +140,9 @@ implies:
 
 ## After the tag
 
-Only these change:
-
-- docs, tests, qualification scripts and CI workflows;
-- `deployments/<chainId>.json`, written by `RecordDeployment` for v4;
-- `.xochi-sdk-ref`, only to an SDK release commit X where
-  `git diff 527ca690 X -- packages/sdk/src packages/sdk/circuits packages/sdk/package.json packages/sdk/scripts packages/sdk/test/deployments-drift.test.ts packages/provider packages/issuer package-lock.json .github/actions/erc8262`
-  is empty apart from:
-  - `"version"` and CHANGELOG lines, and exact `"@xochi/sdk": "<v>"`
-    dependency lines in `packages/*/package.json` and `package-lock.json` where
-    `<v>` is X's `packages/sdk` `"version"`, provided `package-lock.json` at X
-    still resolves `@xochi/sdk` only as `node_modules/@xochi/sdk` =
-    `{resolved: "packages/sdk", link: true}` (no
-    `packages/*/node_modules/@xochi/sdk` entry);
-  - `ERC_8262_REF` in `.github/actions/erc8262/action.yml`, naming the ERC-8262
-    commit that adds the v4 `deployments/<chainId>.json`;
-  - `packages/sdk/src/deployments.published.ts`, which must be byte-identical to
-    the output of `node packages/sdk/scripts/sync-deployments.mjs <ERC-8262 at
-    that commit>` and contain only the `PUBLISHED_DEPLOYMENTS` literal.
-    `deployments-drift.test.ts` passes in X.
-
-and the full `git diff --stat 527ca690 X` touches nothing else under
-`packages/sdk`, `packages/provider`, `packages/issuer`, the root manifests or
-`.github/workflows/release.yml`, apart from CHANGELOG files and tests under
-`packages/sdk/test` that name the published deployment (for `152b2dd`:
-`packages/sdk/test/deployments.test.ts`, v2 -> v4 Oracle); tests don't ship in
-the package.
-
-For X = `152b2dd` (#67), the lockfile check prints exactly one line:
-
-```console
-$ git show 152b2dd:package-lock.json | jq -c '.packages|to_entries[]|select(.key|test("@xochi/sdk$"))'
-{"key":"node_modules/@xochi/sdk","value":{"resolved":"packages/sdk","link":true}}
-```
-
-CI's "Post-tag freeze" step fails if `src`, `circuits`, `script`, `lib`,
-`foundry.toml`, `.tool-versions`, the package manifests or the manifest's
-`contracts` differ from `FREEZE_TAG` (`audit-candidate-1`).
-
-Audit fixes go one PR per finding (#30). A critical or high finding blocks E8.
-
-Steps:
-
-1. Release the SDK and deploy testnet v4 (v3 was superseded; #61 closed).
-2. Rerun both qualification scripts. Done for v4 at `527ca690` (28-v4, 29-v4);
-   the results carry over to `152b2dd` with no rerun: it is `527ca690` plus
-   `a87eb3c` (`deployments.published.ts`, byte-identical to the v4 issuer
-   image's `90544f0`) plus version and pin lines, and `packages/provider` is
-   unchanged, so the qualified runtime is the pinned one.
-
-Follow-ups:
-
-- [x] `qualify-quorum.ts` defaults its SDK commit to `.xochi-sdk-ref`.
-- [x] `qualify-credential.ts` gets `checkSdkCommit` and records the SDK commit.
-- [x] A CI check that `build-manifest.json` is fresh.
-- [x] An xochi-sdk tag on `527ca690`: `erc8262-audit-candidate-1`, signed.
-- [x] `sdk-v0.9.0` on `152b2dd` is signed by the key in
-  [`allowed_signers`](allowed_signers) (the `ssh-ed25519` key GitHub lists for
-  DROOdotFOO). From this repo, with xochi-sdk checked out beside it:
-
-  ```console
-  $ git -C ../xochi-sdk -c gpg.ssh.allowedSignersFile="$PWD/docs/audit/allowed_signers" tag -v sdk-v0.9.0
-  Good "git" signature for drew@axol.io with ED25519 key SHA256:zNcEpit2Ymi2iEgpPSC1qpaEklojotUVuEsENCBT/dc
-  object 152b2ddf966af71ad26f1074d4bb6efbaa713d22
-  type commit
-  tag sdk-v0.9.0
-  tagger DROOdotFOO <drew@axol.io> 1796691032 +0100
-
-  sdk-v0.9.0
-  ```
+`audit-candidate-1` (`9e62ca8`) stays as a record. The freeze is lifted: main is
+open for development. `audit-candidate-2` is cut before the Q1 audit, with a new
+scope, manifest and SDK pin.
 
 ## Open risks
 

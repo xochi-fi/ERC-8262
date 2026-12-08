@@ -1,8 +1,9 @@
 # Audit scope (ERC-8262#30)
 
-What the audit covers at `audit-candidate-1`, how it is built, and the behaviour
-the owner kept as specified. The freeze itself is described in
-[`freeze-plan.md`](freeze-plan.md).
+What the audit covered at `audit-candidate-1` (`9e62ca8`), kept as a record:
+scope, build, and the behaviour the owner kept as specified. Main is open for
+development; `audit-candidate-2` is cut before the Q1 audit, with a new scope,
+manifest and SDK pin ([`freeze-plan.md`](freeze-plan.md)).
 
 ## In scope
 
