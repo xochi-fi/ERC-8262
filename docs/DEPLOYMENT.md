@@ -64,10 +64,13 @@ signer keys live on SoftHSM tokens behind hosted `@xochi/provider` daemons.
 | 1        | `0x295549B486Ace7ca2DA74CAFc03A0D25245da9D3` | `0x2d14898c63FddD059632B709A6ffeCdBD3f23D1f` | `0x304c6649b766797ff9be48b538458543ff2063ac0cce009bf4cda198cac6ad33` |
 | 2        | `0x5616E6C334453212ae740BB2eCa7028A06862c78` | `0xF427B4547b85C2AF8D74e189a6f7e7Fee0b1d289` | `0x04956ec810208952312b4fab57db1636d44b29ecaf9e2f29b32e50c85b13c6e7` |
 | 3        | `0x47B9840F96e7D0DBB111811E3C807ec28DCA8e75` | `0x98daE27513C52580C0A798d2e575d5d33A1F039E` | `0x02773061ff97d0ffbad6611e63685ec8487a927acb6799f36254c984e0f4d996` |
+| 4        | `0x84c0aFCccABdeB060FB8528518305554B890AFF3` | `0xeD4d3b6F54A35a257306FEF0d0114d8c275A57A3` | `0x2ddcfcdfaa3da3d2bafd0e0e0e953e9c8600ad2d03a48c3ade18c1908ddd151d` |
 
 Bootstrap registered these hosted keys directly; none of the workstation or
 revoked v1 keys (provider 1's old `0x0c627941...`) is registered on v2 or v4.
 Providers 2 and 3's publishers are the workstation keystores and are unused.
+Provider 4 (World ID, staging), operated by the testnet operator, is v4 only
+(registered 2026-12-08, see [v4](#v4-audit-candidate-1-9e62ca8-2026-12-07)).
 
 The `erc8262-testnet-v1` Oracle `0xC07a6Cb873135474674c3eFb4769573583558386`
 stays deployed on both chains; nothing points at it any more.
@@ -614,6 +617,34 @@ for the Oracle.
 Qualification on v4, both chains: 0x04 18/18 each
 ([`qualification/28-v4.md`](qualification/28-v4.md)), 0x07 and 2-of-3 0x09
 66/66 each ([`qualification/29-v4.md`](qualification/29-v4.md)).
+
+#### v4: provider 4 (World ID) (2026-12-08)
+
+Provider 4 (World ID, staging), operated by the testnet operator, was
+registered on v4 by the REGISTRAR (`0xEbF3...9Cd3`) on both chains with the
+values in the holders table above. It is outside the provider config
+(`providerIds` stays [1, 2, 3], config `0x1857...8405`) and joins no provider
+set: it serves ATTESTATION (0x04) credential roots, and its signer key cannot
+satisfy 0x07-0x09 under the current config (`SignerProviderNotInConfig`).
+Nothing else changed: providers 1-3, provider sets and all other Oracle state
+are as Bootstrap left them.
+
+| Call | Base Sepolia (84532) | Sepolia (11155111) |
+| ---- | -------------------- | ------------------ |
+| `setCredentialSigner(4, 0xeD4d...57A3)` | `0x8696db7d050c18b60567e40ce05ffa585f3b29efd4ee66dbdd66e9c83479ccd4` (block 68849995) | `0x1bba152f8e37ed034e63acc3a7412cac2c6584e681e119b14464e109c7471bc6` (block 12292203) |
+| `setProviderPublisher(4, 0x84c0...AFF3)` | `0x4a81ecc0801aac5ebec51d0dcfaeea8db48b0bb0f13532fd9d7a276cfc106a8a` (block 68850002) | `0xc1a08de66a744045bb170ab9ec6c6cfc046ef9abffc57b09fad636cc93aab8c0` (block 12292204) |
+| `registerSignerPubkeyHash(0x2ddc...151d, 4)` | `0xccf2a69bfeaebd59934fe02e3c3a0f582f74d0bff2f939cdefdd669f332cca15` (block 68850008) | `0x78c74286d30f9833f7a4eeeeafc0e41251649d4b29552e0f15ec98571c0c7112` (block 12292205) |
+
+All six have status 1 and emit `CredentialSignerSet`, `ProviderPublisherSet`
+and `SignerPubkeyHashRegistered` for provider 4. Read back on both chains:
+`getCredentialSigner(4)` = `0xeD4d3b6F54A35a257306FEF0d0114d8c275A57A3`,
+`getProviderPublisher(4)` = `0x84c0aFCccABdeB060FB8528518305554B890AFF3`,
+`signerProvider(0x2ddc...151d)` = 4.
+
+Provider 4 is added to `providers` in both address files by hand, in the shape
+RecordDeployment writes; `gitCommit` and `recordedAtBlock` still describe the
+Bootstrap record. RecordDeployment records only the config's `providerIds`, so
+a re-run drops provider 4's entry: add it back.
 
 Consumers stay on v2 until the staging cutover: xochi-sdk publishes v2 until
 xochi-fi/xochi-sdk#365 (v4) merges, and the staging issuers, signer daemons
