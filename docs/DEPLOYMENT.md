@@ -697,7 +697,7 @@ live roots; an unrevoked root otherwise stays provable for its 48 h TTL.
 Pending: not registered yet. Until the REGISTRAR runs the steps below, 0x06 on
 v4 accepts only the demo root `0x0d1b...4192`.
 
-[`deployments/sanctions/ofac-sdn-2026-12-08.json`](../deployments/sanctions/ofac-sdn-2026-12-08.json)
+[`deployments/config/sanctions-ofac-sdn-2026-12-08.json`](../deployments/config/sanctions-ofac-sdn-2026-12-08.json)
 holds the 127 EVM addresses on OFAC's SDN list (`sdn.xml` of 2026-12-08, sha256
 `cd4d46bc...5ac3c8`; every "Digital Currency Address" tag), checksummed,
 deduplicated and sorted, and their 0x06 root
@@ -713,7 +713,7 @@ REGISTRAR keystore:
 
 ```bash
 # 1. Build, then rebuild the root from the file's addresses
-LIST=deployments/sanctions/ofac-sdn-$(date -u +%F).json
+LIST=deployments/config/sanctions-ofac-sdn-$(date -u +%F).json
 node scripts/sanctions-tree.ts build "$LIST"
 ROOT=$(node scripts/sanctions-tree.ts root "$LIST")
 # 2. Compare: true means the list is unchanged, so stop
