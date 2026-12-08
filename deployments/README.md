@@ -98,11 +98,6 @@ history. The `erc8262-testnet-v1` Oracle
 registry) is still deployed but no longer recorded here; its files are in git
 history.
 
-`providers` in both files also lists provider 4 (World ID), registered on v4
-on 2026-12-08 outside the provider config. RecordDeployment records only the
-config's `providerIds`, so it was added by hand in the same shape and a re-run
-drops it (`docs/DEPLOYMENT.md`, "v4: provider 4").
-
 Credential roots are not in this file: each lives 48 hours and is replaced by a
 new one, so read the Oracle's `CredentialRootPublished` events (see
 `docs/DEPLOYMENT.md`, "Credential roots").

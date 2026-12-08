@@ -57,12 +57,6 @@
       "id": 3,
       "publisher": "0x47B9840F96e7D0DBB111811E3C807ec28DCA8e75",
       "signerPubkeyHash": "0x02773061ff97d0ffbad6611e63685ec8487a927acb6799f36254c984e0f4d996"
-    },
-    {
-      "credentialSigner": "0xeD4d3b6F54A35a257306FEF0d0114d8c275A57A3",
-      "id": 4,
-      "publisher": "0x84c0aFCccABdeB060FB8528518305554B890AFF3",
-      "signerPubkeyHash": "0x2ddcfcdfaa3da3d2bafd0e0e0e953e9c8600ad2d03a48c3ade18c1908ddd151d"
     }
   ],
   "recordedAtBlock": 12291453,
