@@ -98,20 +98,25 @@ K99, R99), so a crash mid-drill leaves the registry as it found it; check the
 99 record before moving on. The run refuses uncommitted changes under
 `scripts/`, `deployments/` or `circuits/` unless `QUAL_ALLOW_DIRTY=1`.
 
-## Dry run (2026-12-08)
+## Dry run (2026-12-08 17:12 UTC)
 
 `SOAK_DRY_RUN=1` reads chain state only: X, and the read-only parts of S and W
 (S1-S3, W1, W2), which reuse the 28-v4 qualification's held proof, roots and K1
-submission. No key, proof, service or anvil. Both chains: 26 checks, 0 failed
+submission. No key, proof, service or anvil. Run from `5d288a9` (`ercRef`
+clean) with `xochiSdk` `152b2dd`, public RPCs (`sepolia.base.org` caps
+`eth_getLogs` at 200 blocks; the script finds a root's publication by block
+time instead of scanning). Both chains: 26 checks, 0 failed
 (`30-base-sepolia-v4-dryrun.json`, `30-sepolia-v4-dryrun.json`). It found:
 nothing paused; every type at verifier version 1, none pending or revoked;
 providers 1-3, the config and both provider sets as recorded; each role's
 admin calls succeed from its holder, and a REGISTRAR `pause()` is refused
 `NotRole`. The 28-v4 held proof is refused `ProofTimestampStale`, K1's
 attestation is live until 2026-12-08 23:51 UTC, and root A until 2026-12-09
-23:51 UTC (84532; 11155111 about a minute later). After those times S1, S2, S3 and W2
-flip to `CredentialRootExpired`, `false`, `false` and `CredentialRootExpired`:
-rerun the dry run then to record the live expiries.
+23:51 UTC (84532; 11155111 about a minute later). After those times S1, S2, S3
+and W2 flip to `CredentialRootExpired`, `false`, `false` and
+`CredentialRootExpired`: rerun the dry run then to record the live expiries.
+A `QUAL_SECTIONS=W` rerun merged into a copy of the 84532 file (26 records),
+and one into a file naming another chain was refused.
 
 ## X. Preflight (every run)
 
