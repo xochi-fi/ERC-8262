@@ -100,14 +100,15 @@ hashes in the table above. The Oracle enforces the policy at submission
 
 Self-attested: 0x01-0x03; credential-attested: 0x04; provider-attested:
 0x07-0x09. 0x04-0x06 also need a registered root (0x05: none; 0x06: the demo
-root `0x0d1b...4192` on v2/84532 and on v4 on both chains).
+root `0x0d1b...4192` on v2/84532, and on v4 on both chains the OFAC SDN root
+`0x121f...c72c`).
 UAE stays compiled in; Xochi's launch scope is EU, UK, US and Singapore. v4
 enforces the same policy (the same `JurisdictionConfig`) with the same keys and
-provider sets, plus provider 4 (0x04 only), and 0x06 is live on v4 against a
-made-up demo list (`config/sanctions-demo-testnet.json`), not a real sanctions
-list. Pending registration ([v4: OFAC sanctions root](#v4-ofac-sanctions-root)),
-0x06 on v4 will show only that the submitter is not one of the EVM-format
-addresses on OFAC's SDN list at the operator's last refresh. It will not cover
+provider sets, plus provider 4 (0x04 only). Since 2026-12-08 0x06 on v4 is
+live against the OFAC SDN root ([v4: OFAC sanctions root](#v4-ofac-sanctions-root));
+the made-up demo root (`config/sanctions-demo-testnet.json`) is revoked there.
+0x06 on v4 shows only that the submitter is not one of the EVM-format
+addresses on OFAC's SDN list at the operator's last refresh. It does not cover
 TRON or other non-EVM addresses, counterparties, funds received or non-OFAC
 lists, and its root is trusted on publish: the testnet operator (REGISTRAR)
 registers it and the Oracle cannot check it against OFAC. This section moves to
@@ -697,8 +698,9 @@ live roots; an unrevoked root otherwise stays provable for its 48 h TTL.
 
 #### v4: OFAC sanctions root
 
-Pending: not registered. Until the first rotation below, 0x06 on v4 accepts only
-the demo root `0x0d1b...4192`.
+Registered 2026-12-08 on both chains, and the only live 0x06 root there; the
+demo root `0x0d1b...4192` is revoked. Transactions and blocks are in
+[`sanctions-registrations.json`](../deployments/config/sanctions-registrations.json).
 
 [`deployments/config/sanctions-ofac-sdn-2026-12-08-cd4d46bc.json`](../deployments/config/sanctions-ofac-sdn-2026-12-08-cd4d46bc.json)
 holds 127 addresses: the 137 SDN entries whose idNumber is an EVM `0x` address,
