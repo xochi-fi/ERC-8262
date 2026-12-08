@@ -214,13 +214,20 @@ session cannot hang up the run halfway through a drill.
 
 `SOAK_DRY_RUN=1` reads chain state only: X, and the read-only parts of S and W
 (S1-S3, W1, W2), which reuse the 28-v4 qualification's held proof, roots and K1
-submission. It uses no key, proof, service or anvil. Run from DRYRUN_COMMIT
+submission. It uses no key, proof, service or anvil. Run from `92c4d79`
 with a clean tree, `xochiSdk` `152b2dd` and public RPCs. `sepolia.base.org`
 caps `eth_getLogs` at 200 blocks, so the script finds a root's publication by
 block time instead of scanning. Results: `30-base-sepolia-v4-dryrun.json` and
 `30-sepolia-v4-dryrun.json`.
 
-DRYRUN_SUMMARY
+| Chain | Checks | Failed | Gas price | GUARDIAN need / has (21 tx) | REGISTRAR need / has (12 tx) |
+| ----- | ------ | ------ | --------- | --------------------------- | ---------------------------- |
+| Base Sepolia (84532), 17:54 UTC | 30 | 1 (X8) | 0.006 gwei | 0.0000567 / 0.0000468 ETH: **short** | 0.0000324 / 0.0031 ETH |
+| Sepolia (11155111), 17:54 UTC | 30 | 0 | 0.00058 gwei | 0.0000055 / 0.0005 ETH | 0.0000031 / 0.00029 ETH |
+
+X8 fails on Base Sepolia only: GUARDIAN holds less than P, D and K need at 3x
+the current gas price. Top it up before those sections; the next preflight
+reads the new balance.
 
 It found:
 - The deployed Oracle and router are this build (X0).
@@ -235,13 +242,17 @@ It found:
   flip to `CredentialRootExpired`, `false false`, `false false` and
   `CredentialRootExpired`. Rerun the dry run then to record the live expiries.
 
-Also exercised from the dry run:
+Also exercised on Base Sepolia while writing this change (`QUAL_ALLOW_DIRTY=1`,
+the same logic as `92c4d79`; nothing was sent):
 - SIGTERM mid-run wrote `aborted: true` with the error.
 - A `QUAL_SECTIONS=W` merge into that file was refused, and the file was left
   unchanged.
 - A live `QUAL_SECTIONS=C` run against a results file naming provider 2's
   registered key as a drill key was refused at X9 before any section, also
-  leaving the file unchanged.
+  leaving the file unchanged. This machine has no `anvil`, so nothing past
+  the refusal could have run.
+- A dry run against that live results file reported X9 on stdout and left the
+  file unchanged.
 
 ## X. Preflight (every run)
 

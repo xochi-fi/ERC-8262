@@ -4,8 +4,9 @@
   "router": "0xeD7Af3a201343feC15DBca96D974C8c5DC41ACD0",
   "submitter": null,
   "dryRun": true,
+  "aborted": false,
   "ercRef": {
-    "commit": "5d288a99336c03e12cf9fdb9d1ac7e3683ad7636",
+    "commit": "92c4d79423b52575e15474b6f391668e6a471284",
     "dirty": false,
     "allowDirty": false
   },
@@ -17,9 +18,23 @@
   "issuer": null,
   "issuerRef": null,
   "daemonRefs": {},
-  "sections": "XSW",
-  "finishedAt": "2026-12-08T17:12:31.826Z",
+  "sections": [
+    "X",
+    "S(read)",
+    "W(read)"
+  ],
+  "drillKeys": [],
+  "finishedAt": "2026-12-08T17:54:10.850Z",
   "results": [
+    {
+      "id": "X0",
+      "criterion": "code",
+      "title": "deployed runtime (immutables masked) = this checkout's out/ = build-manifest.json, Oracle and router",
+      "expected": "ERC8262Oracle true true; ERC8262Verifier true true",
+      "observed": "ERC8262Oracle true true; ERC8262Verifier true true",
+      "outcome": "pass",
+      "path": "read"
+    },
     {
       "id": "X1",
       "criterion": "record",
@@ -93,6 +108,15 @@
       "path": "read"
     },
     {
+      "id": "X5d",
+      "criterion": "registry",
+      "title": "isProviderDenied for providers 1, 2, 3, 4, 5",
+      "expected": "none",
+      "observed": "none",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
       "id": "X6",
       "criterion": "constants",
       "title": "MAX_PROOF_AGE CREDENTIAL_ROOT_TTL attestationTTL VERIFIER_TIMELOCK REVOCATION_TIMELOCK",
@@ -103,7 +127,7 @@
     },
     {
       "id": "X7a",
-      "criterion": "role readiness",
+      "criterion": "role mapping",
       "title": "GUARDIAN Oracle.pause()",
       "expected": "success",
       "observed": "eth_call: success",
@@ -112,7 +136,7 @@
     },
     {
       "id": "X7b",
-      "criterion": "role readiness",
+      "criterion": "role mapping",
       "title": "GUARDIAN Oracle.pauseProofType(1)",
       "expected": "success",
       "observed": "eth_call: success",
@@ -121,7 +145,7 @@
     },
     {
       "id": "X7c",
-      "criterion": "role readiness",
+      "criterion": "role mapping",
       "title": "GUARDIAN router.pause()",
       "expected": "success",
       "observed": "eth_call: success",
@@ -130,7 +154,7 @@
     },
     {
       "id": "X7d",
-      "criterion": "role readiness",
+      "criterion": "role mapping",
       "title": "GUARDIAN router.pauseProofType(1)",
       "expected": "success",
       "observed": "eth_call: success",
@@ -139,7 +163,7 @@
     },
     {
       "id": "X7e",
-      "criterion": "role readiness",
+      "criterion": "role mapping",
       "title": "GUARDIAN router.revokeVerifierVersion(1, 1): the current version",
       "expected": "CannotRevokeCurrentVersion(1)",
       "observed": "eth_call: CannotRevokeCurrentVersion(1)",
@@ -148,7 +172,7 @@
     },
     {
       "id": "X7f",
-      "criterion": "role readiness",
+      "criterion": "role mapping",
       "title": "REGISTRAR setCredentialSigner(1, current)",
       "expected": "success",
       "observed": "eth_call: success",
@@ -157,7 +181,7 @@
     },
     {
       "id": "X7g",
-      "criterion": "role readiness",
+      "criterion": "role mapping",
       "title": "REGISTRAR setProviderPublisher(1, current)",
       "expected": "success",
       "observed": "eth_call: success",
@@ -166,7 +190,7 @@
     },
     {
       "id": "X7h",
-      "criterion": "role readiness",
+      "criterion": "role mapping",
       "title": "REGISTRAR registerSignerPubkeyHash(provider 1's key, 1)",
       "expected": "AlreadyRegistered()",
       "observed": "eth_call: AlreadyRegistered()",
@@ -175,7 +199,7 @@
     },
     {
       "id": "X7i",
-      "criterion": "role readiness",
+      "criterion": "role mapping",
       "title": "CONFIG updateAttestationTTL(24 h)",
       "expected": "success",
       "observed": "eth_call: success",
@@ -184,7 +208,7 @@
     },
     {
       "id": "X7j",
-      "criterion": "role readiness",
+      "criterion": "role mapping",
       "title": "CONFIG router.proposeVerifier(1, current, its codehash)",
       "expected": "success",
       "observed": "eth_call: success",
@@ -193,7 +217,7 @@
     },
     {
       "id": "X7k",
-      "criterion": "role readiness",
+      "criterion": "role mapping",
       "title": "REGISTRAR Oracle.pause() (wrong role)",
       "expected": "NotRole(",
       "observed": "eth_call: NotRole(0x8b5b16d04624687fcf0d0228f19993c9157c1ed07b41d8d430fd9100eb099fe8, 0xEbF3F26258a31Cde816bCFD730183DDBffB09Cd3)",
@@ -201,27 +225,45 @@
       "path": "read"
     },
     {
+      "id": "X7l",
+      "criterion": "role mapping",
+      "title": "GUARDIAN denyProvider(2)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
       "id": "X8",
-      "criterion": "role readiness",
-      "title": "GUARDIAN and REGISTRAR hold gas for the live drills (CONFIG acts only on forks)",
-      "expected": "guardian > 0, registrar > 0",
-      "observed": "wei: guardian 46806933736339, registrar 3073035506860267, config 0",
+      "criterion": "gas",
+      "title": "role balances for sections PDKR at gas price 6000000 wei (x3)",
+      "expected": "every role holds what its transactions need",
+      "observed": "guardian 21 tx: need 56700000000000, have 46806933736339; registrar 12 tx: need 32400000000000, have 3073035506860267",
+      "outcome": "FAIL",
+      "path": "read"
+    },
+    {
+      "id": "X9",
+      "criterion": "drill keys",
+      "title": "signerProvider of the drill keys (none recorded)",
+      "expected": "none",
+      "observed": "none",
       "outcome": "pass",
       "path": "read"
     },
     {
       "id": "S1",
       "criterion": "stale proof",
-      "title": "28-v4 held 0x04 proof from 0x30B4dbC3264aeCdc6ccA4648f3C682412860804F at block 69140378 (root expiry check after 1796860305)",
+      "title": "28-v4 held 0x04 proof from 0x30B4dbC3264aeCdc6ccA4648f3C682412860804F at block 69152871 (root expiry check after 1796860305)",
       "expected": "ProofTimestampStale(",
-      "observed": "eth_call: ProofTimestampStale(1796687511, 1796749944)",
+      "observed": "eth_call: ProofTimestampStale(1796687511, 1796752443)",
       "outcome": "pass",
       "path": "read"
     },
     {
       "id": "S2",
       "criterion": "expired attestation",
-      "title": "28-v4 K1 attestation 0x119cc2269a5bb4ed5d49cc726c67523661ab69641246c88e488f0c74adb452ce (expiresAt 1796773910, block time 1796749944): isAttestationValid, isAttestationRevoked",
+      "title": "28-v4 K1 attestation 0x119cc2269a5bb4ed5d49cc726c67523661ab69641246c88e488f0c74adb452ce (expiresAt 1796773910, block time 1796752443): isAttestationValid, isAttestationRevoked",
       "expected": "true false",
       "observed": "true false",
       "outcome": "pass",
@@ -230,7 +272,7 @@
     {
       "id": "S3",
       "criterion": "expired credential root",
-      "title": "isValidCredentialRoot of 28-v4 root A 0x03ef4e3ebca55ba3df4747e70adde4227cbe32f05fbb981a79064db6180f8727 (expires 48 h after registeredAt) and revoked root B 0x1e731e06477107f5269792e409ee8821a7413aa6861784a27b494fe294540ec8, block time 1796749944",
+      "title": "isValidCredentialRoot of 28-v4 root A 0x03ef4e3ebca55ba3df4747e70adde4227cbe32f05fbb981a79064db6180f8727 and revoked root B 0x1e731e06477107f5269792e409ee8821a7413aa6861784a27b494fe294540ec8, block time 1796752443",
       "expected": "true false",
       "observed": "true false",
       "outcome": "pass",
@@ -250,7 +292,7 @@
       "criterion": "duplicate",
       "title": "28-v4 K1 submission 0xf13810bd5fdb3a9980b6536c874fe9207f57f507db6b1da79fe4b949a1f157ef sent again by 0x30B4dbC3264aeCdc6ccA4648f3C682412860804F (proof timestamp 1796687504)",
       "expected": "ProofTimestampStale(",
-      "observed": "eth_call: ProofTimestampStale(1796687504, 1796749951)",
+      "observed": "eth_call: ProofTimestampStale(1796687504, 1796752450)",
       "outcome": "pass",
       "path": "read"
     }
