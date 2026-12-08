@@ -80,7 +80,7 @@ Repository layout, toolchain pinning, circuit workflow and generated verifiers: 
 
 ## Deployments
 
-Testnet v4 (`audit-candidate-1`) is recorded in [`deployments/<chainId>.json`](deployments/) ([schema](deployments/README.md)) on Base Sepolia (`84532`) and Ethereum Sepolia (`11155111`); staging runs v2 until its cutover (disclosure: [v2](docs/DEPLOYMENT.md#trust-tier-disclosure-erc8262-testnet-v2)). Deploy and bootstrap runbook: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Mainnet after audit.
+Testnet v4 (`audit-candidate-1`) is recorded in [`deployments/<chainId>.json`](deployments/) ([schema](deployments/README.md)) on Base Sepolia (`84532`) and Ethereum Sepolia (`11155111`); staging runs v2 until its cutover (disclosure: [v2](docs/DEPLOYMENT.md#trust-tier-disclosure-erc8262-testnet-v2)). Main may differ from deployed v4; v4 operations build from `9e62ca8` and xochi-sdk `152b2dd` ([v4](docs/DEPLOYMENT.md#v4-audit-candidate-1-9e62ca8-2026-12-07)). Deploy and bootstrap runbook: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Mainnet after audit.
 
 ## Security
 

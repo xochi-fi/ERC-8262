@@ -14,8 +14,6 @@ env:
   NARGO_SHA256: a62f5b44a6db8ca8f0c20f841aa788ea56776e5aaf2ebd672c02dcf397901264
   # .gas-snapshot is version-sensitive: floating `stable` broke `forge snapshot --check`.
   FOUNDRY_VERSION: v1.5.1
-  # Post-tag freeze (docs/audit/freeze-plan.md); an audit fix (#30) moves it to its new tag.
-  FREEZE_TAG: audit-candidate-1
 
 jobs:
   solidity:
@@ -49,12 +47,6 @@ jobs:
           python3 scripts/build-manifest.py .
           git diff --exit-code docs/audit/build-manifest.json
           test -z "$(git status --porcelain -- docs/audit/build-manifest.json)"
-
-      - name: Post-tag freeze
-        run: |
-          git fetch --no-tags --depth=1 origin "refs/tags/$FREEZE_TAG:refs/tags/$FREEZE_TAG"
-          git diff --exit-code "$FREEZE_TAG" -- src circuits script lib foundry.toml .tool-versions package.json package-lock.json
-          diff <(git show "$FREEZE_TAG:docs/audit/build-manifest.json" | jq -S .contracts) <(jq -S .contracts docs/audit/build-manifest.json)
 
       # EIP-170 for every contract Deploy.s.sol deploys (verifiers included) and the
       # pairing() Yul patch on every generated verifier (docs/audit/freeze-plan.md).
