@@ -1,12 +1,18 @@
 {
   "chainId": 11155111,
   "oracle": "0x8d4C0fE05503Fb2e693bC315fe617BB675A10557",
-  "submitter": "0x7d5f23B6F3660D6949bDce27a512e0f3f3180461",
+  "submitter": "0x5eB7b439BECDAA50B6A1769Be3464f9EeDE80c54",
+  "ercRef": {
+    "commit": "1b7f393ceb0dcc912a15d822245b28a3b3a5e3ee",
+    "dirty": false,
+    "allowDirty": false
+  },
   "xochiSdk": {
     "commit": "527ca690459b18705ac1acb19e247afb086e3933",
     "ref": "527ca690459b18705ac1acb19e247afb086e3933",
     "overridden": false
   },
+  "tombstoneSetHash": "0x0000000000000000000000000000000000000000000000000000000004071b5f",
   "daemonRefs": {
     "p1": "527ca690459b18705ac1acb19e247afb086e3933",
     "p2": "527ca690459b18705ac1acb19e247afb086e3933",
@@ -23,9 +29,9 @@
     "p2s": "0x04956ec810208952312b4fab57db1636d44b29ecaf9e2f29b32e50c85b13c6e7",
     "p3s": "0x02773061ff97d0ffbad6611e63685ec8487a927acb6799f36254c984e0f4d996",
     "p1old": "0x0c627941eac4571b4134346107702976522b66fc804ace87c4a6cc288cdbfe5f",
-    "p2rot": "0x1c342b90135a0f646e7c0e4f52fd7f5940db54a6e99c8be1bea70e5d73b68d7d"
+    "p2rot": "0x071d3ba0b9df89c731d629c31c414f40ce635a796dc76bdc57a188e3dc64ba13"
   },
-  "finishedAt": "2026-12-07T23:18:09.533Z",
+  "finishedAt": "2026-12-08T00:11:23.903Z",
   "results": [
     {
       "id": "A1",
@@ -34,7 +40,7 @@
       "expected": "accepted",
       "observed": "status 1, attestation live",
       "outcome": "pass",
-      "tx": "0x4984d446b9aee63a87fc2e9760f393feb03eb5e5004cc2135b8f96af22926dbf",
+      "tx": "0xb481d86a5993f9106d6e354474524608d41ebb4f681f7ccf51ab116389e270ba",
       "path": "ProofBundler"
     },
     {
@@ -107,7 +113,7 @@
       "expected": "accepted",
       "observed": "status 1, attestation live",
       "outcome": "pass",
-      "tx": "0x9741d753af3b71c558ddabb6e0ad15f4b850a817d7bb35cc21a9d676a6323e0b",
+      "tx": "0xaea660419dc369fe2efcb76700bcf4c91c5608746d8c6d5ae4c5512986abe53f",
       "path": "ProofBundler"
     },
     {
@@ -117,7 +123,7 @@
       "expected": "accepted",
       "observed": "status 1, attestation live",
       "outcome": "pass",
-      "tx": "0x65f4e8e29dc81e4482df2c66962a3bae83ddee36980814e997277cc2b9cc8b29",
+      "tx": "0x6d921cd76aaa7d53053339c159ccc7aed3297503afdd77facb785a1f771944c0",
       "path": "ProofBundler"
     },
     {
@@ -127,7 +133,7 @@
       "expected": "accepted",
       "observed": "status 1, attestation live",
       "outcome": "pass",
-      "tx": "0x4fca5c73c8bdcca53f6ae2f5bc4b856ce9b15c3ed4bea6c65bb177d5fdc657aa",
+      "tx": "0xbdf610427174b7e625a1391f95de32107459616cffabc104215a848712af1167",
       "path": "ProofBundler"
     },
     {
@@ -146,7 +152,7 @@
       "expected": "accepted",
       "observed": "status 1, attestation live",
       "outcome": "pass",
-      "tx": "0x4ae145634a73c482daddc776068595049aa8f4493bf945443470189863686b98",
+      "tx": "0x2ec349385bca58f80ae536da88eef3cf9b954cb313033f6bbfe70ca4e934ca4f",
       "path": "ProofBundler"
     },
     {
@@ -156,7 +162,7 @@
       "expected": "accepted",
       "observed": "status 1, attestation live",
       "outcome": "pass",
-      "tx": "0x5d6e0a3c2d3fc2879b18075927f3a24d5e4aad5cdd7fae65b05dfd228c1f08f5",
+      "tx": "0x7310831c84467c3e22efe83e5d5a0edd0129de511be0bf27ac78f4fdff516d88",
       "path": "ProofBundler"
     },
     {
@@ -166,7 +172,7 @@
       "expected": "accepted",
       "observed": "status 1, attestation live",
       "outcome": "pass",
-      "tx": "0xe2d4700e0a20cab2d2ddfa71a5a318b26618a9249629c2e5e6a38c2e5ed2d0b4",
+      "tx": "0xb23f0be1f8a43b5e61ce1df9b490157c17b7e2dc27fec9a2952fc8a7f3136e69",
       "path": "ProofBundler"
     },
     {
@@ -185,7 +191,7 @@
       "expected": "accepted",
       "observed": "status 1, attestation live",
       "outcome": "pass",
-      "tx": "0x60506f4acd789c8ceacd12a9b91501c3cb444e48e7f441ae083317a6fb8d1273",
+      "tx": "0x28dbf341886438f2894ae893d18e1ca11916d929cb34847aaf35b5c93f8f4a99",
       "path": "ProofBundler"
     },
     {
@@ -227,11 +233,11 @@
     {
       "id": "S1",
       "criterion": "setup",
-      "title": "registerSignerPubkeyHash(p2rot 0x1c342b90135a0f646e7c0e4f52fd7f5940db54a6e99c8be1bea70e5d73b68d7d, 2)",
+      "title": "registerSignerPubkeyHash(p2rot 0x071d3ba0b9df89c731d629c31c414f40ce635a796dc76bdc57a188e3dc64ba13, 2)",
       "expected": "status 1",
       "observed": "status 1",
       "outcome": "pass",
-      "tx": "0x9bfeb486944b05be0623958e567824e5dee6bba8e68805396dd60ff87fbe29e0",
+      "tx": "0x8c51a1e4a2fded188ac3e8b514be7fc326bfe8de875edebd2be10bc90ba3e849",
       "path": "admin"
     },
     {
@@ -277,7 +283,7 @@
       "expected": "accepted",
       "observed": "status 1, attestation live",
       "outcome": "pass",
-      "tx": "0x07ef8c727ca8d48d6435827b7aac5d94b73555ed568013a9c37882952d34d8dd",
+      "tx": "0x8dbe1b79a689dddd06dc957b90ad72f58641bf51b9f7af65d2924e2ee40e462a",
       "path": "raw witness"
     },
     {
@@ -292,19 +298,19 @@
     {
       "id": "S2",
       "criterion": "setup",
-      "title": "revokeSignerPubkeyHash(p2rot 0x1c342b90135a0f646e7c0e4f52fd7f5940db54a6e99c8be1bea70e5d73b68d7d)",
+      "title": "revokeSignerPubkeyHash(p2rot 0x071d3ba0b9df89c731d629c31c414f40ce635a796dc76bdc57a188e3dc64ba13)",
       "expected": "status 1",
       "observed": "status 1",
       "outcome": "pass",
-      "tx": "0xc03502b852fdc724f2552d6934892386531b1ba2c1d4435a0cebaf2e993d0038",
+      "tx": "0xfbb1796949ae0ee513e65dfed110339db57dd40ad98893ec93d03c1068e5dde7",
       "path": "admin"
     },
     {
       "id": "D3",
       "criterion": "rotation",
       "title": "0x09 held {p1, p2rot} proof after revocation",
-      "expected": "InvalidSignerPubkeyHash(0x1c342b90135a0f646e7c0e4f52fd7f5940db54a6e99c8be1bea70e5d73b68d7d",
-      "observed": "eth_call: InvalidSignerPubkeyHash(0x1c342b90135a0f646e7c0e4f52fd7f5940db54a6e99c8be1bea70e5d73b68d7d)",
+      "expected": "InvalidSignerPubkeyHash(0x071d3ba0b9df89c731d629c31c414f40ce635a796dc76bdc57a188e3dc64ba13",
+      "observed": "eth_call: InvalidSignerPubkeyHash(0x071d3ba0b9df89c731d629c31c414f40ce635a796dc76bdc57a188e3dc64ba13)",
       "outcome": "pass",
       "path": "raw witness"
     },
@@ -312,8 +318,8 @@
       "id": "D4",
       "criterion": "rotation",
       "title": "0x09 fresh {p1, p2rot} proof after revocation",
-      "expected": "InvalidSignerPubkeyHash(0x1c342b90135a0f646e7c0e4f52fd7f5940db54a6e99c8be1bea70e5d73b68d7d",
-      "observed": "eth_call: InvalidSignerPubkeyHash(0x1c342b90135a0f646e7c0e4f52fd7f5940db54a6e99c8be1bea70e5d73b68d7d)",
+      "expected": "InvalidSignerPubkeyHash(0x071d3ba0b9df89c731d629c31c414f40ce635a796dc76bdc57a188e3dc64ba13",
+      "observed": "eth_call: InvalidSignerPubkeyHash(0x071d3ba0b9df89c731d629c31c414f40ce635a796dc76bdc57a188e3dc64ba13)",
       "outcome": "pass",
       "path": "raw witness"
     },
@@ -321,15 +327,15 @@
       "id": "D5",
       "criterion": "rotation",
       "title": "0x07 p2rot alone, EU, after revocation",
-      "expected": "InvalidSignerPubkeyHash(0x1c342b90135a0f646e7c0e4f52fd7f5940db54a6e99c8be1bea70e5d73b68d7d",
-      "observed": "eth_call: InvalidSignerPubkeyHash(0x1c342b90135a0f646e7c0e4f52fd7f5940db54a6e99c8be1bea70e5d73b68d7d)",
+      "expected": "InvalidSignerPubkeyHash(0x071d3ba0b9df89c731d629c31c414f40ce635a796dc76bdc57a188e3dc64ba13",
+      "observed": "eth_call: InvalidSignerPubkeyHash(0x071d3ba0b9df89c731d629c31c414f40ce635a796dc76bdc57a188e3dc64ba13)",
       "outcome": "pass",
       "path": "raw witness"
     },
     {
       "id": "D6",
       "criterion": "rotation",
-      "title": "0x09 {p1old, p2} US: provider 1's pre-rotation key (never registered on v2)",
+      "title": "0x09 {p1old, p2} US: provider 1's pre-rotation key (never registered on the Oracle under test)",
       "expected": "InvalidSignerPubkeyHash(0x0c627941eac4571b4134346107702976522b66fc804ace87c4a6cc288cdbfe5f",
       "observed": "eth_call: InvalidSignerPubkeyHash(0x0c627941eac4571b4134346107702976522b66fc804ace87c4a6cc288cdbfe5f)",
       "outcome": "pass",
@@ -342,7 +348,7 @@
       "expected": "status 1",
       "observed": "status 1",
       "outcome": "pass",
-      "tx": "0xeed5311d68381ee1981414929171308dd4d51cdef4b2d4241a1f1f2330911111",
+      "tx": "0x7aca71180d7b6e51a1740f351d7bee91d3e1fe62b5e607c59d4f6b9a594b19c9",
       "path": "admin"
     },
     {
@@ -379,7 +385,7 @@
       "expected": "status 1",
       "observed": "status 1",
       "outcome": "pass",
-      "tx": "0x069436fcb50e7c6a6970a5efba58646c949dbcc5b8ec3542ee84830c9490157e",
+      "tx": "0xabe42b66e3bd229f8622227594dfde4a0a9924cf42f7f1aa3d1248c002caf000",
       "path": "admin"
     },
     {
@@ -448,11 +454,11 @@
     {
       "id": "S5",
       "criterion": "setup",
-      "title": "registerProviderSetHash(config, 0x0000000000000000000000000000000000000000000000000000000004071b5e)",
+      "title": "registerProviderSetHash(config, 0x0000000000000000000000000000000000000000000000000000000004071b5f)",
       "expected": "status 1",
       "observed": "status 1",
       "outcome": "pass",
-      "tx": "0x39c3a3c75f12d5fe2770cb77f2baf734608f79c99dc82f509163ff2838219d79",
+      "tx": "0x59f4e04520ef07b77a40da9f996bd2eba4c96edfcf8796308011eb8892b65f4c",
       "path": "admin"
     },
     {
@@ -467,19 +473,19 @@
     {
       "id": "S6",
       "criterion": "setup",
-      "title": "revokeProviderSetHash(config, 0x0000000000000000000000000000000000000000000000000000000004071b5e)",
+      "title": "revokeProviderSetHash(config, 0x0000000000000000000000000000000000000000000000000000000004071b5f)",
       "expected": "status 1",
       "observed": "status 1",
       "outcome": "pass",
-      "tx": "0x852a517caf313bba683379d4eb7512090f8d263641c3a841445f5184184e7e6a",
+      "tx": "0xdacc7ce5baebd006b2e4c7c1a486755974cde622fabd9dc7e11a7fded4bdaec0",
       "path": "admin"
     },
     {
       "id": "F8",
       "criterion": "drift",
       "title": "the held F7 proof after the set is revoked",
-      "expected": "InvalidProviderSetHash(0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405, 0x0000000000000000000000000000000000000000000000000000000004071b5e)",
-      "observed": "eth_call: InvalidProviderSetHash(0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405, 0x0000000000000000000000000000000000000000000000000000000004071b5e)",
+      "expected": "InvalidProviderSetHash(0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405, 0x0000000000000000000000000000000000000000000000000000000004071b5f)",
+      "observed": "eth_call: InvalidProviderSetHash(0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405, 0x0000000000000000000000000000000000000000000000000000000004071b5f)",
       "outcome": "pass",
       "path": "raw witness"
     },
@@ -487,8 +493,8 @@
       "id": "F9",
       "criterion": "drift",
       "title": "REGISTRAR re-registers the revoked set",
-      "expected": "ProviderSetPermanentlyRevoked(0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405, 0x0000000000000000000000000000000000000000000000000000000004071b5e)",
-      "observed": "eth_call: ProviderSetPermanentlyRevoked(0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405, 0x0000000000000000000000000000000000000000000000000000000004071b5e)",
+      "expected": "ProviderSetPermanentlyRevoked(0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405, 0x0000000000000000000000000000000000000000000000000000000004071b5f)",
+      "observed": "eth_call: ProviderSetPermanentlyRevoked(0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405, 0x0000000000000000000000000000000000000000000000000000000004071b5f)",
       "outcome": "pass",
       "path": "admin"
     },
@@ -580,17 +586,17 @@
       "expected": "accepted",
       "observed": "status 1, attestation live",
       "outcome": "pass",
-      "tx": "0x8d6277d91186ec755e3f7765ea9002629e33a219cb779d6f731a65f64e2fcfa7",
+      "tx": "0x20ffcd1a40f59bf12e8b1c11a684ce45a8fcf46e539f43847a318560ac9524a0",
       "path": "ProofBundler"
     },
     {
       "id": "S7",
       "criterion": "setup",
-      "title": "registerSignerPubkeyHash(p2rot 0x1c342b90135a0f646e7c0e4f52fd7f5940db54a6e99c8be1bea70e5d73b68d7d, 4)",
+      "title": "registerSignerPubkeyHash(p2rot 0x071d3ba0b9df89c731d629c31c414f40ce635a796dc76bdc57a188e3dc64ba13, 4)",
       "expected": "status 1",
       "observed": "status 1",
       "outcome": "pass",
-      "tx": "0x2f135ae30e33faadad49ddd0efbb4139a2ddbdb1264495b14dd19b1a05f758d0",
+      "tx": "0x149ab86340bbe51e5b60f0d66dc40752c75992e4fcc6b7e841f0e0883393b6be",
       "path": "admin"
     },
     {
@@ -614,11 +620,11 @@
     {
       "id": "S8",
       "criterion": "setup",
-      "title": "revokeSignerPubkeyHash(p2rot 0x1c342b90135a0f646e7c0e4f52fd7f5940db54a6e99c8be1bea70e5d73b68d7d)",
+      "title": "revokeSignerPubkeyHash(p2rot 0x071d3ba0b9df89c731d629c31c414f40ce635a796dc76bdc57a188e3dc64ba13)",
       "expected": "status 1",
       "observed": "status 1",
       "outcome": "pass",
-      "tx": "0xd6fdf67e323b30f5f81137b08c73d3e4ba2912f142a3c8f73ebcd62029967185",
+      "tx": "0xc13be7f2a1a3d17661131ac2fa65b9f698edd353340557022ae60c226720f6c6",
       "path": "admin"
     },
     {
@@ -633,7 +639,7 @@
     {
       "id": "S10",
       "criterion": "setup",
-      "title": "p2rot 0x1c342b90135a0f646e7c0e4f52fd7f5940db54a6e99c8be1bea70e5d73b68d7d after the run: signerProvider",
+      "title": "p2rot 0x071d3ba0b9df89c731d629c31c414f40ce635a796dc76bdc57a188e3dc64ba13 after the run: signerProvider",
       "expected": "0",
       "observed": "0",
       "outcome": "pass",
