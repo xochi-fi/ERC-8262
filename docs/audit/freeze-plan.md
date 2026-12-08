@@ -176,7 +176,10 @@ $ git show 152b2dd:package-lock.json | jq -c '.packages|to_entries[]|select(.key
 
 CI's "Post-tag freeze" step fails if `src`, `circuits`, `script`, `lib`,
 `foundry.toml`, `.tool-versions`, the package manifests or the manifest's
-`contracts` differ from `FREEZE_TAG` (`audit-candidate-1`).
+`contracts` differ from `FREEZE_TAG` (`audit-candidate-1`). It is skipped for
+pull requests into `round-2`, the long-lived branch that collects
+second-audit-round work (XIP-1, #37); every other CI check still runs there.
+`round-2` merges into main after the audit as the second-round diff.
 
 Audit fixes go one PR per finding (#30). A critical or high finding blocks E8.
 

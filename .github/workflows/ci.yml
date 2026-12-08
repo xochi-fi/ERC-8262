@@ -4,7 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    # round-2 collects second-audit-round work (XIP-1, #37) and merges into main after the audit.
+    branches: [main, round-2]
 
 env:
   FOUNDRY_PROFILE: ci
@@ -50,7 +51,9 @@ jobs:
           git diff --exit-code docs/audit/build-manifest.json
           test -z "$(git status --porcelain -- docs/audit/build-manifest.json)"
 
+      # Skipped only for PRs into round-2, whose changes are the second-round diff.
       - name: Post-tag freeze
+        if: github.base_ref != 'round-2'
         run: |
           git fetch --no-tags --depth=1 origin "refs/tags/$FREEZE_TAG:refs/tags/$FREEZE_TAG"
           git diff --exit-code "$FREEZE_TAG" -- src circuits script lib foundry.toml .tool-versions package.json package-lock.json
