@@ -42,7 +42,8 @@ Bootstrap needs only `REGISTRAR_ROLE`, so it works either way.
 
 ### Current testnet holders (`erc8262-testnet-v4`)
 
-The same holders on Base Sepolia and Ethereum Sepolia, unchanged since v2;
+The same holders on Base Sepolia and Ethereum Sepolia, unchanged since v2,
+except provider 4 (v4 only);
 contract addresses are in `deployments/84532.json` and
 `deployments/11155111.json` (v4 Oracle
 `0x8d4C0fE05503Fb2e693bC315fe617BB675A10557` on both chains, deployed from
@@ -64,10 +65,20 @@ signer keys live on SoftHSM tokens behind hosted `@xochi/provider` daemons.
 | 1        | `0x295549B486Ace7ca2DA74CAFc03A0D25245da9D3` | `0x2d14898c63FddD059632B709A6ffeCdBD3f23D1f` | `0x304c6649b766797ff9be48b538458543ff2063ac0cce009bf4cda198cac6ad33` |
 | 2        | `0x5616E6C334453212ae740BB2eCa7028A06862c78` | `0xF427B4547b85C2AF8D74e189a6f7e7Fee0b1d289` | `0x04956ec810208952312b4fab57db1636d44b29ecaf9e2f29b32e50c85b13c6e7` |
 | 3        | `0x47B9840F96e7D0DBB111811E3C807ec28DCA8e75` | `0x98daE27513C52580C0A798d2e575d5d33A1F039E` | `0x02773061ff97d0ffbad6611e63685ec8487a927acb6799f36254c984e0f4d996` |
+| 4        | `0x84c0aFCccABdeB060FB8528518305554B890AFF3` | `0xeD4d3b6F54A35a257306FEF0d0114d8c275A57A3` | none (0x04 only)                                                     |
 
 Bootstrap registered these hosted keys directly; none of the workstation or
 revoked v1 keys (provider 1's old `0x0c627941...`) is registered on v2 or v4.
 Providers 2 and 3's publishers are the workstation keystores and are unused.
+Provider 4 (v4 only, registered 2026-12-08; see [v4: provider
+4](#v4-provider-4-2026-12-08)): the testnet operator's proof-of-personhood
+issuer. It issues a 0x04 credential (credential_type 1, which on-chain reads as
+KYC basic; private attribute XOCHI_WORLD_ORB) to a wallet that presented a World
+ID Orb proof (staging environment: simulator identities). It attests uniqueness
+of a person per action, not identity, KYC or sanctions status. Its credential
+signer and publisher run under the same operator as providers 1-3, so its 0x04
+credentials are the same single attestor. Integrators who need KYC rather than
+personhood must filter 0x04 on `provider_id`.
 
 The `erc8262-testnet-v1` Oracle `0xC07a6Cb873135474674c3eFb4769573583558386`
 stays deployed on both chains; nothing points at it any more.
@@ -90,19 +101,21 @@ hashes in the table above. The Oracle enforces the policy at submission
 Self-attested: 0x01-0x03; credential-attested: 0x04; provider-attested:
 0x07-0x09. 0x04-0x06 also need a registered root (0x05: none; 0x06: the demo
 root `0x0d1b...4192` on v2/84532 and on v4 on both chains).
-UAE stays compiled in; Xochi's launch scope is EU, UK, US and Singapore.
-v4 enforces the same policy (the same `JurisdictionConfig`) with the same keys
-and provider sets, and 0x06 is live on v4 against a made-up demo list
-(`config/sanctions-demo-testnet.json`), not a real sanctions list; this section
-moves to v4 at the staging cutover.
+UAE stays compiled in; Xochi's launch scope is EU, UK, US and Singapore. v4
+enforces the same policy (the same `JurisdictionConfig`) with the same keys and
+provider sets, plus provider 4 (0x04 only), and 0x06 is live on v4 against a
+made-up demo list (`config/sanctions-demo-testnet.json`), not a real sanctions
+list; this section moves to v4 at the staging cutover.
 
-On the testnet all three signer keys sit on one host under one operator (Xochi,
-on axol-io infrastructure), so it has one attestor: an M >= 2 proof shows M
-registry entries signed, not independent parties. Mainnet signers run on
-separate hosts. No Timelock: the REGISTRAR or owner can register a signer key
-or provider set at once, so those keys are part of the attestor. Provider 1's
-publisher and credential signer run on the same host under the same operator,
-so 0x04 credentials are the same single attestor.
+On the testnet all registered signer keys sit on one host under one operator
+(Xochi, on axol-io infrastructure), so it has one attestor: an M >= 2 proof
+shows M registry entries signed, not independent parties. Mainnet signers run on
+separate hosts. No Timelock: the REGISTRAR or owner can register a signer key or
+provider set at once, so those keys are part of the attestor. Providers 1 and
+4's publishers and credential signers run on the same host under the same
+operator, so 0x04 credentials are the same single attestor. Provider 4 issues
+proof-of-personhood credentials, not KYC (see [v4: provider
+4](#v4-provider-4-2026-12-08)).
 
 ### Funding and key use (v1)
 
@@ -211,6 +224,8 @@ first (`set -a; source .env; set +a`).
    forge script script/RecordDeployment.s.sol --rpc-url <rpc>
    ```
 
+   Provider 4 is recorded in this document, not in the address file.
+
    v1 on Sepolia: the first Deploy attempt mined only its first transaction,
    `0x670cac3347483a44bbf804d54a2842af009d856fc8cee0c3d17d7c56392eb4a0`
    (deployer nonce 0, status 0, out of gas under EIP-8037, no state change);
@@ -234,6 +249,7 @@ first (`set -a; source .env; set +a`).
    carries a `provider_set_hash` (0x01, 0x02, 0x07, 0x08, 0x09) with
    `InvalidProviderSetHash`. Then run `RecordDeployment.s.sol` again to fill
    `providers` and `providerConfig.providerSetHashes` in the address file.
+   Provider 4 is recorded in this document, not in the address file.
 
    **Bootstrap writes only to a fresh Oracle.** The Oracle keeps no record of
    revocations: a revoked signer hash, provider set or threshold, or a cleared
@@ -286,6 +302,7 @@ first (`set -a; source .env; set +a`).
    `broadcast/{Deploy,Bootstrap,PublishCredentialRoot}.s.sol/<chainId>/`
    artifacts (dry runs stay ignored). `@xochi/sdk` and Xochi staging read the
    address file; its schema is in `deployments/README.md`.
+   Provider 4 is recorded in this document, not in the address file.
 
 Repeat 2-5 for the other chain. The two deployments are independent: each
 Oracle binds its own `block.chainid` and address into signed proofs, so a
@@ -468,6 +485,7 @@ REGISTRAR step always follows CONFIG's.
 
 4. Update `providerSetHashes` in `deployments/config/<chainId>.json` and
    re-run `RecordDeployment.s.sol` so consumers see the new sets.
+   Provider 4 is recorded in this document, not in the address file.
 
 Revoking a set (`revokeProviderSetHash`) is permanent: the pair can never be
 registered again, and a mistaken revocation rolls forward with a new config.
@@ -617,5 +635,56 @@ Qualification on v4, both chains: 0x04 18/18 each
 66/66 each ([`qualification/29-v4.md`](qualification/29-v4.md)).
 
 Consumers stay on v2 until the staging cutover: xochi-sdk publishes v2 until
-xochi-fi/xochi-sdk#365 (v4) merges, and the staging issuers, signer daemons
-(`SIGNER_ORACLE_ADDRESS`), API and widget move after that.
+its v4 release merges (xochi-fi/xochi-sdk#365), and the staging issuers, signer
+daemons (`SIGNER_ORACLE_ADDRESS`), API and widget move after that.
+
+#### v4: provider 4 (2026-12-08)
+
+Provider 4: the testnet operator's proof-of-personhood issuer. It issues a 0x04
+credential (credential_type 1, which on-chain reads as KYC basic; private
+attribute XOCHI_WORLD_ORB) to a wallet that presented a World ID Orb proof
+(staging environment: simulator identities). It attests uniqueness of a person
+per action, not identity, KYC or sanctions status. Its credential signer and
+publisher run under the same operator as providers 1-3, so its 0x04 credentials
+are the same single attestor. Integrators who need KYC rather than personhood
+must filter 0x04 on `provider_id`. The address files list config providers only:
+provider 4 is outside the provider config (`providerIds` stays [1, 2, 3], config
+`0x1857...8405`), so it is recorded here and not in `deployments/<chainId>.json`
+(consumers parsing the address file refuse a provider outside `providerIds`). It
+joins no provider set.
+
+Like providers 1-3, provider 4's credential signer is a SoftHSM-held key behind
+a hosted `@xochi/provider` signer daemon; its publisher is a Foundry encrypted
+keystore. Its issuer is built from a recorded xochi-sdk main commit: issuer
+build: xochi-sdk <commit> (recorded at go-live), outside the audit pin
+(`.xochi-sdk-ref`). It has no signals key: the one registered with it was
+revoked (below), and under the current config a provider-4 key could not satisfy
+0x07-0x09 anyway (`SignerProviderNotInConfig`).
+
+| Call (REGISTRAR `0xEbF3...9Cd3`) | Base Sepolia (84532) | Sepolia (11155111) |
+| ---- | -------------------- | ------------------ |
+| `setCredentialSigner(4, 0xeD4d...57A3)` | `0x8696db7d050c18b60567e40ce05ffa585f3b29efd4ee66dbdd66e9c83479ccd4` (block 68849995) | `0x1bba152f8e37ed034e63acc3a7412cac2c6584e681e119b14464e109c7471bc6` (block 12292203) |
+| `setProviderPublisher(4, 0x84c0...AFF3)` | `0x4a81ecc0801aac5ebec51d0dcfaeea8db48b0bb0f13532fd9d7a276cfc106a8a` (block 68850002) | `0xc1a08de66a744045bb170ab9ec6c6cfc046ef9abffc57b09fad636cc93aab8c0` (block 12292204) |
+| `registerSignerPubkeyHash(0x2ddc...151d, 4)` | `0xccf2a69bfeaebd59934fe02e3c3a0f582f74d0bff2f939cdefdd669f332cca15` (block 68850008) | `0x78c74286d30f9833f7a4eeeeafc0e41251649d4b29552e0f15ec98571c0c7112` (block 12292205) |
+| `revokeSignerPubkeyHash(0x2ddc...151d)` | `0x9d5175b29eadc2c78f3bee2a280e1d32e410dadeeec5e7c5e6886ca2e75de3ef` (block 68854121) | `0xaccea765cb1f335111ceb0bd524c930813c658946f24139ce4ffde4f2256edbb` (block 12292270) |
+
+All eight have status 1 and emit `CredentialSignerSet`, `ProviderPublisherSet`,
+`SignerPubkeyHashRegistered` and `SignerPubkeyHashRevoked` for provider 4 and
+`0x2ddcfcdfaa3da3d2bafd0e0e0e953e9c8600ad2d03a48c3ade18c1908ddd151d`. Read
+back on both chains: `getCredentialSigner(4)` =
+`0xeD4d3b6F54A35a257306FEF0d0114d8c275A57A3`, `getProviderPublisher(4)` =
+`0x84c0aFCccABdeB060FB8528518305554B890AFF3`, and `signerProvider(0x2ddc...151d)`
+= 4 after registration and 0 after the revocation.
+
+Providers 1-3's keys and the two recorded provider sets read back unchanged.
+Other changes since Bootstrap are the 28/29-v4 qualification runs' credential
+roots, attestations and revoked drill entries. Provider-4 signer events before
+Sepolia block 12292205 / Base Sepolia block 68850008 are qualification drill
+keys (`qualify-quorum.ts` section H registered its throwaway key to provider 4
+until it moved to provider 5, which no provider holds).
+
+Off-switch: the GUARDIAN's `denyProvider(4)` has no effect on provider 4, since
+denial is checked against a proof's provider config and 0x04 carries none. To
+stop it, the REGISTRAR calls `setCredentialSigner(4, 0)` and
+`setProviderPublisher(4, 0)`, and the owner calls `revokeCredentialRoot` on its
+live roots; an unrevoked root otherwise stays provable for its 48 h TTL.
