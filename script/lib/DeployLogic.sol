@@ -8,6 +8,7 @@ import {ERC8262Oracle} from "../../src/ERC8262Oracle.sol";
 import {SettlementRegistry} from "../../src/SettlementRegistry.sol";
 import {Timelock} from "../../src/Timelock.sol";
 import {ProofTypes} from "../../src/libraries/ProofTypes.sol";
+import {OracleValidation} from "../../src/libraries/OracleValidation.sol";
 import {ComplianceVerifier} from "../../src/generated/compliance_verifier.sol";
 import {ComplianceSignedVerifier} from "../../src/generated/compliance_signed_verifier.sol";
 import {ComplianceMultiSignedVerifier} from "../../src/generated/compliance_multi_signed_verifier.sol";
@@ -71,6 +72,7 @@ abstract contract DeployLogic is DeploymentConfig {
 
         console.log("ERC8262Verifier:", address(d.verifier));
         console.log("ERC8262Oracle:", address(d.oracle));
+        console.log("OracleValidation (linked library):", address(OracleValidation));
         if (cfg.deploySettlementRegistry) console.log("SettlementRegistry:", address(d.settlementRegistry));
 
         // Forge scripts halt on revert, so a failed assertion aborts before anything is
@@ -165,6 +167,7 @@ abstract contract DeployLogic is DeploymentConfig {
             require(v.code.length > 0, "post-deploy: verifier address has no code");
         }
         require(d.oracle.providerConfigHash() == cfg.initialConfigHash, "post-deploy: config hash mismatch");
+        require(address(OracleValidation).code.length > 0, "post-deploy: OracleValidation library has no code");
         require(
             d.oracle.getProviderConfigExpansion(cfg.initialConfigHash).length == cfg.providerIds.length,
             "post-deploy: provider expansion length mismatch"

@@ -6,6 +6,7 @@ import {DeployLogic} from "./DeployLogic.sol";
 import {ERC8262Verifier} from "../../src/ERC8262Verifier.sol";
 import {ERC8262Oracle} from "../../src/ERC8262Oracle.sol";
 import {SettlementRegistry} from "../../src/SettlementRegistry.sol";
+import {OracleValidation} from "../../src/libraries/OracleValidation.sol";
 
 /// @title RecordLogic -- write the address file from verified on-chain state
 /// @notice Deploy and Bootstrap run their logic during forge's local simulation, before
@@ -28,6 +29,10 @@ abstract contract RecordLogic is DeployLogic {
             _create2(salt, abi.encodePacked(type(ERC8262Verifier).creationCode, abi.encode(roles.deployer)))
         );
         _requireCode(address(d.verifier), "ERC8262Verifier");
+        // `type(ERC8262Oracle).creationCode` is linked to the `OracleValidation` address this
+        // run resolves (forge's CREATE2 library deployment, `create2_library_salt` in
+        // foundry.toml), so code at the predicted Oracle address also pins the library the
+        // deployed Oracle calls.
         d.oracle = ERC8262Oracle(
             _create2(
                 keccak256(abi.encodePacked(salt, "oracle")),
@@ -38,6 +43,7 @@ abstract contract RecordLogic is DeployLogic {
             )
         );
         _requireCode(address(d.oracle), "ERC8262Oracle");
+        _requireCode(address(OracleValidation), "OracleValidation");
         address registry = _create2(
             keccak256(abi.encodePacked(salt, "settlement-registry")),
             abi.encodePacked(type(SettlementRegistry).creationCode, abi.encode(address(d.oracle)))
