@@ -33,6 +33,9 @@ contract SettlementRegistry is ISettlementRegistry {
     ///         so a larger trade could be finalized with legs the analysis never saw.
     uint8 internal constant MAX_SUB_TRADES = 16;
 
+    /// @notice `TradeAbandonedUnprovable` cause: a recorded leg is revoked (XIP-1 L7).
+    uint8 internal constant ABANDON_CAUSE_REVOKED_LEG = 1;
+
     /// @notice Settlement storage by tradeId
     mapping(bytes32 tradeId => Settlement settlement) internal _settlements;
 
@@ -96,7 +99,8 @@ contract SettlementRegistry is ISettlementRegistry {
             finalized: false,
             expired: false,
             lastSettledAt: 0,
-            reportingThreshold: uint64(uint256(threshold))
+            reportingThreshold: uint64(uint256(threshold)),
+            abandoned: false
         });
 
         emit TradeRegistered(tradeId, msg.sender, jurisdictionId, subTradeCount);
@@ -113,6 +117,7 @@ contract SettlementRegistry is ISettlementRegistry {
         if (settlement.createdAt == 0) revert TradeNotFound(tradeId);
         if (msg.sender != settlement.subject) revert NotTradeSubject(msg.sender, settlement.subject);
         if (settlement.finalized) revert TradeAlreadyFinalized(tradeId);
+        if (settlement.abandoned) revert TradeAlreadyAbandoned(tradeId);
         if (block.timestamp > settlement.expiresAt) revert TradeExpiredError(tradeId);
         if (index >= settlement.subTradeCount) revert SubTradeIndexOutOfBounds(index, settlement.subTradeCount);
         if (_subSettlements[tradeId][index].settledAt != 0) revert SubTradeAlreadySettled(tradeId, index);
@@ -171,6 +176,7 @@ contract SettlementRegistry is ISettlementRegistry {
         if (settlement.createdAt == 0) revert TradeNotFound(tradeId);
         if (msg.sender != settlement.subject) revert NotTradeSubject(msg.sender, settlement.subject);
         if (settlement.finalized) revert TradeAlreadyFinalized(tradeId);
+        if (settlement.abandoned) revert TradeAlreadyAbandoned(tradeId);
         if (block.timestamp > settlement.expiresAt) revert TradeExpiredError(tradeId);
         if (settlement.settledCount != settlement.subTradeCount) {
             revert TradeNotComplete(tradeId, settlement.settledCount, settlement.subTradeCount);
@@ -179,7 +185,7 @@ contract SettlementRegistry is ISettlementRegistry {
         // Every recorded leg must still be unrevoked: a leg invalidated (or minted by a verifier
         // version revoked) after it was recorded no longer evidences a compliant payment. Bounded
         // by MAX_SUB_TRADES external calls; checked last, with the settlement root, so the leg
-        // hashes are read from storage once.
+        // hashes are read from storage once. Such a trade is closed with `abandonTrade`.
         //
         // Anti-structuring: verify a pattern detection proof (0x03) exists for the subject.
         // Checks:
@@ -272,6 +278,30 @@ contract SettlementRegistry is ISettlementRegistry {
         emit TradeFinalized(tradeId, block.timestamp);
     }
 
+    /// @inheritdoc ISettlementRegistry
+    function abandonTrade(bytes32 tradeId, bytes32, bytes calldata) external {
+        Settlement storage settlement = _settlements[tradeId];
+        if (settlement.createdAt == 0) revert TradeNotFound(tradeId);
+        if (msg.sender != settlement.subject) revert NotTradeSubject(msg.sender, settlement.subject);
+        if (settlement.finalized) revert TradeAlreadyFinalized(tradeId);
+        if (settlement.abandoned) revert TradeAlreadyAbandoned(tradeId);
+        if (settlement.expired) revert TradeExpiredError(tradeId);
+
+        // XIP-1 L7 (b): a revoked leg can never be replaced (`SubTradeAlreadySettled`) and
+        // blocks finalizeTrade, so the subject closes the trade without a proof.
+        uint8 legCount = settlement.subTradeCount;
+        bool revokedLeg;
+        for (uint8 i; i < legCount && !revokedLeg; ++i) {
+            bytes32 leg = _subSettlements[tradeId][i].proofHash;
+            revokedLeg = leg != bytes32(0) && _oracle.isAttestationRevoked(leg);
+        }
+        if (!revokedLeg) revert NoRevokedLeg(tradeId);
+
+        settlement.abandoned = true;
+
+        emit TradeAbandonedUnprovable(tradeId, settlement.settledCount, ABANDON_CAUSE_REVOKED_LEG);
+    }
+
     /// @notice Compute the `settlement_root` public input that a PATTERN proof
     ///         must commit to in order to bind to `tradeId`.
     /// @dev `bytes32(uint256(keccak256(abi.encode(subTradeCount, proofHashes))) % BN254_FR_MODULUS)`,
@@ -326,6 +356,7 @@ contract SettlementRegistry is ISettlementRegistry {
         Settlement storage settlement = _settlements[tradeId];
         if (settlement.createdAt == 0) revert TradeNotFound(tradeId);
         if (settlement.finalized) revert TradeAlreadyFinalized(tradeId);
+        if (settlement.abandoned) revert TradeAlreadyAbandoned(tradeId);
         if (settlement.expired) revert TradeExpiredError(tradeId);
         if (block.timestamp <= settlement.expiresAt) revert TradeNotExpired(tradeId);
 

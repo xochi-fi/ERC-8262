@@ -8,9 +8,10 @@ import {IERC8262Oracle} from "./IERC8262Oracle.sol";
 ///         attestation in the ERC-8262 Oracle before the trade can be finalized
 interface ISettlementRegistry {
     /// @notice A registered trade awaiting sub-settlement completion
-    /// @dev pending -> finalized (`finalizeTrade`) or pending -> expired (`expireTrade`);
-    ///      terminal flags are mutually exclusive. Fields added for XIP-1 are appended so the
-    ///      ABI tuple keeps its earlier prefix (and they pack into the flags' slot).
+    /// @dev pending -> finalized (`finalizeTrade`), pending -> expired (`expireTrade`) or
+    ///      pending -> abandoned (`abandonTrade`); terminal flags are mutually exclusive. Fields
+    ///      added for XIP-1 are appended so the ABI tuple keeps its earlier prefix (and they pack
+    ///      into the flags' slot).
     struct Settlement {
         bytes32 tradeId; // computeTradeId(subject, tradeRef)
         address subject; // address that registered the trade
@@ -23,6 +24,7 @@ interface ISettlementRegistry {
         bool expired; // true only after expireTrade closed the trade unfinalized
         uint64 lastSettledAt; // block.timestamp of the latest recordSubSettlement (0 before any)
         uint64 reportingThreshold; // the Oracle's jurisdiction threshold, copied at registration
+        bool abandoned; // true only after abandonTrade closed the trade unfinalized
     }
 
     /// @notice A single sub-settlement linked to a compliance proof
@@ -50,6 +52,12 @@ interface ISettlementRegistry {
 
     /// @notice Emitted when a trade expires without finalization
     event TradeExpired(bytes32 indexed tradeId, uint256 timestamp);
+
+    /// @notice Emitted when the subject closes a trade without a PATTERN proof because
+    ///         governance blocks closing it (XIP-1 L7)
+    /// @param settledCount Legs recorded when the trade was abandoned
+    /// @param cause 1: a recorded leg is revoked (`isAttestationRevoked`)
+    event TradeAbandonedUnprovable(bytes32 indexed tradeId, uint8 settledCount, uint8 cause);
 
     // -------------------------------------------------------------------------
     // Errors
@@ -105,6 +113,10 @@ interface ISettlementRegistry {
     error PatternWindowTooShort(bytes32 proofHash, uint256 timeWindow, uint256 requiredWindow);
     /// @notice Proof hash already backs a leg of `tradeId` (this trade or another one).
     error DuplicateSubSettlementProof(bytes32 tradeId, bytes32 proofHash);
+    /// @notice The trade was closed by `abandonTrade`.
+    error TradeAlreadyAbandoned(bytes32 tradeId);
+    /// @notice `abandonTrade` without a proof needs a recorded leg that is revoked.
+    error NoRevokedLeg(bytes32 tradeId);
 
     // -------------------------------------------------------------------------
     // Functions
@@ -155,6 +167,19 @@ interface ISettlementRegistry {
     /// @dev Permissionless after expiry. Sets `expired`, never `finalized`.
     /// @param tradeId The trade to expire
     function expireTrade(bytes32 tradeId) external;
+
+    /// @notice Close a trade that a revoked leg blocks from finalizing (XIP-1 L7, option b)
+    /// @dev Subject-only, before or after `expiresAt`, while the trade is not finalized,
+    ///      expired or abandoned. Requires a recorded leg with `isAttestationRevoked` true,
+    ///      else `NoRevokedLeg`; the proof arguments are then ignored, as XIP-1 L2 specifies
+    ///      under L7. Sets `abandoned`, never `finalized`, and emits `TradeAbandonedUnprovable`
+    ///      with cause 1. Such a trade is resolved: it is never flagged unresolved (XIP-1 L3).
+    ///      Abandoning with a closing PATTERN proof when no leg is revoked (XIP-1 L2) is
+    ///      ERC-8262 #39 and reverts `NoRevokedLeg` here.
+    /// @param tradeId The trade to abandon
+    /// @param patternProofHash Ignored (XIP-1 L2 closing proof, #39)
+    /// @param patternPublicInputs Ignored (XIP-1 L2 closing proof, #39)
+    function abandonTrade(bytes32 tradeId, bytes32 patternProofHash, bytes calldata patternPublicInputs) external;
 
     /// @notice Get a settlement record
     /// @param tradeId The trade to query
