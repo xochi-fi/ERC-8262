@@ -214,7 +214,9 @@ Follow-ups:
 
 - The bump changes every VK, so the SDK, the issuer image and the testnet must
   move together.
-- Soak drills (#30 criterion 2) have not been run on v2.
+- Soak drills (#30 criterion 2) have not been run on v2 or v4. The v4 runbook
+  and script are ready (`docs/qualification/30-soak-v4.md`); only its dry run
+  has run.
 - Provider sets are trust-on-publish: any registered set passes, whoever signed
   (#50 O1).
 - Testnet runs with Timelock 0 and providers 2 and 3 on one host. Production

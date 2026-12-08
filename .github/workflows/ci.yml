@@ -246,6 +246,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # The qualification scripts import the pinned @xochi/sdk; @types/node comes from the
+      # xochi-sdk install (this repo's package.json does not change after the tag).
+      - name: Type-check qualification scripts
+        run: >-
+          npx tsc --noEmit --strict --target ES2022 --module ESNext --moduleResolution bundler
+          --allowImportingTsExtensions --skipLibCheck --typeRoots ../xochi-sdk/node_modules/@types
+          --types node scripts/*.ts scripts/lib/*.ts
+
       - name: Compile circuits
         run: cd circuits && nargo compile --workspace
 
