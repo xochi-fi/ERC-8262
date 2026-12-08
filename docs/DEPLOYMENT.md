@@ -100,12 +100,15 @@ hashes in the table above. The Oracle enforces the policy at submission
 
 Self-attested: 0x01-0x03; credential-attested: 0x04; provider-attested:
 0x07-0x09. 0x04-0x06 also need a registered root (0x05: none; 0x06: the demo
-root `0x0d1b...4192` on v2/84532 and on v4 on both chains).
+root `0x0d1b...4192` on v2/84532 and on v4 on both chains, which the OFAC root
+`0x121f...c72c` replaces on v4, pending registration: [v4: OFAC sanctions
+root](#v4-ofac-sanctions-root)).
 UAE stays compiled in; Xochi's launch scope is EU, UK, US and Singapore. v4
 enforces the same policy (the same `JurisdictionConfig`) with the same keys and
-provider sets, plus provider 4 (0x04 only), and 0x06 is live on v4 against a
-made-up demo list (`config/sanctions-demo-testnet.json`), not a real sanctions
-list; this section moves to v4 at the staging cutover.
+provider sets, plus provider 4 (0x04 only), and 0x06 on v4 checks the EVM
+addresses on OFAC's SDN list (pending registration; until then a made-up demo
+list, `config/sanctions-demo-testnet.json`); this section moves to v4 at the
+staging cutover.
 
 On the testnet all registered signer keys sit on one host under one operator
 (Xochi, on axol-io infrastructure), so it has one attestor: an M >= 2 proof
@@ -688,3 +691,50 @@ denial is checked against a proof's provider config and 0x04 carries none. To
 stop it, the REGISTRAR calls `setCredentialSigner(4, 0)` and
 `setProviderPublisher(4, 0)`, and the owner calls `revokeCredentialRoot` on its
 live roots; an unrevoked root otherwise stays provable for its 48 h TTL.
+
+#### v4: OFAC sanctions root
+
+Pending: not registered yet. Until the REGISTRAR runs the steps below, 0x06 on
+v4 accepts only the demo root `0x0d1b...4192`.
+
+[`deployments/sanctions/ofac-sdn-2026-12-08.json`](../deployments/sanctions/ofac-sdn-2026-12-08.json)
+holds the 127 EVM addresses on OFAC's SDN list (`sdn.xml` of 2026-12-08, sha256
+`cd4d46bc...5ac3c8`; every "Digital Currency Address" tag), checksummed,
+deduplicated and sorted, and their 0x06 root
+`0x121fcd229bbc97c8e16f7024c2bafd136d69f8e1758895611b38288e836ec72c` (set_id
+`0x4f4641435f53444e`, ASCII "OFAC_SDN"; salt 0; the demo list's tree format).
+`scripts/sanctions-tree.ts` builds it. A proof against it shows only that the
+submitter is not one of these addresses as of the list's date; OFAC does not list
+every address a sanctioned party controls. The demo's "sanctioned" wallet
+`0x30B4...804F` is not on the OFAC list, so it proves absence after the swap.
+
+On each chain, with `ORACLE=0x8d4C0fE05503Fb2e693bC315fe617BB675A10557` and the
+REGISTRAR keystore:
+
+```bash
+# 1. Build, then rebuild the root from the file's addresses
+LIST=deployments/sanctions/ofac-sdn-$(date -u +%F).json
+node scripts/sanctions-tree.ts build "$LIST"
+ROOT=$(node scripts/sanctions-tree.ts root "$LIST")
+# 2. Compare: true means the list is unchanged, so stop
+cast call "$ORACLE" "isValidMerkleRoot(uint8,bytes32)(bool)" 6 "$ROOT" --rpc-url <rpc>
+diff <(jq -r '.addresses[]' <previous list>) <(jq -r '.addresses[]' "$LIST")
+# 3. Register the new root
+cast send "$ORACLE" "registerMerkleRoot(uint8,bytes32)" 6 "$ROOT" --rpc-url <rpc> --account registrar
+# 4. Revoke the previous root (the first time, the demo root)
+cast send "$ORACLE" "revokeMerkleRoot(uint8,bytes32)" 6 \
+  0x0d1b56b510c3b32334215fde2853b6163a2cd07876cad25bc8df65a665244192 --rpc-url <rpc> --account registrar
+```
+
+Step 3 emits `MerkleRootRegistered(6, ROOT)` (topic0 `0x50675dc0...98679`,
+topics `[topic0, 6, ROOT]`) and step 4 `MerkleRootRevoked(6, previous root)`
+(topic0 `0xf3e2e228...50e20`). Then `isValidMerkleRoot` reads true for the new
+root and false for the old. Record the transactions here and drop "Pending".
+
+Refresh daily: a newly listed address still proves absence against the old root
+until it is revoked. Register first, then revoke at once. From the revoke, every
+0x06 submission against the old root reverts `InvalidMerkleRoot`, proofs already
+generated included (provers rebuild their witness from the new file with
+`node scripts/sanctions-tree.ts witness <list> <address>`). Attestations already
+recorded stay valid until they expire (`attestationTTL`, 24 h on v4) unless the
+GUARDIAN calls `invalidateAttestation`.
