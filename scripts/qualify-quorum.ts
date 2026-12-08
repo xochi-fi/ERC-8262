@@ -37,7 +37,7 @@
  *
  * Signer names the cases use: p1, p2, p3 (the registered keys), p1old (provider 1's
  * pre-rotation key, never registered on v2 or later), p2rot (a throwaway key this run registers
- * to provider 2, then to provider 4, and revokes; a `finally` revokes it whatever fails),
+ * to provider 2, then to provider 5 (UNREGISTERED_PROVIDER), and revokes; a `finally` revokes it whatever fails),
  * p2s/p3s (pinned to the other test chain). The alternate Oracle is `ALT_ORACLE` (the v2
  * Oracle, same address on both test chains, which registers the same signer keys), reached
  * by submitting proofs bound to the Oracle under test to it.
@@ -62,6 +62,7 @@ import {
   http,
   pad,
   toHex,
+  zeroAddress,
   type Abi,
   type Address,
   type Hex,
@@ -118,6 +119,8 @@ const DRIFT_PROVIDER_SET_HASH: Hex =
 /** BN254 scalar field order: a provider-set hash is a field element. */
 const FIELD_ORDER = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
 const US_FLOOR = 2;
+// No provider holds this id (provider 4 is registered on v4); asserted at startup.
+const UNREGISTERED_PROVIDER = 5;
 const SIGNALS = [25, 0, 0, 0, 0, 0, 0, 0];
 const WEIGHTS = [100, 0, 0, 0, 0, 0, 0, 0];
 
@@ -563,6 +566,18 @@ async function main(): Promise<void> {
       throw new Error(`rpc.${String(chain.chainId)} is not chain ${String(chain.chainId)}`);
   }
   const oracle = home.deployment.contracts.ERC8262Oracle;
+  for (const fn of ["getProviderPublisher", "getCredentialSigner"] as const) {
+    const held = (await home.client.readContract({
+      address: oracle,
+      abi: ABI,
+      functionName: fn,
+      args: [BigInt(UNREGISTERED_PROVIDER)],
+    })) as Address;
+    if (held !== zeroAddress)
+      throw new Error(
+        `${fn}(${String(UNREGISTERED_PROVIDER)}) is ${held}: section H needs a provider id no one holds`,
+      );
+  }
 
   const keystoreAddress = (name: string): Address => {
     const run = spawnSync(
@@ -1652,21 +1667,21 @@ async function main(): Promise<void> {
     // ---- H. signer outside the config's providers ---------------------------
 
     if (section("H")) {
-      // The config expands to providers 1-3; a key registered to provider 4 is valid in
-      // the registry but cannot sign under this config.
-      await registerRotationKey("S7", 4);
+      // The config expands to providers 1-3; a key registered to UNREGISTERED_PROVIDER is
+      // valid in the registry but cannot sign under this config.
+      await registerRotationKey("S7", UNREGISTERED_PROVIDER);
       await expectRevert(
         "H1",
         "provider",
-        "0x07 EU signed by a key registered to provider 4",
-        `SignerProviderNotInConfig(4, ${configHash0})`,
+        `0x07 EU signed by a key registered to provider ${String(UNREGISTERED_PROVIDER)}`,
+        `SignerProviderNotInConfig(${String(UNREGISTERED_PROVIDER)}, ${configHash0})`,
         await single("p2rot", EU, { raw: true }),
       );
       await expectRevert(
         "H2",
         "provider",
-        "0x09 {p2, provider-4 key} US",
-        `SignerProviderNotInConfig(4, ${configHash0})`,
+        `0x09 {p2, provider-${String(UNREGISTERED_PROVIDER)} key} US`,
+        `SignerProviderNotInConfig(${String(UNREGISTERED_PROVIDER)}, ${configHash0})`,
         await multi({ jurisdictionId: US, signers: ["p2", "p2rot"], raw: true }),
       );
       await revokeRotationKey("S8");

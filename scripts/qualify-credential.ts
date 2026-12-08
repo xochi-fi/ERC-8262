@@ -50,6 +50,7 @@ import {
   pad,
   toEventSelector,
   toHex,
+  zeroAddress,
   type Abi,
   type Address,
   type Hex,
@@ -83,6 +84,8 @@ const EU = 0;
 /** The v2 Oracle (same address on both test chains): another deployment on the same chain. */
 const ALT_ORACLE: Address = "0x88CC9cd6C5df1E83f1629052d4E6610E9A4D4a18";
 const MAX_PROOF_AGE = 3600n;
+// No provider holds this id (provider 4 is registered on v4); asserted at startup.
+const UNREGISTERED_PROVIDER = 5n;
 const CREDENTIAL_ROOT_TTL = 48n * 3600n;
 const ANVIL_PORT = 8599;
 
@@ -289,6 +292,18 @@ async function main(): Promise<void> {
   const holder = getAddress(cast(["wallet", "address", ...keystore]));
   if (holder === otherWallet) throw new Error("otherWallet must differ from the holder");
   log(`Oracle ${oracle} on ${String(HOME)}; holder ${holder}; issuer ${cfg.issuer}`);
+  for (const fn of ["getProviderPublisher", "getCredentialSigner"] as const) {
+    const held = (await home.readContract({
+      address: oracle,
+      abi: ABI,
+      functionName: fn,
+      args: [UNREGISTERED_PROVIDER],
+    })) as Address;
+    if (held !== zeroAddress)
+      throw new Error(
+        `${fn}(${UNREGISTERED_PROVIDER.toString()}) is ${held}: K8-K10 need a provider id no one holds`,
+      );
+  }
 
   const chainNow = async (client: PublicClient = home): Promise<bigint> =>
     (await client.getBlock({ blockTag: "latest" })).timestamp;
@@ -548,11 +563,11 @@ async function main(): Promise<void> {
     { at: ALT_ORACLE },
   );
   {
-    // A valid proof over a tree no one published: provider 4 has no publisher.
+    // A valid proof over a tree no one published: UNREGISTERED_PROVIDER has no publisher.
     bbApi ??= await Barretenberg.new();
     const tree = await CredentialTree.build(bbApi, [
       {
-        providerId: 4n,
+        providerId: UNREGISTERED_PROVIDER,
         submitter: holder,
         credentialType: credential.credentialType,
         credentialAttribute: credential.credentialAttribute,
@@ -560,21 +575,21 @@ async function main(): Promise<void> {
       },
     ]);
     const foreign = tree.issued(0);
-    const p4 = await prove(foreign);
+    const unregistered = await prove(foreign);
     await expectRevert(
       "K8",
       "unregistered provider",
-      `0x04 proof over an unpublished provider-4 tree (root ${foreign.credentialRoot})`,
+      `0x04 proof over an unpublished provider-${UNREGISTERED_PROVIDER.toString()} tree (root ${foreign.credentialRoot})`,
       `CredentialRootNotFound(${foreign.credentialRoot})`,
-      p4,
+      unregistered,
     );
     const words = hexToBytes(held.publicInputs);
-    words.set(hexToBytes(pad(toHex(4), { size: 32 })), 0);
+    words.set(hexToBytes(pad(toHex(UNREGISTERED_PROVIDER), { size: 32 })), 0);
     await expectRevert(
       "K9",
       "unregistered provider",
-      "held proof with provider_id set to 4 (provider 1's root)",
-      "CredentialRootProviderMismatch(1, 4)",
+      `held proof with provider_id set to ${UNREGISTERED_PROVIDER.toString()} (provider 1's root)`,
+      `CredentialRootProviderMismatch(1, ${UNREGISTERED_PROVIDER.toString()})`,
       held,
       { publicInputs: toHex(words), path: "crafted" },
     );
@@ -584,7 +599,7 @@ async function main(): Promise<void> {
         address: oracle,
         abi: ABI,
         functionName: "publishCredentialRoot",
-        args: [4n, foreign.credentialRoot, "q28", 0n, 0n, "0x"],
+        args: [UNREGISTERED_PROVIDER, foreign.credentialRoot, "q28", 0n, 0n, "0x"],
         account: holder,
       });
       publish = "success";
@@ -594,10 +609,13 @@ async function main(): Promise<void> {
     record({
       id: "K10",
       criterion: "unregistered provider",
-      title: "publishCredentialRoot for provider 4 (no publisher registered)",
-      expected: `NotProviderPublisher(4, ${holder})`,
+      title: `publishCredentialRoot for provider ${UNREGISTERED_PROVIDER.toString()} (no publisher registered)`,
+      expected: `NotProviderPublisher(${UNREGISTERED_PROVIDER.toString()}, ${holder})`,
       observed: `eth_call: ${publish}`,
-      outcome: publish === `NotProviderPublisher(4, ${holder})` ? "pass" : "FAIL",
+      outcome:
+        publish === `NotProviderPublisher(${UNREGISTERED_PROVIDER.toString()}, ${holder})`
+          ? "pass"
+          : "FAIL",
       path: "crafted",
     });
   }
