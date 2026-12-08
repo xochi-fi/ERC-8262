@@ -11,7 +11,8 @@ this directory is an interface.
 | `dry-run/<chainId>.json`          | `DryRun.s.sol` (fork simulation) | no (gitignored) | Preview of the file above      |
 | `credential-issuers/test-issuer.example.json` | hand-edited     | yes       | Issuance-file format for `scripts/credential-tree.ts` (test issuer, provider 1) |
 | `config/sanctions-demo-testnet.json` | hand-edited           | yes       | Made-up testnet NON_MEMBERSHIP (0x06) demo list for staging: leaves, root, v2's `registerMerkleRoot` tx (v4's are in `docs/DEPLOYMENT.md`, "v4"). Not a real sanctions list |
-| `config/sanctions-ofac-sdn-<date>.json` | `scripts/sanctions-tree.ts build` | yes | EVM addresses on OFAC's SDN list and their NON_MEMBERSHIP (0x06) root, with source URL, download time and sha256 (registration: `docs/DEPLOYMENT.md`, "v4: OFAC sanctions root") |
+| `config/sanctions-ofac-sdn-<publish date>-<sha256[:8]>.json` | `scripts/sanctions-tree.ts build` | yes | EVM addresses on OFAC's SDN list and their NON_MEMBERSHIP (0x06) root, with the source's URL, download time, ETag and sha256 (rotation: `docs/DEPLOYMENT.md`, "v4: OFAC sanctions root") |
+| `config/sanctions-registrations.json` | `scripts/sanctions-root.sh rotate` | yes | Each 0x06 root rotation per chain: root, list file, OFAC publish date and sha256, register and revoke transactions |
 
 Configured chains: `84532` (Base Sepolia), `11155111` (Ethereum Sepolia). A
 script run against any other chain reverts with

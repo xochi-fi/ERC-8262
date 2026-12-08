@@ -26,7 +26,8 @@
  * Prints { root, epoch, cid, credentials: [ { ...entry, index, merklePath } ] } (or writes out.json).
  */
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { Barretenberg } from "@aztec-foundation/bb.js";
 
 export const TREE_DEPTH = 20;
@@ -198,7 +199,7 @@ async function main(argv: string[]): Promise<void> {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] !== undefined && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {
   main(process.argv.slice(2)).catch((err: unknown) => {
     process.stderr.write(`credential-tree: ${err instanceof Error ? err.message : String(err)}\n`);
     process.exit(1);

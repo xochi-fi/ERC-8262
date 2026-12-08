@@ -12,12 +12,15 @@
   },
   "source": {
     "url": "https://www.treasury.gov/ofac/downloads/sdn.xml",
-    "downloadedAt": "2026-12-08T16:52:38Z",
+    "finalUrl": "https://wc2h-sls-prod-public-published.s3.us-gov-west-1.amazonaws.com/Published/467a26ae-4640-4a89-8324-11295e5fa056/2026-12-07/c56282b2-2d94-4f29-8d8e-4e7b7deca84e/SDN.XML",
+    "etag": "250b6214725e32954b7b2ab2aa76c69a",
     "lastModified": "Tue, 08 Dec 2026 14:01:54 GMT",
+    "downloadedAt": "2026-12-08T17:23:45Z",
     "sha256": "cd4d46bc9ffb5a989591ab870a7ffb2a76bab840d8d4d8e7a471a63a475ac3c8",
     "bytes": 29625625,
     "publishDate": "12/08/2026",
     "recordCount": 19600,
+    "digitalCurrencyEntries": 1082,
     "selection": "every <id> whose idType starts with \"Digital Currency Address - \" and whose idNumber is 0x + 40 hex; checksummed, deduplicated, sorted by value"
   },
   "countsByType": {
