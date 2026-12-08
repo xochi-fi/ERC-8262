@@ -10,7 +10,7 @@ this directory is an interface.
 | `<chainId>.json`                  | `RecordDeployment.s.sol`, from verified on-chain state | yes | Deployed addresses, roles, providers |
 | `dry-run/<chainId>.json`          | `DryRun.s.sol` (fork simulation) | no (gitignored) | Preview of the file above      |
 | `credential-issuers/test-issuer.example.json` | hand-edited     | yes       | Issuance-file format for `scripts/credential-tree.ts` (test issuer, provider 1) |
-| `config/sanctions-demo-testnet.json` | hand-edited           | yes       | Made-up testnet NON_MEMBERSHIP (0x06) demo list for staging: leaves, root, `registerMerkleRoot` txs. Not a real sanctions list |
+| `config/sanctions-demo-testnet.json` | hand-edited           | yes       | Made-up testnet NON_MEMBERSHIP (0x06) demo list for staging: leaves, root, v2's `registerMerkleRoot` tx (v4's are in `docs/DEPLOYMENT.md`, "v4"). Not a real sanctions list |
 
 Configured chains: `84532` (Base Sepolia), `11155111` (Ethereum Sepolia). A
 script run against any other chain reverts with
@@ -89,7 +89,11 @@ values are lowercase `0x` hex. A field is only ever added in a later schema
 version, never renamed or removed without bumping `schemaVersion`.
 
 The committed `84532.json` and `11155111.json` are schema version 2 and record
-the `erc8262-testnet-v2` Oracle. The `erc8262-testnet-v1` Oracle
+the `erc8262-testnet-v4` Oracle (`0x8d4C0fE05503Fb2e693bC315fe617BB675A10557`,
+deployed from `audit-candidate-1`, `9e62ca8`). The `erc8262-testnet-v2` Oracle
+(`0x88CC9cd6C5df1E83f1629052d4E6610E9A4D4a18`), which staging uses until its
+cutover, and the unrecorded v3 Oracle stay deployed; v2's files are in git
+history. The `erc8262-testnet-v1` Oracle
 (`0xC07a6Cb873135474674c3eFb4769573583558386`, schema 1, no provider-set
 registry) is still deployed but no longer recorded here; its files are in git
 history.
@@ -101,4 +105,5 @@ new one, so read the Oracle's `CredentialRootPublished` events (see
 The on-chain state is the source of truth: a consumer that needs certainty reads
 `ERC8262Oracle.providerConfigHash()`, `getProviderPublisher(id)`,
 `getCredentialSigner(id)` and `signerProvider(hash)` at the address above. The
-raw transactions are in `broadcast/{Deploy,Bootstrap,PublishCredentialRoot}.s.sol/<chainId>/`.
+raw transactions in `broadcast/{Deploy,Bootstrap,PublishCredentialRoot}.s.sol/<chainId>/`
+are v2's; v4's are listed by block range in `docs/DEPLOYMENT.md`, "v4".

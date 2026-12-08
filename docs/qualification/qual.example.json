@@ -1,0 +1,24 @@
+{
+  "_comment": "qualify-credential file: the qualify-quorum signers file's rpc and keystores, plus the issuer (serving the Oracle in deployments/<chainId>.json for QUAL_CHAIN), its 40-hex xochi-sdk commit, and either keystores.owner or a revoker. The revoker must be the root's provider publisher on the Oracle under test; its command sends revokeCredentialRoot and prints the transaction hash as its last line, with {chainId}, {oracle} and {root} substituted.",
+  "rpc": {
+    "84532": "https://sepolia.base.org",
+    "11155111": "https://sepolia.gateway.tenderly.co"
+  },
+  "keystores": {
+    "dir": "<keystore dir>",
+    "passwordFile": "<keystore password file>",
+    "submitter": "qualifier"
+  },
+  "issuer": "http://127.0.0.1:18090",
+  "issuerRef": "<40-hex xochi-sdk commit the issuer runs>",
+  "revoker": {
+    "address": "0x295549B486Ace7ca2DA74CAFc03A0D25245da9D3",
+    "command": [
+      "ssh",
+      "-o",
+      "BatchMode=yes",
+      "<user>@<testnet-host>",
+      "<remote command: cast send {oracle} 'revokeCredentialRoot(bytes32)' {root} on chain {chainId} from the publisher's keystore; prints the transaction hash>"
+    ]
+  }
+}

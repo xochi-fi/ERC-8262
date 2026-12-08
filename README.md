@@ -80,7 +80,7 @@ Repository layout, toolchain pinning, circuit workflow and generated verifiers: 
 
 ## Deployments
 
-Testnet v2 is live on Base Sepolia (`84532`) and Ethereum Sepolia (`11155111`). Addresses, roles and providers: [`deployments/<chainId>.json`](deployments/) ([schema](deployments/README.md)). Trust tier disclosure: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#trust-tier-disclosure-erc8262-testnet-v2). Deploy and bootstrap runbook: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Mainnet after audit.
+Testnet v4 (`audit-candidate-1`) is recorded in [`deployments/<chainId>.json`](deployments/) ([schema](deployments/README.md)) on Base Sepolia (`84532`) and Ethereum Sepolia (`11155111`); staging runs v2 until its cutover (disclosure: [v2](docs/DEPLOYMENT.md#trust-tier-disclosure-erc8262-testnet-v2)). Deploy and bootstrap runbook: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Mainnet after audit.
 
 ## Security
 
