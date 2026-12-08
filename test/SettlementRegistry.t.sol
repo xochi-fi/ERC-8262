@@ -1217,6 +1217,155 @@ contract SettlementRegistryTest is Test {
     }
 
     // -------------------------------------------------------------------------
+    // abandonTrade (XIP-1 L7, option b)
+    // -------------------------------------------------------------------------
+
+    /// @dev Registers a 2-leg trade for alice and records both legs.
+    function _registerTwoLegTrade(bytes32 tradeRef) internal returns (bytes32 tradeId, bytes32 p1, bytes32 p2) {
+        vm.prank(alice);
+        tradeId = registry.registerTrade(tradeRef, 0, 2);
+        p1 = _submitComplianceForAlice(0);
+        p2 = _submitComplianceForAlice(0);
+        vm.startPrank(alice);
+        registry.recordSubSettlement(tradeId, 0, p1);
+        registry.recordSubSettlement(tradeId, 1, p2);
+        vm.stopPrank();
+    }
+
+    /// @notice A revoked leg blocks finalize; the subject abandons without a proof, and the
+    ///         trade is resolved: abandoned, never finalized, and never marked lapsed.
+    function test_abandonTrade_revokedLeg_closesUnflagged() public {
+        (bytes32 tradeId,, bytes32 p2) = _registerTwoLegTrade(keccak256("trade-abandon-revoked"));
+        vm.prank(owner);
+        oracle.invalidateAttestation(p2);
+
+        (bytes32 patternProof, bytes memory patternInputs) = _submitPatternBoundTo(tradeId);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.AttestationRevoked.selector, p2));
+        registry.finalizeTrade(tradeId, patternProof, patternInputs);
+
+        vm.expectEmit(true, false, false, true);
+        emit ISettlementRegistry.TradeAbandonedUnprovable(tradeId, 2, 1);
+        vm.prank(alice);
+        registry.abandonTrade(tradeId, bytes32(0), "");
+
+        ISettlementRegistry.Settlement memory s = registry.getSettlement(tradeId);
+        assertTrue(s.abandoned);
+        assertFalse(s.finalized, "abandoned trade must not report finalized");
+        assertFalse(s.expired);
+        assertFalse(registry.isPatternProofUsed(patternProof), "proof-less abandon consumes no proof");
+
+        // Terminal: nothing can later mark it lapsed, finalize it or re-abandon it.
+        vm.warp(block.timestamp + 7 days + 1);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeAlreadyAbandoned.selector, tradeId));
+        registry.expireTrade(tradeId);
+        vm.startPrank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeAlreadyAbandoned.selector, tradeId));
+        registry.finalizeTrade(tradeId, patternProof, patternInputs);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeAlreadyAbandoned.selector, tradeId));
+        registry.abandonTrade(tradeId, bytes32(0), "");
+        vm.stopPrank();
+        assertFalse(registry.getSettlement(tradeId).expired);
+    }
+
+    /// @notice A part-paid trade whose only recorded leg is revoked can be abandoned after
+    ///         `expiresAt`; the proof arguments are ignored.
+    function test_abandonTrade_partialTrade_afterExpiry() public {
+        vm.prank(alice);
+        bytes32 tradeId = registry.registerTrade(keccak256("trade-abandon-partial"), 0, 3);
+        bytes32 p1 = _submitComplianceForAlice(0);
+        vm.prank(alice);
+        registry.recordSubSettlement(tradeId, 1, p1);
+
+        vm.prank(owner);
+        oracle.invalidateAttestation(p1);
+        vm.warp(block.timestamp + 7 days + 1);
+
+        vm.expectEmit(true, false, false, true);
+        emit ISettlementRegistry.TradeAbandonedUnprovable(tradeId, 1, 1);
+        vm.prank(alice);
+        registry.abandonTrade(tradeId, keccak256("ignored"), hex"01");
+        assertTrue(registry.getSettlement(tradeId).abandoned);
+    }
+
+    function test_recordSubSettlement_revert_tradeAbandoned() public {
+        vm.prank(alice);
+        bytes32 tradeId = registry.registerTrade(keccak256("trade-abandon-record"), 0, 3);
+        bytes32 p1 = _submitComplianceForAlice(0);
+        vm.prank(alice);
+        registry.recordSubSettlement(tradeId, 0, p1);
+        vm.prank(owner);
+        oracle.invalidateAttestation(p1);
+        vm.prank(alice);
+        registry.abandonTrade(tradeId, bytes32(0), "");
+
+        bytes32 p2 = _submitComplianceForAlice(0);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeAlreadyAbandoned.selector, tradeId));
+        registry.recordSubSettlement(tradeId, 1, p2);
+    }
+
+    /// @notice Without a revoked leg there is nothing to recover from: abandon is refused,
+    ///         with or without recorded legs and whatever proof arguments are passed.
+    function test_abandonTrade_revert_noRevokedLeg() public {
+        (bytes32 tradeId,,) = _registerTwoLegTrade(keccak256("trade-abandon-clean"));
+        (bytes32 patternProof, bytes memory patternInputs) = _submitPatternBoundTo(tradeId);
+
+        vm.startPrank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.NoRevokedLeg.selector, tradeId));
+        registry.abandonTrade(tradeId, bytes32(0), "");
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.NoRevokedLeg.selector, tradeId));
+        registry.abandonTrade(tradeId, patternProof, patternInputs);
+
+        bytes32 emptyTrade = registry.registerTrade(keccak256("trade-abandon-empty"), 0, 2);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.NoRevokedLeg.selector, emptyTrade));
+        registry.abandonTrade(emptyTrade, bytes32(0), "");
+        vm.stopPrank();
+
+        assertFalse(registry.getSettlement(tradeId).abandoned);
+    }
+
+    function test_abandonTrade_revert_notSubject() public {
+        (bytes32 tradeId,, bytes32 p2) = _registerTwoLegTrade(keccak256("trade-abandon-bob"));
+        vm.prank(owner);
+        oracle.invalidateAttestation(p2);
+
+        vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.NotTradeSubject.selector, bob, alice));
+        registry.abandonTrade(tradeId, bytes32(0), "");
+    }
+
+    function test_abandonTrade_revert_tradeNotFound() public {
+        bytes32 tradeId = keccak256("nonexistent");
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeNotFound.selector, tradeId));
+        registry.abandonTrade(tradeId, bytes32(0), "");
+    }
+
+    /// @notice A finalized trade stays finalized even if a leg is revoked afterwards.
+    function test_abandonTrade_revert_alreadyFinalized() public {
+        bytes32 tradeId = _setupAndFinalizeTradeForAlice();
+        bytes32 leg = registry.getSubSettlements(tradeId)[0].proofHash;
+        vm.prank(owner);
+        oracle.invalidateAttestation(leg);
+
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeAlreadyFinalized.selector, tradeId));
+        registry.abandonTrade(tradeId, bytes32(0), "");
+    }
+
+    function test_abandonTrade_revert_expired() public {
+        (bytes32 tradeId,, bytes32 p2) = _registerTwoLegTrade(keccak256("trade-abandon-expired"));
+        vm.prank(owner);
+        oracle.invalidateAttestation(p2);
+        vm.warp(block.timestamp + 7 days + 1);
+        registry.expireTrade(tradeId);
+
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeExpiredError.selector, tradeId));
+        registry.abandonTrade(tradeId, bytes32(0), "");
+    }
+
+    // -------------------------------------------------------------------------
     // getSettlement
     // -------------------------------------------------------------------------
 
