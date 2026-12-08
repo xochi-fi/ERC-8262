@@ -33,7 +33,7 @@
  */
 
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
@@ -41,8 +41,6 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { Noir } from "@noir-lang/noir_js";
 import { Barretenberg } from "@aztec-foundation/bb.js";
 import {
-  BaseError,
-  ContractFunctionRevertedError,
   createPublicClient,
   getAddress,
   hexToBytes,
@@ -51,7 +49,6 @@ import {
   toEventSelector,
   toHex,
   zeroAddress,
-  type Abi,
   type Address,
   type Hex,
   type PublicClient,
@@ -70,8 +67,8 @@ import { NodeCircuitLoader } from "@xochi/sdk/node";
 
 import { checkErcRef } from "./lib/erc-ref.ts";
 import { checkSdkCommit } from "./lib/sdk-commit.ts";
-
-type AbiError = Extract<Abi[number], { type: "error" }>;
+import { decodeRevert, loadAbi } from "./lib/abi.ts";
+import { cast } from "./lib/cast.ts";
 
 const REPO_ROOT = resolve(import.meta.dirname, "..");
 const TEST_CHAINS = [84532, 11155111] as const;
@@ -124,49 +121,7 @@ function record(result: CaseResult): void {
   );
 }
 
-function loadAbi(): Abi {
-  const oracle = JSON.parse(
-    readFileSync(resolve(REPO_ROOT, "out/ERC8262Oracle.sol/ERC8262Oracle.json"), "utf8"),
-  ) as { abi: Abi };
-  const seen = new Set(
-    oracle.abi.filter((item) => item.type === "error").map((item) => (item as AbiError).name),
-  );
-  const extra: AbiError[] = [];
-  for (const dir of readdirSync(resolve(REPO_ROOT, "out"))) {
-    if (!dir.endsWith(".sol")) continue;
-    for (const file of readdirSync(resolve(REPO_ROOT, "out", dir))) {
-      if (!file.endsWith(".json")) continue;
-      const { abi } = JSON.parse(readFileSync(resolve(REPO_ROOT, "out", dir, file), "utf8")) as {
-        abi?: Abi;
-      };
-      for (const item of abi ?? []) {
-        if (item.type === "error" && !seen.has(item.name)) {
-          seen.add(item.name);
-          extra.push(item);
-        }
-      }
-    }
-  }
-  return [...oracle.abi, ...extra];
-}
-
-const ABI = loadAbi();
-
-function decodeRevert(err: unknown): string {
-  if (err instanceof BaseError) {
-    const reverted = err.walk((e) => e instanceof ContractFunctionRevertedError);
-    if (reverted instanceof ContractFunctionRevertedError && reverted.data?.errorName) {
-      const args = (reverted.data.args ?? []).map((a) =>
-        typeof a === "bigint" ? a.toString() : String(a),
-      );
-      return `${reverted.data.errorName}(${args.join(", ")})`;
-    }
-    if (reverted instanceof ContractFunctionRevertedError) {
-      return `revert ${reverted.signature ?? reverted.reason ?? "(no data)"}`;
-    }
-  }
-  throw err;
-}
+const ABI = loadAbi("ERC8262Oracle");
 
 interface Held {
   proof: Hex;
@@ -194,17 +149,6 @@ async function simulate(
   } catch (err) {
     return decodeRevert(err);
   }
-}
-
-function cast(args: string[], input?: string): string {
-  const run = spawnSync("cast", args, {
-    encoding: "utf8",
-    input,
-    maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, MISE_QUIET: "1" },
-  });
-  if (run.status !== 0) throw new Error(`cast ${args[0] ?? ""} failed: ${run.stderr.slice(0, 500)}`);
-  return run.stdout.trim();
 }
 
 /** Run the configured revoker command; its last stdout line is the transaction hash. */

@@ -1,0 +1,300 @@
+{
+  "chainId": 84532,
+  "oracle": "0x8d4C0fE05503Fb2e693bC315fe617BB675A10557",
+  "router": "0xeD7Af3a201343feC15DBca96D974C8c5DC41ACD0",
+  "submitter": null,
+  "dryRun": true,
+  "aborted": false,
+  "ercRef": {
+    "commit": "92c4d79423b52575e15474b6f391668e6a471284",
+    "dirty": false,
+    "allowDirty": false
+  },
+  "xochiSdk": {
+    "commit": "152b2ddf966af71ad26f1074d4bb6efbaa713d22",
+    "ref": "152b2ddf966af71ad26f1074d4bb6efbaa713d22",
+    "overridden": false
+  },
+  "issuer": null,
+  "issuerRef": null,
+  "daemonRefs": {},
+  "sections": [
+    "X",
+    "S(read)",
+    "W(read)"
+  ],
+  "drillKeys": [],
+  "finishedAt": "2026-12-08T17:54:10.850Z",
+  "results": [
+    {
+      "id": "X0",
+      "criterion": "code",
+      "title": "deployed runtime (immutables masked) = this checkout's out/ = build-manifest.json, Oracle and router",
+      "expected": "ERC8262Oracle true true; ERC8262Verifier true true",
+      "observed": "ERC8262Oracle true true; ERC8262Verifier true true",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X1",
+      "criterion": "record",
+      "title": "Oracle.verifier() is the recorded router",
+      "expected": "0xeD7Af3a201343feC15DBca96D974C8c5DC41ACD0",
+      "observed": "0xeD7Af3a201343feC15DBca96D974C8c5DC41ACD0",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X2a",
+      "criterion": "roles",
+      "title": "Oracle.owner() and router.owner() are the recorded owner",
+      "expected": "0x6926DF278752D71CF3f67EcF1B85EeA74c758594 0x6926DF278752D71CF3f67EcF1B85EeA74c758594",
+      "observed": "0x6926DF278752D71CF3f67EcF1B85EeA74c758594 0x6926DF278752D71CF3f67EcF1B85EeA74c758594",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X2b",
+      "criterion": "roles",
+      "title": "GUARDIAN 0x29db3697c99Ece503fCA11efAe4DaE19AD37e297 on Oracle and router",
+      "expected": "true true",
+      "observed": "true true",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X2c",
+      "criterion": "roles",
+      "title": "CONFIG 0x2B1838c7de0dd09735e53fAc480ED86b0849a96D on Oracle and router",
+      "expected": "true true",
+      "observed": "true true",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X2d",
+      "criterion": "roles",
+      "title": "REGISTRAR 0xEbF3F26258a31Cde816bCFD730183DDBffB09Cd3 on the Oracle",
+      "expected": "true",
+      "observed": "true",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X3",
+      "criterion": "pause",
+      "title": "pause flags (global and types 1-9, Oracle and router)",
+      "expected": "none",
+      "observed": "none",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X4",
+      "criterion": "verifiers",
+      "title": "router verifiers = record, none pending or revoked (1:v1 2:v1 3:v1 4:v1 5:v1 6:v1 7:v1 8:v1 9:v1)",
+      "expected": "ok",
+      "observed": "ok",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X5",
+      "criterion": "registry",
+      "title": "config, provider sets, signer keys, credential signers, publishers = record",
+      "expected": "ok",
+      "observed": "ok",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X5d",
+      "criterion": "registry",
+      "title": "isProviderDenied for providers 1, 2, 3, 4, 5",
+      "expected": "none",
+      "observed": "none",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X6",
+      "criterion": "constants",
+      "title": "MAX_PROOF_AGE CREDENTIAL_ROOT_TTL attestationTTL VERIFIER_TIMELOCK REVOCATION_TIMELOCK",
+      "expected": "3600 172800 86400 86400 21600",
+      "observed": "3600 172800 86400 86400 21600",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X7a",
+      "criterion": "role mapping",
+      "title": "GUARDIAN Oracle.pause()",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X7b",
+      "criterion": "role mapping",
+      "title": "GUARDIAN Oracle.pauseProofType(1)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X7c",
+      "criterion": "role mapping",
+      "title": "GUARDIAN router.pause()",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X7d",
+      "criterion": "role mapping",
+      "title": "GUARDIAN router.pauseProofType(1)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X7e",
+      "criterion": "role mapping",
+      "title": "GUARDIAN router.revokeVerifierVersion(1, 1): the current version",
+      "expected": "CannotRevokeCurrentVersion(1)",
+      "observed": "eth_call: CannotRevokeCurrentVersion(1)",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X7f",
+      "criterion": "role mapping",
+      "title": "REGISTRAR setCredentialSigner(1, current)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X7g",
+      "criterion": "role mapping",
+      "title": "REGISTRAR setProviderPublisher(1, current)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X7h",
+      "criterion": "role mapping",
+      "title": "REGISTRAR registerSignerPubkeyHash(provider 1's key, 1)",
+      "expected": "AlreadyRegistered()",
+      "observed": "eth_call: AlreadyRegistered()",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X7i",
+      "criterion": "role mapping",
+      "title": "CONFIG updateAttestationTTL(24 h)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X7j",
+      "criterion": "role mapping",
+      "title": "CONFIG router.proposeVerifier(1, current, its codehash)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X7k",
+      "criterion": "role mapping",
+      "title": "REGISTRAR Oracle.pause() (wrong role)",
+      "expected": "NotRole(",
+      "observed": "eth_call: NotRole(0x8b5b16d04624687fcf0d0228f19993c9157c1ed07b41d8d430fd9100eb099fe8, 0xEbF3F26258a31Cde816bCFD730183DDBffB09Cd3)",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X7l",
+      "criterion": "role mapping",
+      "title": "GUARDIAN denyProvider(2)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X8",
+      "criterion": "gas",
+      "title": "role balances for sections PDKR at gas price 6000000 wei (x3)",
+      "expected": "every role holds what its transactions need",
+      "observed": "guardian 21 tx: need 56700000000000, have 46806933736339; registrar 12 tx: need 32400000000000, have 3073035506860267",
+      "outcome": "FAIL",
+      "path": "read"
+    },
+    {
+      "id": "X9",
+      "criterion": "drill keys",
+      "title": "signerProvider of the drill keys (none recorded)",
+      "expected": "none",
+      "observed": "none",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "S1",
+      "criterion": "stale proof",
+      "title": "28-v4 held 0x04 proof from 0x30B4dbC3264aeCdc6ccA4648f3C682412860804F at block 69152871 (root expiry check after 1796860305)",
+      "expected": "ProofTimestampStale(",
+      "observed": "eth_call: ProofTimestampStale(1796687511, 1796752443)",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "S2",
+      "criterion": "expired attestation",
+      "title": "28-v4 K1 attestation 0x119cc2269a5bb4ed5d49cc726c67523661ab69641246c88e488f0c74adb452ce (expiresAt 1796773910, block time 1796752443): isAttestationValid, isAttestationRevoked",
+      "expected": "true false",
+      "observed": "true false",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "S3",
+      "criterion": "expired credential root",
+      "title": "isValidCredentialRoot of 28-v4 root A 0x03ef4e3ebca55ba3df4747e70adde4227cbe32f05fbb981a79064db6180f8727 and revoked root B 0x1e731e06477107f5269792e409ee8821a7413aa6861784a27b494fe294540ec8, block time 1796752443",
+      "expected": "true false",
+      "observed": "true false",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "W1",
+      "criterion": "delayed",
+      "title": "28-v4 root A's publication (tx 0x2051006b6c6ee1dffd2f6559a9a9996f8dd7289617e4a5e96530565c49659cac) sent again by 0x295549B486Ace7ca2DA74CAFc03A0D25245da9D3, window 1796687443-1796689303",
+      "expected": "CredentialSignatureOutOfWindow(1796687443, 1796689303)",
+      "observed": "eth_call: CredentialSignatureOutOfWindow(1796687443, 1796689303)",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "W2",
+      "criterion": "duplicate",
+      "title": "28-v4 K1 submission 0xf13810bd5fdb3a9980b6536c874fe9207f57f507db6b1da79fe4b949a1f157ef sent again by 0x30B4dbC3264aeCdc6ccA4648f3C682412860804F (proof timestamp 1796687504)",
+      "expected": "ProofTimestampStale(",
+      "observed": "eth_call: ProofTimestampStale(1796687504, 1796752450)",
+      "outcome": "pass",
+      "path": "read"
+    }
+  ]
+}

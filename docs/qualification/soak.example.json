@@ -1,0 +1,62 @@
+{
+  "_comment": "soak-drills file (docs/qualification/30-soak-v4.md), for Base Sepolia (84532); Sepolia needs its own copy with every signer's chainId 11155111 and that chain's issuer and services (the script refuses a signer pinned to another chain). A dry run (SOAK_DRY_RUN=1) reads only `rpc`. Live sections: keystores.submitter (P D K R O W), keystores.guardian (P D K), keystores.registrar (K R), signers.p2 (K W: provider 2's registered key) and signers.p2new (K: a new provider-2 key, unregistered), issuer + issuerRef (R O W: a v4-bound issuer for provider 1 with 0x09 signal daemons 1-3), infra (O: each command exits 0 once the service is stopped or started). Every signer and the issuer must serve the v4 Oracle on QUAL_CHAIN.",
+  "rpc": {
+    "84532": "https://sepolia.base.org",
+    "11155111": "https://sepolia.gateway.tenderly.co"
+  },
+  "keystores": {
+    "dir": "<keystore dir>",
+    "passwordFile": "<keystore password file>",
+    "submitter": "soak",
+    "registrar": "registrar",
+    "guardian": "guardian"
+  },
+  "signers": {
+    "p2": {
+      "providerId": 2,
+      "chainId": 84532,
+      "oracle": "0x8d4C0fE05503Fb2e693bC315fe617BB675A10557",
+      "command": [
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "<user>@<testnet-host>",
+        "<remote command: docker exec -i <v4 provider-2 daemon> curl POST stdin to the daemon's {route} with its bearer key; prints the JSON response>"
+      ],
+      "daemonRef": "<40-hex xochi-sdk commit the daemon runs>"
+    },
+    "p2new": {
+      "providerId": 2,
+      "chainId": 84532,
+      "oracle": "0x8d4C0fE05503Fb2e693bC315fe617BB675A10557",
+      "command": [
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "<user>@<testnet-host>",
+        "<remote command: as p2, for the staging daemon on provider 2's new token key>"
+      ],
+      "daemonRef": "<40-hex xochi-sdk commit the daemon runs>"
+    }
+  },
+  "issuer": "https://<v4 issuer for QUAL_CHAIN>",
+  "issuerRef": "<40-hex xochi-sdk commit the issuer runs>",
+  "infra": {
+    "provider2": {
+      "stop": ["ssh", "<user>@<testnet-host>", "docker stop <v4 provider-2 daemon>"],
+      "start": ["ssh", "<user>@<testnet-host>", "docker start <v4 provider-2 daemon>"]
+    },
+    "provider3": {
+      "stop": ["ssh", "<user>@<testnet-host>", "docker stop <v4 provider-3 daemon>"],
+      "start": ["ssh", "<user>@<testnet-host>", "docker start <v4 provider-3 daemon>"]
+    },
+    "rootDaemon": {
+      "stop": ["ssh", "<user>@<testnet-host>", "docker stop <v4 provider-1 daemon (the issuer's signer)>"],
+      "start": ["ssh", "<user>@<testnet-host>", "<start the provider-1 daemon, then the issuer if it shares the daemon's network namespace>"]
+    },
+    "issuer": {
+      "stop": ["ssh", "<user>@<testnet-host>", "docker stop <v4 issuer>"],
+      "start": ["ssh", "<user>@<testnet-host>", "docker start <v4 issuer>"]
+    }
+  }
+}
