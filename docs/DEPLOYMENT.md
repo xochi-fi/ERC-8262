@@ -654,11 +654,11 @@ joins no provider set.
 
 Like providers 1-3, provider 4's credential signer is a SoftHSM-held key behind
 a hosted `@xochi/provider` signer daemon; its publisher is a Foundry encrypted
-keystore. Its issuer is built from a recorded xochi-sdk main commit, outside the
-audit pin (`.xochi-sdk-ref`, which providers 1-3 and qualification use); issuer
-build: xochi-sdk <commit> (recorded at go-live). It has no signals key: the one
-registered with it was revoked (below), and under the current config a
-provider-4 key could not satisfy 0x07-0x09 anyway (`SignerProviderNotInConfig`).
+keystore. Its issuer is built from a recorded xochi-sdk main commit: issuer
+build: xochi-sdk <commit> (recorded at go-live), outside the audit pin
+(`.xochi-sdk-ref`). It has no signals key: the one registered with it was
+revoked (below), and under the current config a provider-4 key could not satisfy
+0x07-0x09 anyway (`SignerProviderNotInConfig`).
 
 | Call (REGISTRAR `0xEbF3...9Cd3`) | Base Sepolia (84532) | Sepolia (11155111) |
 | ---- | -------------------- | ------------------ |
