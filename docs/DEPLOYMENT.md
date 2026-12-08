@@ -117,6 +117,8 @@ operator, so 0x04 credentials are the same single attestor. Provider 4 issues
 proof-of-personhood credentials, not KYC (see [v4: provider
 4](#v4-provider-4-2026-12-08)).
 
+v4 accepts a provider-signed bundle (0x07, 0x08, 0x09) more than once until its signed timestamp + `MAX_PROOF_AGE` (1 h): each proof of it is a new replay key, so a re-proof can refill a slot the GUARDIAN invalidated or back another settlement leg ([#75](https://github.com/xochi-fi/ERC-8262/issues/75), fix planned for audit-candidate-2); to cut a signer off, revoke its key as well.
+
 ### Funding and key use (v1)
 
 - **GUARDIAN and CONFIG are unfunded.** Neither has sent a transaction or holds

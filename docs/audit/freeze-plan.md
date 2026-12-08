@@ -215,8 +215,10 @@ Follow-ups:
 - The bump changes every VK, so the SDK, the issuer image and the testnet must
   move together.
 - Soak drills (#30 criterion 2) have not been run on v2 or v4. The v4 runbook
-  and script are ready (`docs/qualification/30-soak-v4.md`); only its dry run
-  has run.
+  and script are prepared (`docs/qualification/30-soak-v4.md`); only the dry
+  run has executed, so no live or fork section has run yet.
+- A provider-signed bundle can be proved and accepted more than once until its
+  signed timestamp + `MAX_PROOF_AGE` (#75, audit-candidate-2).
 - Provider sets are trust-on-publish: any registered set passes, whoever signed
   (#50 O1).
 - Testnet runs with Timelock 0 and providers 2 and 3 on one host. Production
@@ -224,3 +226,13 @@ Follow-ups:
 - v1 still maps provider 1's old key `0x0c627941...` (runbook step 6).
 - #30 is blocked on xochi-sdk#39/#40 and xochi#661. The audit firm is not
   chosen.
+
+## Pre-mainnet checklist
+
+- [ ] Run the provider-config rotation (soak C) and the verifier rollback and
+      version revocation (soak B) live, on a Timelock-governed deployment whose
+      role keys are funded: queue, wait out the HIGH/LOW delays and execute
+      through the Timelock, signing with the custody the deployment uses. The
+      testnet runs them on an anvil fork only, which proves the contract logic
+      on the deployed bytecode but not key custody, funding or the timelock
+      delays (`docs/qualification/30-soak-v4.md`, C and B).
