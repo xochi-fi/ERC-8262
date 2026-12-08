@@ -105,7 +105,13 @@ UAE stays compiled in; Xochi's launch scope is EU, UK, US and Singapore. v4
 enforces the same policy (the same `JurisdictionConfig`) with the same keys and
 provider sets, plus provider 4 (0x04 only), and 0x06 is live on v4 against a
 made-up demo list (`config/sanctions-demo-testnet.json`), not a real sanctions
-list; this section moves to v4 at the staging cutover.
+list. Pending registration ([v4: OFAC sanctions root](#v4-ofac-sanctions-root)),
+0x06 on v4 will show only that the submitter is not one of the EVM-format
+addresses on OFAC's SDN list at the operator's last refresh. It will not cover
+TRON or other non-EVM addresses, counterparties, funds received or non-OFAC
+lists, and its root is trusted on publish: the testnet operator (REGISTRAR)
+registers it and the Oracle cannot check it against OFAC. This section moves to
+v4 at the staging cutover.
 
 On the testnet all registered signer keys sit on one host under one operator
 (Xochi, on axol-io infrastructure), so it has one attestor: an M >= 2 proof
@@ -688,3 +694,103 @@ denial is checked against a proof's provider config and 0x04 carries none. To
 stop it, the REGISTRAR calls `setCredentialSigner(4, 0)` and
 `setProviderPublisher(4, 0)`, and the owner calls `revokeCredentialRoot` on its
 live roots; an unrevoked root otherwise stays provable for its 48 h TTL.
+
+#### v4: OFAC sanctions root
+
+Pending: not registered. Until the first rotation below, 0x06 on v4 accepts only
+the demo root `0x0d1b...4192`.
+
+[`deployments/config/sanctions-ofac-sdn-2026-12-08-cd4d46bc.json`](../deployments/config/sanctions-ofac-sdn-2026-12-08-cd4d46bc.json)
+holds 127 addresses: the 137 SDN entries whose idNumber is an EVM `0x` address,
+under any "Digital Currency Address" tag (ETH 124, USDT 8, USDC 2, ETC, ARB and
+BSC 1 each), checksummed, deduplicated and sorted. Source: `sdn.xml` published
+2026-12-08, sha256 `cd4d46bc...5ac3c8` (ETag and S3 object in the file). The
+other 945 digital currency entries (Bitcoin, TRON, Monero, ...) are out, TRON
+addresses included even where their 20-byte body is the same key's EVM address:
+OFAC lists those for TRON, and lists the `0x` form itself where it means it (one
+address here is listed both ways). Root
+`0x121fcd229bbc97c8e16f7024c2bafd136d69f8e1758895611b38288e836ec72c` (set_id
+`0x4f4641435f53444e`, ASCII "OFAC_SDN"; salt 0; the demo list's tree format).
+
+A proof against it shows only that the submitter is not one of these addresses
+as of that `sdn.xml`. It does not screen counterparties, funds received from
+listed addresses, unlisted addresses of a sanctioned party, or other lists (UN,
+EU, UK OFSI). The root is trusted on publish: the testnet operator's REGISTRAR
+registers it (no Timelock on v4) and the Oracle cannot check it against OFAC.
+Anyone holding that `sdn.xml` can check it with `node scripts/sanctions-tree.ts
+verify <list> <sdn.xml>`, and CI rebuilds every committed list's root from its
+addresses. The demo's "sanctioned" wallet `0x30B4...804F` is not on the OFAC
+list, so it proves absence after the swap.
+
+`scripts/sanctions-root.sh rotate <rpc> <list>` (REGISTRAR) stops before the
+next transaction at any failed check, and a rerun resumes:
+
+1. The list's root rebuilds from its addresses, and `main` serves the file byte
+   for byte (`PUBLISHED_BASE`): provers build witnesses only from the published
+   list, so a root nobody can fetch must never be the only live one.
+2. It reads every live 0x06 root: the roots live at this chain's last recorded
+   rotation plus every `MerkleRootRegistered` root since, each read back with
+   `isValidMerkleRoot`.
+3. Unless it is already live, it registers the root (`MerkleRootRegistered(6,
+   root)`, topic0 `0x50675dc0...98679`) and checks that it reads live.
+4. Only then does it revoke every other live root (`MerkleRootRevoked(6, old)`,
+   topic0 `0xf3e2e228...50e20`), checking that each reads revoked, and then that
+   the new root is the only live one.
+5. It appends the date, chain, root, list, publish date, sha256, transactions
+   and block to
+   [`sanctions-registrations.json`](../deployments/config/sanctions-registrations.json),
+   which maps each root to its OFAC publication.
+
+`scripts/sanctions-root.sh invalidate <rpc> <list>` (GUARDIAN; `--check` sends
+nothing) refuses unless the list's root is the only live root. It then calls
+`invalidateAttestation` on every live 0x06 attestation, in jurisdictions 0-4, of
+each address the list adds to the one rotated out before it (from the
+registrations log; the demo list the first time). It is idempotent.
+
+Both need Node 23.6+, `jq` and `cast`, the keystores in `REGISTRAR_KEYSTORE` /
+`REGISTRAR_PASSWORD_FILE` and `GUARDIAN_KEYSTORE` / `GUARDIAN_PASSWORD_FILE`, and
+an RPC per chain (`RPC_84532`, `RPC_11155111`) whose `eth_getLogs` takes
+`LOG_CHUNK` blocks (default 2000; the public Base Sepolia RPC takes 200).
+
+First rotation, on each chain, once this PR is on `main`:
+
+```bash
+LIST=deployments/config/sanctions-ofac-sdn-2026-12-08-cd4d46bc.json
+scripts/sanctions-root.sh rotate "$RPC" "$LIST"       # registers 0x121f...c72c, revokes the demo root
+scripts/sanctions-root.sh invalidate "$RPC" "$LIST"
+```
+
+Refresh: the temp-prompt bot runs this daily. A new list stops at `rotate`
+until it is merged to `main`; the next run then rotates it, and any half-finished
+rotation is resumed.
+
+```bash
+set -euo pipefail
+LIST=$(scripts/sanctions-root.sh latest)
+node scripts/sanctions-tree.ts download /tmp/sdn.xml
+if [ "$(jq -r .sha256 /tmp/sdn.xml.json)" != "$(jq -r .source.sha256 "$LIST")" ]; then
+  NEW=$(node scripts/sanctions-tree.ts build deployments/config /tmp/sdn.xml)
+  node scripts/sanctions-tree.ts verify "$NEW" /tmp/sdn.xml
+  diff <(jq -r '.addresses[]' "$LIST") <(jq -r '.addresses[]' "$NEW") || true
+  # Publish: open a PR adding $NEW and merge it (keep /tmp/sdn.xml with it so verify stays possible).
+  LIST=$NEW
+fi
+for RPC in "$RPC_84532" "$RPC_11155111"; do
+  scripts/sanctions-root.sh rotate "$RPC" "$LIST"
+  scripts/sanctions-root.sh invalidate "$RPC" "$LIST"
+done
+# Commit deployments/config/sanctions-registrations.json if rotate changed it.
+```
+
+`build` refuses an empty parse, an unrecognised address form and an existing
+file. From the revoke, every 0x06 submission against the old root reverts
+`InvalidMerkleRoot`, proofs already generated included. Provers rebuild their
+witness from the new list with `node scripts/sanctions-tree.ts witness <list>
+<address>`.
+
+Exposure window: an address OFAC lists at time T proves absence against the old
+root until the revoke, and an attestation it records before then stays valid for
+`attestationTTL` (24 h on v4). The daily refresh bounds the first window to a day
+plus the merge. `invalidate` closes the second, but only for consumers that
+re-read `isAttestationValid`: a consumer that caches the attestation keeps it
+(reported for `XochiLedger.recordEligibility`, which caches `expiresAt`).

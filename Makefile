@@ -83,6 +83,7 @@ parity-check: ## Verify circuit <-> Solidity public-input arity parity (audit F-
 test-scripts: ## Test the publish script and its helpers with stub cast/forge/curl (no chain needed)
 	./scripts/test-cast-uint.sh
 	./scripts/test-publish-credential-root.sh
+	./scripts/test-sanctions-root.sh
 
 fixtures: check-toolchain ## Generate proof fixtures for all circuits, then run the size gate
 	./scripts/generate-fixtures.sh
