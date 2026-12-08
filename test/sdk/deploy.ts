@@ -222,11 +222,13 @@ export async function deployContracts(): Promise<DeployedContracts> {
     functionName: "registerMerkleRoot",
     args: [PROOF_TYPES.MEMBERSHIP, FIXTURE_HASHES.TIER_MERKLE_ROOT],
   });
+  // EU (0): the PATTERN fixture's threshold, and the one SettlementRegistry copies onto EU trades.
   await walletClient.writeContract({
     address: oracleAddress,
     abi: oracleArtifact.abi,
     functionName: "registerReportingThreshold",
     args: [
+      0,
       `0x${FIXTURE_HASHES.REPORTING_THRESHOLD.toString(16).padStart(64, "0")}` as Hex,
     ],
   });

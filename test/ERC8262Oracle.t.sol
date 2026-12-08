@@ -1916,7 +1916,7 @@ contract ERC8262OracleTest is OracleTestBase {
     function test_registerReportingThreshold_revert_notOwner() public {
         vm.prank(alice);
         vm.expectPartialRevert(AccessControl.NotRole.selector);
-        oracle.registerReportingThreshold(bytes32(uint256(20000)));
+        oracle.registerReportingThreshold(0, bytes32(uint256(20000)));
     }
 
     function test_revokeReportingThreshold() public {
@@ -1924,6 +1924,22 @@ contract ERC8262OracleTest is OracleTestBase {
         vm.prank(owner);
         oracle.revokeReportingThreshold(threshold);
         assertFalse(oracle.isValidReportingThreshold(threshold));
+        // The jurisdiction keeps pointing at it; registries refuse new trades on a revoked value.
+        assertEq(oracle.jurisdictionReportingThreshold(0), threshold);
+    }
+
+    /// @notice A new value joins the PATTERN set and becomes the jurisdiction's threshold.
+    function test_registerReportingThreshold_setsJurisdiction() public {
+        bytes32 threshold = bytes32(uint256(20000));
+        vm.expectEmit(true, false, false, true, address(oracle));
+        emit IERC8262Oracle.ReportingThresholdRegistered(threshold);
+        vm.expectEmit(true, false, false, true, address(oracle));
+        emit ERC8262Oracle.JurisdictionReportingThresholdSet(1, threshold);
+        vm.prank(owner);
+        oracle.registerReportingThreshold(1, threshold);
+        assertTrue(oracle.isValidReportingThreshold(threshold));
+        assertEq(oracle.jurisdictionReportingThreshold(1), threshold);
+        assertEq(oracle.jurisdictionReportingThreshold(0), bytes32(uint256(10000)));
     }
 
     // -------------------------------------------------------------------------
@@ -2394,11 +2410,19 @@ contract ERC8262OracleTest is OracleTestBase {
         oracle.revokeMerkleRoot(ProofTypes.MEMBERSHIP, bytes32(uint256(0xdead)));
     }
 
-    function test_registerReportingThreshold_revert_alreadyRegistered() public {
-        // 10000 already registered in setUp
+    /// @notice Jurisdictions may share a value: registering one already in the set only moves
+    ///         the jurisdiction to it (one event), instead of reverting `AlreadyRegistered`.
+    function test_registerReportingThreshold_sharedValue() public {
+        // 10000 already registered for jurisdiction 0 in setUp
+        bytes32 threshold = bytes32(uint256(10000));
+        vm.recordLogs();
         vm.prank(owner);
-        vm.expectRevert(ERC8262Oracle.AlreadyRegistered.selector);
-        oracle.registerReportingThreshold(bytes32(uint256(10000)));
+        oracle.registerReportingThreshold(2, threshold);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        assertEq(logs.length, 1);
+        assertEq(logs[0].topics[0], ERC8262Oracle.JurisdictionReportingThresholdSet.selector);
+        assertEq(oracle.jurisdictionReportingThreshold(2), threshold);
+        assertEq(oracle.jurisdictionReportingThreshold(0), threshold);
     }
 
     function test_revokeReportingThreshold_revert_notRegistered() public {

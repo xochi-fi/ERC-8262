@@ -9,7 +9,15 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { createPublicClient, createWalletClient, http, zeroHash, type Hex } from "viem";
+import {
+  createPublicClient,
+  createWalletClient,
+  encodeAbiParameters,
+  http,
+  keccak256,
+  zeroHash,
+  type Hex,
+} from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { foundry } from "viem/chains";
 import {
@@ -61,6 +69,13 @@ async function computeProofHash(proof: Hex, proofType: number): Promise<Hex> {
     args: [proof, proofType],
   })) as Hex;
 }
+
+// SettlementRegistry keys trades per subject: tradeId = keccak256(abi.encode(subject, tradeRef))
+// (ERC-8262#38). The SDK's planSplit id is the caller's tradeRef.
+function tradeIdOf(subject: Hex, tradeRef: Hex): Hex {
+  return keccak256(encodeAbiParameters([{ type: "address" }, { type: "bytes32" }], [subject, tradeRef]));
+}
+
 beforeAll(async () => {
   await startAnvil();
   contracts = await deployContracts();
@@ -116,7 +131,7 @@ describe("settlement splitting E2E", () => {
     expect(batchResult.proofs).toHaveLength(3);
     expect(batchResult.tradeId).toBe(plan.tradeId);
 
-    // Step 3: Register the trade on-chain
+    // Step 3: Register the trade on-chain (plan.tradeId is the tradeRef)
     const registerTx = await registry.registerTrade(
       plan.tradeId,
       EU,
@@ -124,9 +139,10 @@ describe("settlement splitting E2E", () => {
     );
     await publicClient.waitForTransactionReceipt({ hash: registerTx });
     expect(registerTx).toMatch(/^0x/);
+    const tradeId = tradeIdOf(alice.address, plan.tradeId);
 
     // Verify settlement was created
-    const settlement = await registry.getSettlement(plan.tradeId);
+    const settlement = await registry.getSettlement(tradeId);
     expect(settlement.subject.toLowerCase()).toBe(alice.address.toLowerCase());
     expect(Number(settlement.subTradeCount)).toBe(3);
     expect(Number(settlement.settledCount)).toBe(0);
@@ -150,15 +166,15 @@ describe("settlement splitting E2E", () => {
       proofHashes.push(proofHash);
 
       // Record in Registry and wait
-      const recordTx = await registry.recordSubSettlement(plan.tradeId, index, proofHash);
+      const recordTx = await registry.recordSubSettlement(tradeId, index, proofHash);
       await publicClient.waitForTransactionReceipt({ hash: recordTx });
     }
 
     // Verify all sub-settlements recorded
-    const midSettlement = await registry.getSettlement(plan.tradeId);
+    const midSettlement = await registry.getSettlement(tradeId);
     expect(Number(midSettlement.settledCount)).toBe(3);
 
-    const subs = await registry.getSubSettlements(plan.tradeId);
+    const subs = await registry.getSubSettlements(tradeId);
     expect(subs.length).toBe(3);
 
     // Step 5: Generate pattern proof using fixture data from circuits/pattern/Prover.toml.
@@ -166,10 +182,10 @@ describe("settlement splitting E2E", () => {
     // We use the circuit's own test fixture for a known-good input set. The proof must
     // commit to this trade's settlement root (audit H-1), which only exists once every
     // sub-settlement is recorded, so it is generated after Step 4.
-    const settlementRoot = await registry.computeSettlementRoot(plan.tradeId);
-    // Proof timestamp (ERC-8262#25): finalizeTrade requires it >= the trade's createdAt,
-    // and the Oracle rejects future timestamps. The latest block (the last leg's record
-    // tx) satisfies both: it post-dates registerTrade and precedes the submission block.
+    const settlementRoot = await registry.computeSettlementRoot(tradeId);
+    // Proof timestamp (ERC-8262#25, #38): finalizeTrade requires it >= the last leg's record
+    // time, and the Oracle rejects future timestamps. The latest block (the last leg's record
+    // tx) satisfies both. Its 24h time_window reaches back to registration, as finalize requires.
     const patternTimestamp = (await publicClient.getBlock()).timestamp;
     const patternResult = await prover.provePattern({
       amounts: [500, 1200, 3000, 7500],
@@ -203,7 +219,7 @@ describe("settlement splitting E2E", () => {
     // Audit H-2: pass the original publicInputs bytes so the registry can verify
     // hash equality against attestation.publicInputsHash AND analysis_type==1.
     const finalizeTx = await registry.finalizeTrade(
-      plan.tradeId,
+      tradeId,
       patternProofHash,
       patternResult.publicInputsHex,
     );
@@ -211,7 +227,7 @@ describe("settlement splitting E2E", () => {
     expect(finalizeTx).toMatch(/^0x/);
 
     // Verify finalized state
-    const finalSettlement = await registry.getSettlement(plan.tradeId);
+    const finalSettlement = await registry.getSettlement(tradeId);
     expect(finalSettlement.finalized).toBe(true);
     expect(Number(finalSettlement.settledCount)).toBe(3);
   }, 180_000);
@@ -234,6 +250,7 @@ describe("settlement splitting E2E", () => {
 
     const regTx = await registry.registerTrade(plan.tradeId, EU, 2);
     await publicClient.waitForTransactionReceipt({ hash: regTx });
+    const tradeId = tradeIdOf(alice.address, plan.tradeId);
 
     for (const { index, proofResult } of batchResult.proofs) {
       const tx = await oracle.submitCompliance({
@@ -246,7 +263,7 @@ describe("settlement splitting E2E", () => {
       await publicClient.waitForTransactionReceipt({ hash: tx });
 
       const proofHash = await computeProofHash(proofResult.proofHex, PROOF_TYPES.COMPLIANCE);
-      const recTx = await registry.recordSubSettlement(plan.tradeId, index, proofHash);
+      const recTx = await registry.recordSubSettlement(tradeId, index, proofHash);
       await publicClient.waitForTransactionReceipt({ hash: recTx });
     }
 
@@ -261,7 +278,7 @@ describe("settlement splitting E2E", () => {
     // so an AttestationNotFound (wrong hash derivation, #34) cannot pass this test.
     await expect(
       registry.finalizeTrade(
-        plan.tradeId,
+        tradeId,
         complianceProofHash,
         batchResult.proofs[0].proofResult.publicInputsHex,
       ),

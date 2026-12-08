@@ -57,7 +57,7 @@ contract GasBenchmarkTest is Test {
         }
         oracle.registerMerkleRoot(ProofTypes.MEMBERSHIP, FIXTURE_MEMBERSHIP_ROOT);
         oracle.registerMerkleRoot(ProofTypes.NON_MEMBERSHIP, FIXTURE_NON_MEMBERSHIP_ROOT);
-        oracle.registerReportingThreshold(bytes32(uint256(10000)));
+        oracle.registerReportingThreshold(0, bytes32(uint256(10000)));
         oracle.registerProviderSetHash(FIXTURE_CONFIG_HASH, FIXTURE_PROVIDER_SET_HASH);
         // ATTESTATION fixtures use the per-provider credentials tree (post C-1 redesign).
         // Two-key separation: publisher EOA for tx submission; separate signer for content auth.

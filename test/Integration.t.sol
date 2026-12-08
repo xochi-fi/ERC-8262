@@ -143,7 +143,7 @@ contract IntegrationTest is Test {
         oracle.registerMerkleRoot(ProofTypes.NON_MEMBERSHIP, FIXTURE_NON_MEMBERSHIP_ROOT);
 
         // Register reporting threshold needed by pattern fixture (10000)
-        oracle.registerReportingThreshold(bytes32(uint256(10000)));
+        oracle.registerReportingThreshold(0, bytes32(uint256(10000)));
 
         // The single-provider fixtures (0x01, 0x02, 0x07, 0x08) carry provider 1 alone at
         // weight 100; the 0x09 fixture carries the config's canonical {1, 2, 3} set. Both are

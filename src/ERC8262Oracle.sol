@@ -69,6 +69,12 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
     ///      by ensuring the reporting_threshold in a PATTERN proof matches a registered value.
     mapping(bytes32 threshold => bool valid) internal _validReportingThresholds;
 
+    /// @notice Reporting threshold per jurisdiction for split trades (XIP-1), set by
+    ///         `registerReportingThreshold`. A settlement registry copies it onto a trade at
+    ///         registration and requires the PATTERN proof that finalizes the trade to use it;
+    ///         0 = never set, no split trades in that jurisdiction.
+    mapping(uint8 jurisdictionId => bytes32 threshold) public jurisdictionReportingThreshold;
+
     /// @notice Per-proof-type pause state for surgical incident response
     mapping(uint8 proofType => bool isPaused) internal _proofTypePaused;
 
@@ -241,6 +247,7 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
     event SignerPubkeyHashRevoked(bytes32 indexed signerPubkeyHash);
     event ProviderSetHashRegistered(bytes32 indexed configHash, bytes32 indexed providerSetHash);
     event ProviderSetHashRevoked(bytes32 indexed configHash, bytes32 indexed providerSetHash);
+    event JurisdictionReportingThresholdSet(uint8 indexed jurisdictionId, bytes32 threshold);
 
     /// @notice Maximum number of entries in the config history array
     uint256 public constant MAX_CONFIG_HISTORY = 256;
@@ -1035,14 +1042,28 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
         }
     }
 
-    /// @notice Register a reporting threshold for PATTERN (anti-structuring) proofs
+    /// @notice Register a reporting threshold for PATTERN (anti-structuring) proofs and make it
+    ///         `jurisdictionId`'s threshold for split trades (`jurisdictionReportingThreshold`)
+    /// @dev Idempotent for the shared set: several jurisdictions may use one value, and
+    ///      re-registering a value only moves the jurisdiction to it. Not in the Timelock's LOW
+    ///      tier: raising a jurisdiction's value weakens anti-structuring for its new trades,
+    ///      so it takes the 24h default, like signer keys. Trades registered earlier keep the
+    ///      value copied at registration.
+    /// @param jurisdictionId The jurisdiction whose split trades use this threshold
     /// @param threshold The threshold value (as bytes32-encoded u64)
-    function registerReportingThreshold(bytes32 threshold) external onlyRole(REGISTRAR_ROLE) {
-        _addBoolEntry(_validReportingThresholds, threshold);
-        emit ReportingThresholdRegistered(threshold);
+    function registerReportingThreshold(uint8 jurisdictionId, bytes32 threshold) external onlyRole(REGISTRAR_ROLE) {
+        if (!_validReportingThresholds[threshold]) {
+            _validReportingThresholds[threshold] = true;
+            emit ReportingThresholdRegistered(threshold);
+        }
+        jurisdictionReportingThreshold[jurisdictionId] = threshold;
+        emit JurisdictionReportingThresholdSet(jurisdictionId, threshold);
     }
 
     /// @notice Revoke a reporting threshold
+    /// @dev Jurisdictions keep pointing at it: no new split trade registers there and the
+    ///      Oracle rejects PATTERN proofs using it, so their open trades cannot finalize until
+    ///      it is registered again.
     /// @param threshold The threshold to revoke
     function revokeReportingThreshold(bytes32 threshold) external onlyRole(REGISTRAR_ROLE) {
         _removeBoolEntry(_validReportingThresholds, threshold);
