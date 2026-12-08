@@ -504,6 +504,18 @@ Bump `deploySalt` in both configs, re-run 1-5, and bump consumers to the new
 router's bytecode is unchanged, so under the old salt its CREATE2 address is
 already taken.
 
+The Oracle links the external library `OracleValidation` (its per-proof-type input
+validators), as each generated verifier links `RelationsLib` and `ZKTranscriptLib`.
+Deploy needs no extra step: forge deploys every linked library through the
+deterministic CREATE2 deployer under `create2_library_salt` (pinned to zero in
+`foundry.toml`, independent of `deploySalt`) unless code is already at that
+address, and links the Oracle's initcode to it. The library address therefore
+depends only on its bytecode, and the Oracle's CREATE2 address covers it.
+`Deploy` logs the library address and its post-conditions require code there;
+`RecordDeployment` requires code at the Oracle's predicted address (whose
+initcode embeds the library address) and at the library. The address file does
+not list libraries. Verify the library's source like the verifier libraries.
+
 ### A public-input layout change requires a full redeploy
 
 `ProofTypes.expectedPublicInputCount` is an `internal` library function inlined
