@@ -1,1 +1,42 @@
-[]
+[
+  {
+    "date": "2026-12-08T18:10:49Z",
+    "chainId": 84532,
+    "oracle": "0x8d4C0fE05503Fb2e693bC315fe617BB675A10557",
+    "root": "0x121fcd229bbc97c8e16f7024c2bafd136d69f8e1758895611b38288e836ec72c",
+    "list": "deployments/config/sanctions-ofac-sdn-2026-12-08-cd4d46bc.json",
+    "publishDate": "12/08/2026",
+    "sha256": "cd4d46bc9ffb5a989591ab870a7ffb2a76bab840d8d4d8e7a471a63a475ac3c8",
+    "registerTx": "0xf4ed0d4d5c69e78c658a4634bf447ec8e112e3c55fc8438fe64578c81e410a76",
+    "revoked": [
+      {
+        "root": "0x0d1b56b510c3b32334215fde2853b6163a2cd07876cad25bc8df65a665244192",
+        "tx": "0x3278fa1e22adcde04686d596279058ae5e4e634b5176dd70ace6f06bc634daf9"
+      }
+    ],
+    "block": 69157906,
+    "live": [
+      "0x121fcd229bbc97c8e16f7024c2bafd136d69f8e1758895611b38288e836ec72c"
+    ]
+  },
+  {
+    "date": "2026-12-08T18:11:19Z",
+    "chainId": 11155111,
+    "oracle": "0x8d4C0fE05503Fb2e693bC315fe617BB675A10557",
+    "root": "0x121fcd229bbc97c8e16f7024c2bafd136d69f8e1758895611b38288e836ec72c",
+    "list": "deployments/config/sanctions-ofac-sdn-2026-12-08-cd4d46bc.json",
+    "publishDate": "12/08/2026",
+    "sha256": "cd4d46bc9ffb5a989591ab870a7ffb2a76bab840d8d4d8e7a471a63a475ac3c8",
+    "registerTx": "0x24e624a8cb2ba058fa2b9689ac5e667620adbc649cec0f8fd58c10cfa25dc154",
+    "revoked": [
+      {
+        "root": "0x0d1b56b510c3b32334215fde2853b6163a2cd07876cad25bc8df65a665244192",
+        "tx": "0x489265d5f65c3cab3ab2c577b9b2557f92ff37dab2cd270f359e1f08aa2bc554"
+      }
+    ],
+    "block": 12297022,
+    "live": [
+      "0x121fcd229bbc97c8e16f7024c2bafd136d69f8e1758895611b38288e836ec72c"
+    ]
+  }
+]
