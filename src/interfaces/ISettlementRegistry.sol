@@ -8,10 +8,12 @@ import {IERC8262Oracle} from "./IERC8262Oracle.sol";
 ///         attestation in the ERC-8262 Oracle before the trade can be finalized
 interface ISettlementRegistry {
     /// @notice A registered trade awaiting sub-settlement completion
-    /// @dev pending -> finalized (`finalizeTrade`) or pending -> expired (`expireTrade`);
-    ///      terminal flags are mutually exclusive.
+    /// @dev pending -> finalized (`finalizeTrade`), pending -> expired (`expireTrade`) or
+    ///      pending -> abandoned (`abandonTrade`); terminal flags are mutually exclusive. Fields
+    ///      added for XIP-1 are appended so the ABI tuple keeps its earlier prefix (and they pack
+    ///      into the flags' slot).
     struct Settlement {
-        bytes32 tradeId;
+        bytes32 tradeId; // computeTradeId(subject, tradeRef)
         address subject; // address that registered the trade
         uint8 jurisdictionId;
         uint8 subTradeCount; // total sub-trades expected
@@ -20,6 +22,9 @@ interface ISettlementRegistry {
         uint256 expiresAt;
         bool finalized; // true only after a successful finalizeTrade
         bool expired; // true only after expireTrade closed the trade unfinalized
+        uint64 lastSettledAt; // block.timestamp of the latest recordSubSettlement (0 before any)
+        uint64 reportingThreshold; // the Oracle's jurisdiction threshold, copied at registration
+        bool abandoned; // true only after abandonTrade closed the trade unfinalized
     }
 
     /// @notice A single sub-settlement linked to a compliance proof
@@ -34,6 +39,7 @@ interface ISettlementRegistry {
     // -------------------------------------------------------------------------
 
     /// @notice Emitted when a new trade is registered
+    /// @param tradeId `computeTradeId(subject, tradeRef)`
     event TradeRegistered(
         bytes32 indexed tradeId, address indexed subject, uint8 indexed jurisdictionId, uint8 subTradeCount
     );
@@ -46,6 +52,12 @@ interface ISettlementRegistry {
 
     /// @notice Emitted when a trade expires without finalization
     event TradeExpired(bytes32 indexed tradeId, uint256 timestamp);
+
+    /// @notice Emitted when the subject closes a trade without a PATTERN proof because
+    ///         governance blocks closing it (XIP-1 L7)
+    /// @param settledCount Legs recorded when the trade was abandoned
+    /// @param cause 1: a recorded leg is revoked (`isAttestationRevoked`)
+    event TradeAbandonedUnprovable(bytes32 indexed tradeId, uint8 settledCount, uint8 cause);
 
     // -------------------------------------------------------------------------
     // Errors
@@ -67,6 +79,11 @@ interface ISettlementRegistry {
     error InvalidSubTradeCount(uint8 count);
     error PatternPublicInputsMismatch(bytes32 expected, bytes32 actual);
     error PatternAnalysisTypeMismatch(uint256 expected, uint256 actual);
+    /// @notice The Oracle has no usable reporting threshold for this jurisdiction
+    ///         (`jurisdictionReportingThreshold` unset, revoked, or wider than u64).
+    error UnsupportedJurisdiction(uint8 jurisdictionId);
+    /// @notice The PATTERN proof's `reporting_threshold` is not the one copied onto the trade.
+    error ReportingThresholdMismatch(uint256 expected, uint256 actual);
     /// @notice Raised when the pattern proof's `settlement_root` public input does
     ///         not match the keccak commitment over this trade's recorded
     ///         sub-settlement proof hashes (audit H-1).
@@ -83,40 +100,64 @@ interface ISettlementRegistry {
     error NonComplianceProofType(bytes32 proofHash, uint8 proofType);
     /// @notice Leg attestation is past its oracle `expiresAt`.
     error AttestationExpired(bytes32 proofHash, uint256 expiresAt);
+    /// @notice A leg or PATTERN attestation was invalidated or its verifier version revoked
+    ///         (`ERC8262Oracle.isAttestationRevoked`), at record or at finalize time.
     error AttestationRevoked(bytes32 proofHash);
     /// @notice Leg attestation was recorded (Oracle submission time) before the trade was registered.
     error AttestationPredatesTrade(bytes32 proofHash, uint256 attestedAt, uint256 tradeCreatedAt);
-    /// @notice The PATTERN proof's own `timestamp` public input predates trade registration.
+    /// @notice The PATTERN proof's own `timestamp` public input predates the last recorded leg.
     /// @dev `proofTimestamp` is public input 7, not the Oracle attestation time, which may be later.
-    error PatternProofPredatesTrade(bytes32 proofHash, uint256 proofTimestamp, uint256 tradeCreatedAt);
-    /// @notice Proof hash already backs another leg of this trade.
+    error PatternProofPredatesLastLeg(bytes32 proofHash, uint256 proofTimestamp, uint256 lastSettledAt);
+    /// @notice The PATTERN proof's `time_window` does not reach back from its `timestamp` to
+    ///         trade registration, so the analysed range misses legs.
+    error PatternWindowTooShort(bytes32 proofHash, uint256 timeWindow, uint256 requiredWindow);
+    /// @notice Proof hash already backs a leg of `tradeId` (this trade or another one).
     error DuplicateSubSettlementProof(bytes32 tradeId, bytes32 proofHash);
+    /// @notice The trade was closed by `abandonTrade`.
+    error TradeAlreadyAbandoned(bytes32 tradeId);
+    /// @notice `abandonTrade` without a proof needs a recorded leg that is revoked.
+    error NoRevokedLeg(bytes32 tradeId);
 
     // -------------------------------------------------------------------------
     // Functions
     // -------------------------------------------------------------------------
 
     /// @notice Register a new multi-leg trade for settlement tracking
-    /// @param tradeId Unique identifier for the trade
+    /// @dev The trade is keyed by `computeTradeId(msg.sender, tradeRef)`, so no other caller
+    ///      can register, and thereby occupy, the caller's id. Copies the Oracle's
+    ///      `jurisdictionReportingThreshold(jurisdictionId)` onto the trade; reverts
+    ///      `UnsupportedJurisdiction` if it is unset or no longer registered.
+    /// @param tradeRef Caller-chosen reference, unique per caller
     /// @param jurisdictionId Jurisdiction for compliance verification
-    /// @param subTradeCount Number of sub-trades (must be in [2, 100])
-    function registerTrade(bytes32 tradeId, uint8 jurisdictionId, uint8 subTradeCount) external;
+    /// @param subTradeCount Number of sub-trades (must be in [2, 16], the PATTERN circuit's capacity)
+    /// @return tradeId The registry key for every later call on this trade
+    function registerTrade(bytes32 tradeRef, uint8 jurisdictionId, uint8 subTradeCount)
+        external
+        returns (bytes32 tradeId);
+
+    /// @notice Registry key of the trade `subject` registers under `tradeRef`
+    /// @return tradeId `keccak256(abi.encode(subject, tradeRef))`
+    function computeTradeId(address subject, bytes32 tradeRef) external pure returns (bytes32 tradeId);
 
     /// @notice Record a sub-settlement by linking it to a verified compliance proof
     /// @dev Attestation: compliance variant for the trade's subject and jurisdiction,
-    ///      `block.timestamp <= expiresAt`, `timestamp >= createdAt`, unused in this trade.
+    ///      `block.timestamp <= expiresAt`, `timestamp >= createdAt`, never used by any trade.
     /// @param tradeId The trade to record against
     /// @param index The sub-trade index (0-based, must be < subTradeCount)
     /// @param proofHash The proof hash from a prior oracle submission
     function recordSubSettlement(bytes32 tradeId, uint8 index, bytes32 proofHash) external;
 
     /// @notice Finalize a trade after all sub-settlements are recorded
-    /// @dev Requires a pattern detection proof of analysis_type=STRUCTURING for the subject.
+    /// @dev Every recorded leg must still be unrevoked (`AttestationRevoked`); expiry is not
+    ///      re-checked, since legs may be recorded days apart. Requires a pattern detection
+    ///      proof of analysis_type=STRUCTURING for the subject.
     ///      The caller supplies the original public inputs so the registry can verify
     ///      keccak256(patternPublicInputs) matches the attestation's stored publicInputsHash,
     ///      then enforces analysis_type==1 (anti-structuring). VELOCITY/ROUND-AMOUNT proofs
-    ///      are rejected. The proof's `timestamp` public input must be >= `createdAt`
-    ///      (`PatternProofPredatesTrade`); the attestation's submission time is not enough.
+    ///      are rejected. The proof's `timestamp` public input must be >= the last leg's
+    ///      record time (`PatternProofPredatesLastLeg`); the attestation's submission time is not enough.
+    ///      `time_window >= timestamp - createdAt` (`PatternWindowTooShort`) and
+    ///      `reporting_threshold == reportingThreshold` of the trade (`ReportingThresholdMismatch`).
     /// @param tradeId The trade to finalize
     /// @param patternProofHash Proof hash of a pattern detection proof for the subject
     /// @param patternPublicInputs Original public inputs used to generate the pattern proof
@@ -126,6 +167,19 @@ interface ISettlementRegistry {
     /// @dev Permissionless after expiry. Sets `expired`, never `finalized`.
     /// @param tradeId The trade to expire
     function expireTrade(bytes32 tradeId) external;
+
+    /// @notice Close a trade that a revoked leg blocks from finalizing (XIP-1 L7, option b)
+    /// @dev Subject-only, before or after `expiresAt`, while the trade is not finalized,
+    ///      expired or abandoned. Requires a recorded leg with `isAttestationRevoked` true,
+    ///      else `NoRevokedLeg`; the proof arguments are then ignored, as XIP-1 L2 specifies
+    ///      under L7. Sets `abandoned`, never `finalized`, and emits `TradeAbandonedUnprovable`
+    ///      with cause 1. Such a trade is resolved: it is never flagged unresolved (XIP-1 L3).
+    ///      Abandoning with a closing PATTERN proof when no leg is revoked (XIP-1 L2) is
+    ///      ERC-8262 #39 and reverts `NoRevokedLeg` here.
+    /// @param tradeId The trade to abandon
+    /// @param patternProofHash Ignored (XIP-1 L2 closing proof, #39)
+    /// @param patternPublicInputs Ignored (XIP-1 L2 closing proof, #39)
+    function abandonTrade(bytes32 tradeId, bytes32 patternProofHash, bytes calldata patternPublicInputs) external;
 
     /// @notice Get a settlement record
     /// @param tradeId The trade to query

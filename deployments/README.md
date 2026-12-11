@@ -31,7 +31,7 @@ script run against any other chain reverts with
 | `initialConfigHash`   | bytes32   | Provider weight config hash (Pedersen over the weights; the default is the SDK default, weights `[100, 0, ...]`) |
 | `providerIds`         | number[]  | Provider expansion of `initialConfigHash`; each ID also gets publisher / signer keys in Bootstrap |
 | `providerSetHashes`   | `{label, hash}`[] | `provider_set_hash` values Bootstrap binds to `initialConfigHash` (`registerProviderSetHash`); proofs of 0x01, 0x02, 0x07, 0x08 and 0x09 must carry one. `provider-1-single` (`0x14b6...94b2`) is the SDK's single-provider witness, Pedersen over `[1, 100, 0, ...]`. `providers-1-2-3-canonical` (`0x1e31...6f5b`) is the config's canonical set, Pedersen over `[1, 100, 2, 0, 3, 0, 0, ...]` (expansion {1, 2, 3} under the config weights `[100, 0, ...]`), which every 0x09 proof carries whichever providers sign (ERC-8262.md, "Which set a proof commits to") |
-| `reportingThresholds` | number[]  | PATTERN reporting thresholds registered by Bootstrap                                        |
+| `reportingThresholds` | number[]  | Reporting threshold per jurisdiction id (entry `j` is jurisdiction `j`'s); Bootstrap calls `registerReportingThreshold(j, value)`, which adds it to the PATTERN set and makes it the threshold a SettlementRegistry trade in `j` must be analysed against. A jurisdiction past the end has none, so the registry refuses split trades there |
 
 Unknown keys revert.
 

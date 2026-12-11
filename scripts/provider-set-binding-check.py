@@ -15,9 +15,10 @@ parameter:
    parameters in `fn main(...)` (one 32-byte word each; `scripts/parity-check.py`
    already gates logical == physical arity).
 2. The validator is the function `_validateAndExtractTimestamp` dispatches
-   `ProofTypes.<CIRCUIT_NAME_UPPER>` to in `src/ERC8262Oracle.sol`.
+   `ProofTypes.<CIRCUIT_NAME_UPPER>` to in `src/libraries/OracleValidation.sol`
+   (the library ERC8262Oracle links for input validation).
 3. That validator, or a `_validate*` helper it calls, must call
-   `_assertProviderSetRegistered(config, set)` where each
+   `_assertProviderSetRegistered(r, config, set)` where each
    argument is `bytes32(publicInputs[S:E])` or a local assigned from one, with
    `S == 32 * index`.
 
@@ -33,7 +34,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-ORACLE = Path("src/ERC8262Oracle.sol")
+VALIDATORS = Path("src/libraries/OracleValidation.sol")
 DISPATCHER = "_validateAndExtractTimestamp"
 BINDING_CALL = "_assertProviderSetRegistered"
 PUB_PARAM_RE = re.compile(r"(\w+)\s*:\s*pub\s")
@@ -84,7 +85,7 @@ def _balanced(text: str, open_idx: int) -> str:
 def function_body(source: str, name: str) -> str:
     match = re.search(rf"\bfunction\s+{name}\s*\(", source)
     if match is None:
-        raise ParseError(f"{ORACLE}: no function {name}")
+        raise ParseError(f"{VALIDATORS}: no function {name}")
     return _balanced(source, source.index("{", match.end()))
 
 
@@ -104,7 +105,7 @@ def dispatch_table(source: str) -> dict[str, str]:
     """ProofTypes constant -> validator function name."""
     table = dict(DISPATCH_RE.findall(function_body(source, DISPATCHER)))
     if not table:
-        raise ParseError(f"{ORACLE}: {DISPATCHER} dispatches nothing")
+        raise ParseError(f"{VALIDATORS}: {DISPATCHER} dispatches nothing")
     return table
 
 
@@ -149,7 +150,7 @@ def word_index(body: str, expr: str) -> int | None:
 
 
 def check(root: Path) -> list[Row]:
-    source = (root / ORACLE).read_text()
+    source = (root / VALIDATORS).read_text()
     dispatch = dispatch_table(source)
     rows = []
     for main_nr in sorted((root / "circuits").glob("*/src/main.nr")):
@@ -166,9 +167,9 @@ def check(root: Path) -> list[Row]:
             continue
         body = expanded_body(source, validator)
         found = [
-            (word_index(body, args[0]), word_index(body, args[1]))
+            (word_index(body, args[1]), word_index(body, args[2]))
             for args in _call_args(body, BINDING_CALL)
-            if len(args) == 2
+            if len(args) == 3
         ]
         if expected in found:
             rows.append(Row(circuit, validator, expected, expected, "OK"))
@@ -187,8 +188,8 @@ def _fmt(words: tuple[int, int] | tuple[int | None, int | None] | None) -> str:
 
 def main() -> int:
     root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
-    if not (root / ORACLE).is_file():
-        print(f"[provider-set-binding] {ORACLE} not found under {root}", file=sys.stderr)
+    if not (root / VALIDATORS).is_file():
+        print(f"[provider-set-binding] {VALIDATORS} not found under {root}", file=sys.stderr)
         return 2
     try:
         rows = check(root)
