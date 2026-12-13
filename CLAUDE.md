@@ -33,6 +33,8 @@ make size-gate                 # fail if a deployed contract or linked library i
 make manifest                  # write docs/audit/build-manifest.json (compiler settings, runtime keccak, VK_HASH, toolchain)
 make snapshot                  # capture gas baseline
 make deploy-dry-run            # simulate Deploy -> Bootstrap -> credential root on Base Sepolia + Sepolia forks
+make verify-deployment CHAIN=<id>  # source-verify deployments/<id>.json on Sourcify + Blockscout (run from its gitCommit)
+make check-verified            # fail if any recorded contract is unverified (CI: explorer-verification.yml)
 make help                      # list all targets
 
 # circuit development (workspace)

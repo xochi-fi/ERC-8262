@@ -1,4 +1,4 @@
-.PHONY: size-gate manifest build test test-sol test-noir test-sdk test-xochi-sdk test-all mutate fmt fmt-check lint slither snapshot benchmark fixtures check-toolchain parity-check test-scripts deploy-dry-run clean help
+.PHONY: size-gate manifest build test test-sol test-noir test-sdk test-xochi-sdk test-all mutate fmt fmt-check lint slither snapshot benchmark fixtures check-toolchain parity-check test-scripts deploy-dry-run verify-deployment check-verified clean help
 
 FOUNDRY_BIN := $(HOME)/.config/.foundry/bin
 FORGE := $(FOUNDRY_BIN)/forge
@@ -113,6 +113,14 @@ SEPOLIA_RPC_URL ?= https://sepolia.gateway.tenderly.co
 deploy-dry-run: ## Simulate Deploy -> Bootstrap -> credential root on Base Sepolia + Sepolia forks (no broadcast)
 	$(FORGE) script script/DryRun.s.sol --fork-url $(BASE_SEPOLIA_RPC_URL)
 	$(FORGE) script script/DryRun.s.sol --fork-url $(SEPOLIA_RPC_URL)
+
+verify-deployment: ## Verify deployments/$(CHAIN).json on Sourcify + Blockscout (+ Etherscan with ETHERSCAN_API_KEY); run from its gitCommit
+	@test -n "$(CHAIN)" || (printf 'usage: make verify-deployment CHAIN=<chainId>\n' >&2; exit 2)
+	FORGE=$(FORGE) python3 scripts/verify-deployment.py $(CHAIN)
+
+check-verified: ## Fail if any contract in deployments/{84532,11155111}.json is unverified on Sourcify or Blockscout
+	python3 scripts/verify-deployment.py 84532 --check-only
+	python3 scripts/verify-deployment.py 11155111 --check-only
 
 # ── Clean ────────────────────────────────────────────────────
 

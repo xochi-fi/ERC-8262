@@ -1,0 +1,37 @@
+name: Explorer verification
+
+# Every contract in a committed address file must be source-verified on Sourcify
+# and Blockscout (exact / full match), so wallets and explorers show its source.
+# Runs when an address file or the checker changes: a PR that records a deployment
+# cannot go green until `make verify-deployment CHAIN=<chainId>` has been run.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "deployments/[0-9]*.json"
+      - "scripts/verify-deployment.py"
+      - ".github/workflows/explorer-verification.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "deployments/[0-9]*.json"
+      - "scripts/verify-deployment.py"
+      - ".github/workflows/explorer-verification.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Explorer verification (${{ matrix.chain }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        chain: [84532, 11155111]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check Sourcify + Blockscout
+        run: python3 scripts/verify-deployment.py ${{ matrix.chain }} --check-only
