@@ -208,11 +208,20 @@ def libraries_from_blockscout(chain_id: int, targets: list[Target]) -> list[Targ
     return list(found.values())
 
 
+# Sourcify lookups are CDN-cached for an hour per URL, so one URL can still report the
+# partial match a later submission upgraded. Each `fields` value is its own cache entry,
+# and a match never downgrades, so any variant reporting exact_match is current.
+SOURCIFY_LOOKUP_FIELDS = ("creationMatch,runtimeMatch", "runtimeMatch", "creationMatch", "runtimeMatch,creationMatch")
+
+
 def sourcify_status(chain_id: int, address: str) -> str:
-    # The bare lookup URL is CDN-cached for an hour and can report a match that a
-    # later submission upgraded; a `fields` query is a separate cache entry.
-    record = http_json(f"{SOURCIFY}/v2/contract/{chain_id}/{address}?fields=creationMatch,runtimeMatch") or {}
-    return record.get("match") or "none"
+    best = "none"
+    for fields in SOURCIFY_LOOKUP_FIELDS:
+        record = http_json(f"{SOURCIFY}/v2/contract/{chain_id}/{address}?fields={fields}") or {}
+        best = record.get("match") or best
+        if best == "exact_match":
+            break
+    return best
 
 
 def blockscout_status(chain_id: int, address: str) -> str:

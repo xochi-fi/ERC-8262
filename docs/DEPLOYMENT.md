@@ -250,9 +250,7 @@ first (`set -a; source .env; set +a`).
    `ETHERSCAN_API_KEY` set it covers Etherscan / Basescan the same way. Re-run it until it
    passes; it skips what already matches. The `Explorer verification` CI workflow
    runs `--check-only` on every committed address file, so the PR that records a
-   deployment stays red until this step is done (Sourcify's lookup API is cached
-   for up to an hour, so re-run a job that failed right after verifying). To
-   verify an older deployment from a checkout of its `gitCommit`, pass main's
+   deployment stays red until this step is done. To verify an older deployment from a checkout of its `gitCommit`, pass main's
    address file with `--deployment`.
 
    Provider 4 is recorded in this document, not in the address file.
@@ -668,6 +666,13 @@ contracts were verified!" while skipping the router, and a direct
 [Basescan](https://sepolia.basescan.org/address/0x8d4C0fE05503Fb2e693bC315fe617BB675A10557#code)
 and [Etherscan](https://sepolia.etherscan.io/address/0x8d4C0fE05503Fb2e693bC315fe617BB675A10557#code)
 for the Oracle.
+
+Sourcify and Blockscout (2026-12-13, `scripts/verify-deployment.py` from a
+checkout of `9e62ca8` with main's address files): all 30 on each chain are exact
+matches on Sourcify and fully verified on Blockscout. Before that, none of the
+v4 contracts had an exact Sourcify match, several had none, and Blockscout held
+partial matches for most verifiers and libraries, some against another project's
+source. `make check-verified` re-checks them.
 
 Qualification on v4, both chains: 0x04 18/18 each
 ([`qualification/28-v4.md`](qualification/28-v4.md)), 0x07 and 2-of-3 0x09
