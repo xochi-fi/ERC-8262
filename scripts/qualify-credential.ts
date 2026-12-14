@@ -69,6 +69,7 @@ import {
 } from "@xochi/sdk";
 import { NodeCircuitLoader } from "@xochi/sdk/node";
 
+import { cast } from "./lib/cast.ts";
 import { signCredentialRequest } from "./lib/credential-request.ts";
 import { checkErcRef } from "./lib/erc-ref.ts";
 import { checkSdkCommit } from "./lib/sdk-commit.ts";
@@ -196,17 +197,6 @@ async function simulate(
   } catch (err) {
     return decodeRevert(err);
   }
-}
-
-function cast(args: string[], input?: string): string {
-  const run = spawnSync("cast", args, {
-    encoding: "utf8",
-    input,
-    maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, MISE_QUIET: "1" },
-  });
-  if (run.status !== 0) throw new Error(`cast ${args[0] ?? ""} failed: ${run.stderr.slice(0, 500)}`);
-  return run.stdout.trim();
 }
 
 /** Run the configured revoker command; its last stdout line is the transaction hash. */

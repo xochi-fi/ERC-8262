@@ -5,8 +5,9 @@
  * test/sdk/credential-request.test.ts fails if the two hash differently.
  */
 
-import { spawnSync } from "node:child_process";
 import { getAddress, type Address, type Hex } from "viem";
+
+import { cast } from "./cast.ts";
 
 export type UnsignedCredentialRequest = {
   issuer: string;
@@ -65,10 +66,6 @@ export function signCredentialRequest(
     ...typed,
     message: { ...typed.message, issuedAt: request.issuedAt },
   });
-  const run = spawnSync("cast", ["wallet", "sign", ...signer, "--data", json], {
-    encoding: "utf8",
-    env: { ...process.env, MISE_QUIET: "1" },
-  });
-  if (run.status !== 0) throw new Error(`cast wallet sign failed: ${run.stderr.slice(0, 500)}`);
-  return { ...request, signature: run.stdout.trim() as Hex, format: "eip712" };
+  const signature = cast(["wallet", "sign", ...signer, "--data", json]) as Hex;
+  return { ...request, signature, format: "eip712" };
 }

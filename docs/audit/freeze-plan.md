@@ -162,9 +162,11 @@ xochi-sdk commit, never from main:
   `QUAL_XOCHI_SDK_COMMIT` set to it. Moving v4 to another commit takes an edit
   here and a carry-over note in `28-v4.md` and `29-v4.md`.
 - **Rollout:** the deployed issuers predate `e9602cab`; rebuilding them from it
-  is pending. Rebuild them before deploying a widget >= 0.13.0, which sends
-  typed requests that an older issuer refuses as `MALFORMED`. Removal of the
-  issuer's legacy EIP-191 path: refs xochi-sdk#449.
+  is pending. Rebuild them before deploying the first `@xochi/widget` release
+  that contains xochi-sdk#441 (after 0.13.0, whose tag `46a6aa76` predates #441
+  and still signs EIP-191 text): that release sends typed requests, which an
+  older issuer refuses as `MALFORMED`. Removal of the issuer's legacy EIP-191
+  path: refs xochi-sdk#449.
 
 ### Record: post-tag rules (2026-12-07 to 2026-12-08, superseded)
 
