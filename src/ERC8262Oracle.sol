@@ -34,6 +34,10 @@ contract ERC8262Oracle is IERC8262Oracle, IERC8262OracleErrors, IERC165, AccessC
     /// @notice Duration in seconds that attestations remain valid (default: 24 hours)
     uint256 internal _attestationTTL;
 
+    /// @notice Number of `invalidateAttestation` calls. With the router's `revocationCount` it
+    ///         changes whenever any attestation's `isAttestationRevoked` turns true.
+    uint256 public invalidationCount;
+
     /// @notice Latest attestation per subject per jurisdiction
     /// @dev subject => jurisdictionId => attestation
     mapping(address subject => mapping(uint8 jurisdictionId => ComplianceAttestation attestation)) internal
@@ -263,6 +267,7 @@ contract ERC8262Oracle is IERC8262Oracle, IERC8262OracleErrors, IERC165, AccessC
         if (attestation.timestamp == 0) revert AttestationNotFound(proofHash);
         if (_invalidatedProofs[proofHash]) revert AttestationAlreadyInvalidated(proofHash);
         _invalidatedProofs[proofHash] = true;
+        ++invalidationCount;
         emit AttestationInvalidated(proofHash, attestation.subject);
     }
 

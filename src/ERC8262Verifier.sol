@@ -33,6 +33,9 @@ contract ERC8262Verifier is IERC8262Verifier, IERC165, AccessControl, Pausable {
     /// @notice Per proof type, verifier addresses with a revoked version (checks `verifierUsed`).
     mapping(uint8 proofType => mapping(address verifier => bool revoked)) internal _revokedVerifiers;
 
+    /// @notice Number of verifier versions revoked, across proof types (never decreases).
+    uint256 public revocationCount;
+
     /// @notice Per-proof-type pause state for surgical incident response
     mapping(uint8 proofType => bool isPaused) internal _proofTypePaused;
 
@@ -371,6 +374,7 @@ contract ERC8262Verifier is IERC8262Verifier, IERC165, AccessControl, Pausable {
 
         _revokedVersions[proofType][version] = true;
         _revokedVerifiers[proofType][history[version - 1]] = true;
+        ++revocationCount;
         emit VerifierVersionRevoked(proofType, version, history[version - 1]);
     }
 
