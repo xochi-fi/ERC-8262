@@ -17,6 +17,7 @@ so `deployments/<chainId>.json` is the only official address list.
 | `script/Bootstrap.s.sol`              | `REGISTRAR_ADDRESS`    | Per provider: publisher, credential signer, signer pubkey hash; reporting thresholds; optional merkle roots. Writes only to a fresh Oracle |
 | `script/PublishCredentialRoot.s.sol`  | provider publisher     | Publishes one credential root with a signature from the provider's credential signer  |
 | `script/DryRun.s.sol`                 | nothing (simulation)   | Deploy, Bootstrap and a dev-signed root in one run against a fork; writes a preview to `deployments/dry-run/`; refuses `--broadcast` |
+| `scripts/verify-deployment.py`        | nothing (explorers)    | Source-verifies an address file on explorers |
 
 ## Role holders
 
@@ -230,6 +231,21 @@ first (`set -a; source .env; set +a`).
    ```bash
    forge script script/RecordDeployment.s.sol --rpc-url <rpc>
    ```
+
+   Then verify the source on Sourcify and Blockscout, where wallets (Ambire, for
+   one) read it; `--verify` above covers only Etherscan / Basescan. From main:
+
+   ```bash
+   make verify-deployment CHAIN=<chainId> DEPLOY_ROOT=<checkout of the deployed commit>
+   ```
+
+   It proves the build is the deployed code, submits only what does not match
+   yet, and fails until every contract and library is verified as itself, wired
+   and owned as the address file says (`eth_call`), and built as
+   `build-manifest.json` records at `gitCommit`. A `Timelock` of zero is caught
+   hiding only a Timelock built at `gitCommit`, not one from another build. Re-run
+   it until it passes. CI's `Explorer verification` re-checks every address file
+   on each PR that changes one, and weekly.
 
    Provider 4 is recorded in this document, not in the address file.
 
@@ -644,6 +660,11 @@ contracts were verified!" while skipping the router, and a direct
 [Basescan](https://sepolia.basescan.org/address/0x8d4C0fE05503Fb2e693bC315fe617BB675A10557#code)
 and [Etherscan](https://sepolia.etherscan.io/address/0x8d4C0fE05503Fb2e693bC315fe617BB675A10557#code)
 for the Oracle.
+
+Sourcify and Blockscout (2026-12-13, `scripts/verify-deployment.py` from a
+checkout of `9e62ca8` with main's address files): all 30 on each chain are exact
+matches on Sourcify and fully verified on Blockscout, where before most had only
+partial or foreign matches. `make check-verified` re-checks them.
 
 Qualification on v4, both chains: 0x04 18/18 each
 ([`qualification/28-v4.md`](qualification/28-v4.md)), 0x07 and 2-of-3 0x09
