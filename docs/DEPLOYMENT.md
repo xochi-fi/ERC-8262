@@ -606,8 +606,8 @@ superseded before it was recorded on main and stays deployed, unused.
 Main may differ from v4. Run v4 scripts (`RecordDeployment`, `Bootstrap`,
 `RegisterProviderSets`, `PublishCredentialRoot`, `CheckVerifierArity`) from a
 checkout of `9e62ca8` (tag `audit-candidate-1`), and build v4 images and run v4
-qualification with xochi-sdk `152b2dd` (`QUAL_XOCHI_SDK_COMMIT`), not main's
-`.xochi-sdk-ref`
+qualification with xochi-sdk `e9602cab` (`QUAL_XOCHI_SDK_COMMIT`; `152b2dd`
+before 2026-12-14), not a later main `.xochi-sdk-ref`
 ([freeze-plan](audit/freeze-plan.md#testnet-v4-after-the-lift)).
 
 | Chain | Deploy blocks | Bootstrap blocks |

@@ -1,7 +1,8 @@
 # Audit freeze plan (ERC-8262#30)
 
-Status 2026-12-08: freeze lifted ([After the tag](#after-the-tag)). v4 operations
-build from `9e62ca8` and xochi-sdk `152b2dd`, not from main
+Status 2026-12-08: freeze lifted ([After the tag](#after-the-tag)); SDK pin
+updated 2026-12-14. v4 operations build from `9e62ca8` and xochi-sdk
+`e9602cab`, not from main
 ([Testnet v4 after the lift](#testnet-v4-after-the-lift)).
 
 ## Candidate
@@ -145,20 +146,25 @@ open for development. `audit-candidate-2` is cut before the Q1 audit
 ### Testnet v4 after the lift
 
 Main may differ from deployed v4 in `src/`, `circuits/`, `script/` and
-`.xochi-sdk-ref`. v4 operations build from the deploy commit and the SDK
-release, never from main or main's `.xochi-sdk-ref`:
+`.xochi-sdk-ref`. v4 operations build from the deploy commit and a fixed
+xochi-sdk commit, never from main:
 
 - **Contracts and scripts:** `9e62ca8` (tag `audit-candidate-1`), the commit v4
   was deployed from. Run `RecordDeployment`, `Bootstrap`,
   `RegisterProviderSets`, `PublishCredentialRoot` and `CheckVerifierArity`
   against v4 from a checkout of it: `RecordLogic` recomputes CREATE2 addresses
   from the checkout's `creationCode`, and main's may no longer match.
-- **SDK:** xochi-sdk `152b2ddf966af71ad26f1074d4bb6efbaa713d22` (`sdk-v0.9.0`).
-  Build the v4 issuer and daemon images for providers 1-3, and every
-  qualification image, from it, never from xochi-sdk main. Qualification runs
-  with `QUAL_XOCHI_SDK_COMMIT=152b2ddf966af71ad26f1074d4bb6efbaa713d22`: the
-  qualification scripts at `9e62ca8` predate the SDK-commit check (#65), and
-  those on main default to main's `.xochi-sdk-ref`.
+- **SDK:** xochi-sdk `e9602cab82b7f6a6a1e0caab90feb121fc8cbe39` (main at
+  xochi-sdk#441, EIP-712 issuer requests; `152b2dd`, `sdk-v0.9.0`, until
+  2026-12-14). Its `packages/sdk` and `packages/provider` equal signed
+  `sdk-v0.10.0` (`edd274ac`). Build the v4 issuer and daemon images, and every
+  qualification image, from it, and run qualification with
+  `QUAL_XOCHI_SDK_COMMIT` set to it. Moving v4 to another commit takes an edit
+  here and a carry-over note in `28-v4.md` and `29-v4.md`.
+- **Rollout:** the deployed issuers predate `e9602cab`; rebuilding them from it
+  is pending. Rebuild them before deploying a widget >= 0.13.0, which sends
+  typed requests that an older issuer refuses as `MALFORMED`. Removal of the
+  issuer's legacy EIP-191 path: refs xochi-sdk#449.
 
 ### Record: post-tag rules (2026-12-07 to 2026-12-08, superseded)
 
@@ -199,7 +205,8 @@ not enforce this; the candidate-2 cut replaces it with a signed release.
 
 ### Cutting audit-candidate-2
 
-1. Pin a signed xochi-sdk release: tag the SDK release commit, add its signing
+1. Pin a signed xochi-sdk release, cut from a release branch at the pinned
+   commit (not main): tag the SDK release commit, add its signing
    key to [`allowed_signers`](allowed_signers), check it with `git tag -v` as
    above, set `.xochi-sdk-ref` to its full SHA, and refresh `package-lock.json`
    with `npm install --package-lock-only`.

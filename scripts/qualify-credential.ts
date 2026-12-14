@@ -2,11 +2,12 @@
  * ERC-8262#28 qualification: ATTESTATION (0x04) credential proofs against a live testnet Oracle.
  *
  * The holder (the submitter keystore) asks the hosted test issuer for a credential over
- * the widget's wire format (an EIP-191 signed request); the issuer adds it to a new
- * epoch tree and publishes the root from provider 1's publisher. Every case below is a
- * real UltraHonk proof over that credential unless marked "crafted" (a valid proof whose
- * public inputs were edited: the Oracle validates inputs before it verifies). Accepted
- * cases are submitted and read back; refused cases are `eth_call`s from the submitter.
+ * the widget's wire format (an EIP-712 signed request, lib/credential-request.ts); the
+ * issuer adds it to a new epoch tree and publishes the root from provider 1's publisher.
+ * Every case below is a real UltraHonk proof over that credential unless marked "crafted"
+ * (a valid proof whose public inputs were edited: the Oracle validates inputs before it
+ * verifies). Accepted cases are submitted and read back; refused cases are `eth_call`s
+ * from the submitter.
  * Revocation runs live: the root's provider publisher (`revoker`, see below) or else the
  * Oracle owner (an EOA on testnet) revokes a superseded root of the holder's. Expiry
  * needs 48 h, so it runs on an anvil fork (clock advanced); the held proof is written to
@@ -68,6 +69,7 @@ import {
 } from "@xochi/sdk";
 import { NodeCircuitLoader } from "@xochi/sdk/node";
 
+import { signCredentialRequest } from "./lib/credential-request.ts";
 import { checkErcRef } from "./lib/erc-ref.ts";
 import { checkSdkCommit } from "./lib/sdk-commit.ts";
 
@@ -345,28 +347,21 @@ async function main(): Promise<void> {
   const issuerOrigin = new URL(cfg.issuer).origin;
   /** Ask the issuer for the holder's credential; each call publishes a new epoch root. */
   const issue = async (): Promise<IssuedCredential> => {
-    const request = {
-      issuer: issuerOrigin,
-      chainId: HOME,
-      oracle,
-      holder,
-      nonce: toHex(randomBytes(32)),
-      issuedAt: Number(await chainNow()),
-    };
-    const message = [
-      "Xochi credential request",
-      `Issuer: ${request.issuer}`,
-      `Chain: ${String(request.chainId)}`,
-      `Oracle: ${getAddress(request.oracle)}`,
-      `Holder: ${getAddress(request.holder)}`,
-      `Nonce: ${request.nonce}`,
-      `Issued at: ${String(request.issuedAt)}`,
-    ].join("\n");
-    const signature = cast(["wallet", "sign", ...keystore, message]) as Hex;
+    const request = signCredentialRequest(
+      {
+        issuer: issuerOrigin,
+        chainId: HOME,
+        oracle,
+        holder,
+        nonce: toHex(randomBytes(32)),
+        issuedAt: Number(await chainNow()),
+      },
+      keystore,
+    );
     const response = await fetch(new URL("/credentials", issuerOrigin), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...request, signature }),
+      body: JSON.stringify(request),
     });
     const body = await response.text();
     if (!response.ok) throw new Error(`issuer ${String(response.status)}: ${body.slice(0, 300)}`);
