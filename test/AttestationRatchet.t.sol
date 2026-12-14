@@ -3,6 +3,7 @@ pragma solidity ^0.8.28;
 
 import {Test} from "forge-std/Test.sol";
 import {ERC8262Oracle} from "../src/ERC8262Oracle.sol";
+import {IERC8262OracleErrors} from "../src/interfaces/IERC8262OracleErrors.sol";
 import {ERC8262Verifier} from "../src/ERC8262Verifier.sol";
 import {IERC8262Oracle} from "../src/interfaces/IERC8262Oracle.sol";
 import {IUltraVerifier} from "../src/interfaces/IUltraVerifier.sol";
@@ -119,7 +120,7 @@ contract AttestationRatchetTest is Test {
         vm.warp(t0 + 200);
         // Submit older proof (timestamp t0 - 50 is older than the recorded ratchet)
         bytes memory olderInputs = _complianceInputs(0, alice, t0 - 50);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.ProofTimestampNotMonotonic.selector, t0 - 50, t0));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.ProofTimestampNotMonotonic.selector, t0 - 50, t0));
         oracle.submitCompliance(0, ProofTypes.COMPLIANCE, _proof(2), olderInputs, PROVIDER_SET_HASH);
         vm.stopPrank();
     }
@@ -138,7 +139,9 @@ contract AttestationRatchetTest is Test {
         vm.warp(t0 + 1900);
         // Older proof at t0 + 1700 is in the past (within MAX_PROOF_AGE) but behind the ratchet.
         bytes memory olderInputs = _complianceInputs(0, alice, t0 + 1700);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.ProofTimestampNotMonotonic.selector, t0 + 1700, t0 + 1800));
+        vm.expectRevert(
+            abi.encodeWithSelector(IERC8262OracleErrors.ProofTimestampNotMonotonic.selector, t0 + 1700, t0 + 1800)
+        );
         oracle.submitCompliance(0, ProofTypes.COMPLIANCE, _proof(2), olderInputs, PROVIDER_SET_HASH);
         vm.stopPrank();
     }

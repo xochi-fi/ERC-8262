@@ -527,6 +527,22 @@ Bump `deploySalt` in both configs, re-run 1-5, and bump consumers to the new
 router's bytecode is unchanged, so under the old salt its CREATE2 address is
 already taken.
 
+The Oracle links the external library `OracleValidation` (its per-proof-type input
+validators), as each generated verifier links `RelationsLib` and `ZKTranscriptLib`.
+Deploy needs no extra step: forge deploys every linked library through the
+deterministic CREATE2 deployer under `create2_library_salt` (pinned to zero in
+`foundry.toml`, independent of `deploySalt`) unless code is already at that
+address, and links the Oracle's initcode to it. The library address therefore
+depends only on its bytecode (its sources are the library, `IERC8262OracleErrors`,
+`ProofTypes` and `JurisdictionConfig`, not the Oracle), and the Oracle's CREATE2
+address covers it. `Deploy` logs the library address. Inside any script's
+simulation forge deploys a missing library first, so a local code check there is
+always true; `RecordDeployment` therefore reads the library's code from the RPC
+(`eth_getCode`) and requires it to equal this build's, as well as code at the
+Oracle's predicted address (whose initcode embeds the library address). The
+address file does not list libraries. Verify the library's source like the
+verifier libraries.
+
 ### A public-input layout change requires a full redeploy
 
 `ProofTypes.expectedPublicInputCount` is an `internal` library function inlined
@@ -547,8 +563,9 @@ answer the probes exactly as a bb-generated verifier does.
 A regenerated verifier with a different count (for example RISK_SCORE 8 -> 9
 and PATTERN 7 -> 8 in ERC-8262#33) needs a new Oracle, Verifier router and
 SettlementRegistry (if deployed). A SettlementRegistry also needs an Oracle and router
-from the same commit: its constructor reads both `resumeCount`s and reverts against an
-older pair. The old Oracle's attestations, ratchets and registries do
+from the same commit: its constructor reads both `resumeCount`s, the Oracle's
+`invalidationCount` and the router's `revocationCount`, and reverts against an older pair
+(such as v4's). The old Oracle's attestations, ratchets and registries do
 not carry over: re-run `Bootstrap.s.sol`, point consumers at the new addresses,
 and have subjects re-attest. The SDK version that proves the new layout ships in
 lockstep (`@xochi/sdk` `PUBLIC_INPUT_COUNTS`).

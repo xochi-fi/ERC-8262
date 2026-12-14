@@ -87,6 +87,10 @@ contract SettlementRegistry is ISettlementRegistry {
     ///         attestation evidences one payment, so it backs at most one leg of one trade.
     mapping(bytes32 proofHash => bytes32 tradeId) public legProofTrade;
 
+    /// @dev Revocation epoch (`_revocationEpoch`) at which every recorded leg of the trade was
+    ///      last seen unrevoked; 0 before the first scan.
+    mapping(bytes32 tradeId => uint256 epoch) internal _scannedEpoch;
+
     /// @notice BN254 scalar field modulus. Settlement_root public input is a Field
     ///         element; the keccak commitment must be reduced mod this so the
     ///         Solidity check matches the in-circuit representation.
@@ -97,9 +101,11 @@ contract SettlementRegistry is ISettlementRegistry {
     constructor(address oracle_) {
         if (oracle_ == address(0)) revert ZeroAddress();
         _oracle = ERC8262Oracle(oracle_);
-        // Reverts against an Oracle or router without `resumeCount` (anything before XIP-1 #38):
-        // `markBlocked` and `abandonTrade` depend on it.
+        // Reverts against an Oracle or router without `resumeCount`, `invalidationCount` or
+        // `revocationCount` (anything older than this commit, e.g. the v4 testnet pair):
+        // `markBlocked`, `abandonTrade` and the record-time leg cache depend on them.
         _resumeEpoch();
+        _revocationEpoch();
     }
 
     // -------------------------------------------------------------------------
@@ -197,8 +203,21 @@ contract SettlementRegistry is ISettlementRegistry {
         bytes32 holder = legProofTrade[proofHash];
         if (holder != bytes32(0)) revert DuplicateSubSettlementProof(holder, proofHash);
         // Once governance blocks closing (XIP-1 L7) the trade can be abandoned without a
-        // PATTERN proof, so no further leg may be paid into it unanalysed.
-        uint8 cause = _unprovableCause(tradeId, settlement);
+        // PATTERN proof, so no further leg may be paid into it unanalysed. Revocation only ever
+        // turns on, so the earlier legs are rescanned only after the revocation epoch moves
+        // (the new leg is checked above).
+        uint8 settled = settlement.settledCount;
+        if (settled != 0) {
+            uint256 cached = _scannedEpoch[tradeId];
+            // The cache is written only if a later record can reuse it, and read only if set.
+            bool reuse = settled + 1 < settlement.subTradeCount;
+            uint256 epoch = cached != 0 || reuse ? _revocationEpoch() : 0;
+            if (epoch == 0 || cached != epoch) {
+                if (_anyLegRevoked(tradeId, settled)) revert TradeUnprovable(tradeId, CAUSE_REVOKED_LEG);
+                if (reuse) _scannedEpoch[tradeId] = epoch;
+            }
+        }
+        uint8 cause = _transientCause(settlement);
         if (cause != 0) revert TradeUnprovable(tradeId, cause);
 
         legProofTrade[proofHash] = tradeId;
@@ -444,14 +463,32 @@ contract SettlementRegistry is ISettlementRegistry {
     ///      path: its own global and PATTERN pause, then `resolveVerifier` (router pause,
     ///      PATTERN pause, verifier unset). The router never revokes its current verifier.
     function _unprovableCause(bytes32 tradeId, Settlement storage settlement) internal view returns (uint8) {
-        // Stops once every recorded leg is seen, so unrecorded tail slots are not read.
-        uint8 remaining = settlement.settledCount;
+        if (_anyLegRevoked(tradeId, settlement.settledCount)) return CAUSE_REVOKED_LEG;
+        return _transientCause(settlement);
+    }
+
+    /// @dev Whether any of the trade's `settled` recorded legs is revoked. Stops once every
+    ///      recorded leg is seen, so unrecorded tail slots are not read.
+    function _anyLegRevoked(bytes32 tradeId, uint8 settled) internal view returns (bool) {
+        uint8 remaining = settled;
         for (uint8 i; remaining != 0; ++i) {
             bytes32 leg = _subSettlements[tradeId][i].proofHash;
             if (leg == bytes32(0)) continue;
-            if (_oracle.isAttestationRevoked(leg)) return CAUSE_REVOKED_LEG;
+            if (_oracle.isAttestationRevoked(leg)) return true;
             --remaining;
         }
+        return false;
+    }
+
+    /// @dev Changes whenever any attestation's `isAttestationRevoked` turns true: Oracle
+    ///      invalidations and router version revocations are never undone, and the Oracle's
+    ///      router is immutable. Offset by one so it is never the unset 0.
+    function _revocationEpoch() internal view returns (uint256) {
+        return _oracle.invalidationCount() + _oracle.verifier().revocationCount() + 1;
+    }
+
+    /// @dev L7 causes 2 and 3, which can lift.
+    function _transientCause(Settlement storage settlement) internal view returns (uint8) {
         if (!_oracle.isValidReportingThreshold(bytes32(uint256(settlement.reportingThreshold)))) {
             return CAUSE_THRESHOLD_REVOKED;
         }

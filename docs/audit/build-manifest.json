@@ -17,8 +17,22 @@
         "optimizerRuns": 50,
         "viaIR": false
       },
-      "runtimeSize": 24546,
-      "runtimeKeccak": "0xd602ecc7a3ea92f9375fd6d3c94dc00d4483e827d8ddf9579499454d8d8f6f41"
+      "runtimeSize": 20242,
+      "runtimeKeccak": "0x0b1ebeb0654155192214f34356ebe428578d76fbd45eaed743234c642957202d",
+      "linkedLibraries": {
+        "OracleValidation": {
+          "source": "src/libraries/OracleValidation.sol",
+          "compiler": {
+            "solc": "0.8.28+commit.7893614a",
+            "evmVersion": "cancun",
+            "optimizer": true,
+            "optimizerRuns": 50,
+            "viaIR": false
+          },
+          "runtimeSize": 5285,
+          "runtimeKeccak": "0x53f424865e9fbdbc90022313eac7cc0f6b09194ebe46d7a3b5d5930d6c4aa43c"
+        }
+      }
     },
     "ERC8262Verifier": {
       "source": "src/ERC8262Verifier.sol",
@@ -29,8 +43,8 @@
         "optimizerRuns": 50,
         "viaIR": false
       },
-      "runtimeSize": 10219,
-      "runtimeKeccak": "0x096c67dce1ba37bd8779f94bb46d034a15b7e582da61d66e3d28585ff48a375a"
+      "runtimeSize": 10260,
+      "runtimeKeccak": "0x0269bc72e28557860d310643b33334f10ed30c92609c7a0f0ce05787e73fe833"
     },
     "SettlementRegistry": {
       "source": "src/SettlementRegistry.sol",
@@ -41,8 +55,8 @@
         "optimizerRuns": 50,
         "viaIR": false
       },
-      "runtimeSize": 11163,
-      "runtimeKeccak": "0x3b20d900c3f47b37c94e7521c95955f10df95de4e4a906c3fde1b931a27a9d8e"
+      "runtimeSize": 11799,
+      "runtimeKeccak": "0x97092677d01cac67109da0404003f801511879bc7ac7ffaef4660677b74c5282"
     },
     "Timelock": {
       "source": "src/Timelock.sol",

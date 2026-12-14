@@ -6,7 +6,7 @@
  */
 
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import {
   createWalletClient,
   createPublicClient,
@@ -53,32 +53,49 @@ export interface DeployedContracts {
   registryAbi: unknown[];
 }
 
-function readForgeArtifact(solidityFile: string, contractName: string) {
+type LinkReferences = Record<
+  string,
+  Record<string, { start: number; length: number }[]>
+>;
+
+interface ForgeArtifact {
+  abi: unknown[];
+  bytecode: Hex;
+  linkReferences: LinkReferences;
+}
+
+// `sourcePath` (a link reference's full path) is checked against the artifact's compilation
+// target: `out/` is keyed by file basename, so two sources sharing one would be mixed up.
+function readForgeArtifact(
+  solidityFile: string,
+  contractName: string,
+  sourcePath?: string,
+): ForgeArtifact {
   const path = resolve(FORGE_OUT, solidityFile, `${contractName}.json`);
   const raw = JSON.parse(readFileSync(path, "utf-8"));
+  const target = raw.metadata?.settings?.compilationTarget ?? {};
+  if (sourcePath && target[sourcePath] !== contractName)
+    throw new Error(
+      `${path} is not ${sourcePath}:${contractName} (${JSON.stringify(target)})`,
+    );
   return {
     abi: raw.abi as unknown[],
     bytecode: raw.bytecode.object as Hex,
-    linkReferences: (raw.bytecode.linkReferences || {}) as Record<
-      string,
-      Record<string, { start: number; length: number }[]>
-    >,
+    linkReferences: (raw.bytecode.linkReferences || {}) as LinkReferences,
   };
 }
 
 function linkBytecode(
   bytecode: Hex,
-  linkReferences: Record<
-    string,
-    Record<string, { start: number; length: number }[]>
-  >,
+  linkReferences: LinkReferences,
   libraries: Record<string, Address>,
 ): Hex {
   let linked = bytecode.slice(2);
-  for (const [, libs] of Object.entries(linkReferences)) {
+  for (const [path, libs] of Object.entries(linkReferences)) {
     for (const [libName, refs] of Object.entries(libs)) {
-      const addr = libraries[libName];
-      if (!addr) throw new Error(`Missing library address for ${libName}`);
+      const addr = libraries[`${path}:${libName}`];
+      if (!addr)
+        throw new Error(`Missing library address for ${path}:${libName}`);
       const addrHex = addr.slice(2).toLowerCase();
       for (const ref of refs) {
         const hexStart = ref.start * 2;
@@ -103,6 +120,33 @@ export async function deployContracts(): Promise<DeployedContracts> {
     transport: http(ANVIL_RPC),
   });
 
+  // Deploy every external library `artifact` links (the Oracle's OracleValidation, each
+  // verifier's RelationsLib / ZKTranscriptLib) and return its linked bytecode. Libraries
+  // are deployed once per `path:name` and linked to their own libraries first.
+  const deployedLibraries: Record<string, Address> = {};
+  async function linkLibraries(artifact: ForgeArtifact): Promise<Hex> {
+    for (const [path, libs] of Object.entries(artifact.linkReferences)) {
+      for (const libName of Object.keys(libs)) {
+        const key = `${path}:${libName}`;
+        if (deployedLibraries[key]) continue;
+        const libArtifact = readForgeArtifact(basename(path), libName, path);
+        const libHash = await walletClient.deployContract({
+          abi: libArtifact.abi,
+          bytecode: await linkLibraries(libArtifact),
+        });
+        const libReceipt = await publicClient.waitForTransactionReceipt({
+          hash: libHash,
+        });
+        deployedLibraries[key] = libReceipt.contractAddress!;
+      }
+    }
+    return linkBytecode(
+      artifact.bytecode,
+      artifact.linkReferences,
+      deployedLibraries,
+    );
+  }
+
   // Deploy ERC8262Verifier
   const verifierArtifact = readForgeArtifact(
     "ERC8262Verifier.sol",
@@ -125,7 +169,7 @@ export async function deployContracts(): Promise<DeployedContracts> {
   );
   const oracleHash = await walletClient.deployContract({
     abi: oracleArtifact.abi,
-    bytecode: oracleArtifact.bytecode,
+    bytecode: await linkLibraries(oracleArtifact),
     // Audit F-2: constructor now takes initialProviderIds atomically with the
     // initial config so denylist enforcement is in effect from block one.
     args: [verifierAddress, account.address, FIXTURE_HASHES.CONFIG_HASH, [1n]],
@@ -139,11 +183,7 @@ export async function deployContracts(): Promise<DeployedContracts> {
   const circuits: [string, string, number][] = [
     ["compliance_verifier.sol", "ComplianceVerifier", PROOF_TYPES.COMPLIANCE],
     ["risk_score_verifier.sol", "RiskScoreVerifier", PROOF_TYPES.RISK_SCORE],
-    [
-      "pattern_verifier.sol",
-      "PatternVerifier",
-      PROOF_TYPES.PATTERN,
-    ],
+    ["pattern_verifier.sol", "PatternVerifier", PROOF_TYPES.PATTERN],
     [
       "attestation_verifier.sol",
       "AttestationVerifier",
@@ -159,29 +199,9 @@ export async function deployContracts(): Promise<DeployedContracts> {
 
   for (const [solidityFile, contractName, proofType] of circuits) {
     const artifact = readForgeArtifact(solidityFile, contractName);
-    let bytecode = artifact.bytecode;
-
-    if (Object.keys(artifact.linkReferences).length > 0) {
-      const libraries: Record<string, Address> = {};
-      for (const [, libs] of Object.entries(artifact.linkReferences)) {
-        for (const libName of Object.keys(libs)) {
-          const libArtifact = readForgeArtifact(solidityFile, libName);
-          const libHash = await walletClient.deployContract({
-            abi: libArtifact.abi,
-            bytecode: libArtifact.bytecode,
-          });
-          const libReceipt = await publicClient.waitForTransactionReceipt({
-            hash: libHash,
-          });
-          libraries[libName] = libReceipt.contractAddress!;
-        }
-      }
-      bytecode = linkBytecode(bytecode, artifact.linkReferences, libraries);
-    }
-
     const hash = await walletClient.deployContract({
       abi: artifact.abi,
-      bytecode,
+      bytecode: await linkLibraries(artifact),
     });
     const receipt = await publicClient.waitForTransactionReceipt({ hash });
     const addr = receipt.contractAddress!;

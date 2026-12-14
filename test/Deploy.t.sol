@@ -11,6 +11,7 @@ import {PublishLogic} from "../script/lib/PublishLogic.sol";
 import {ProviderSetLogic} from "../script/lib/ProviderSetLogic.sol";
 import {ERC8262Verifier} from "../src/ERC8262Verifier.sol";
 import {ERC8262Oracle} from "../src/ERC8262Oracle.sol";
+import {OracleValidation} from "../src/libraries/OracleValidation.sol";
 import {Timelock} from "../src/Timelock.sol";
 import {ProofTypes} from "../src/libraries/ProofTypes.sol";
 
@@ -55,11 +56,11 @@ contract ScriptHarness is RecordLogic, BootstrapLogic, PublishLogic, ProviderSet
         return _deploy(cfg, _loadRoles());
     }
 
-    function locateWithRegistryFlag(bool registry, bytes32 salt) external view returns (Deployment memory) {
+    function locateWithRegistryFlag(bool registry, bytes32 salt) external returns (Deployment memory) {
         ChainConfig memory cfg = _loadChainConfig();
         cfg.deploySettlementRegistry = registry;
         cfg.deploySalt = salt;
-        return _locate(cfg, _loadRoles());
+        return _locate(cfg, _loadRoles(), false);
     }
 
     function parseChainConfig(string memory json) external view returns (ChainConfig memory) {
@@ -86,10 +87,24 @@ contract ScriptHarness is RecordLogic, BootstrapLogic, PublishLogic, ProviderSet
         _bootstrap(oracle, _loadChainConfig(), _loadRoles(), p, false);
     }
 
-    function locate(bytes32 salt) external view returns (Deployment memory) {
+    function locate(bytes32 salt) external returns (Deployment memory) {
         ChainConfig memory cfg = _loadChainConfig();
         cfg.deploySalt = salt;
-        return _locate(cfg, _loadRoles());
+        return _locate(cfg, _loadRoles(), false);
+    }
+
+    /// @dev Stand-in for the RPC's `eth_getCode` in `_locate(.., onChain = true)`.
+    bytes internal chainCode;
+
+    function locateOnChain(bytes32 salt, bytes memory code) external returns (Deployment memory) {
+        chainCode = code;
+        ChainConfig memory cfg = _loadChainConfig();
+        cfg.deploySalt = salt;
+        return _locate(cfg, _loadRoles(), true);
+    }
+
+    function _chainCode(address) internal view override returns (bytes memory) {
+        return chainCode;
     }
 
     function registeredProviders(ERC8262Oracle oracle) external view returns (ProviderKeys[] memory) {
@@ -495,6 +510,22 @@ contract DeployScriptsTest is DeployScriptsBase {
         for (uint256 i; i < 9; i++) {
             assertEq(located.typeVerifiers[i], d.typeVerifiers[i]);
         }
+    }
+
+    /// @dev #76 review MEDIUM: forge deploys a missing linked library into the simulation, so
+    ///      RecordDeployment must read the library's code from the chain. Empty or different
+    ///      code there is refused; the code this build links is accepted.
+    function test_record_requiresOracleValidationOnChain() public {
+        _deploy(BASE_SEPOLIA, false);
+        address lib = address(OracleValidation);
+
+        vm.expectRevert(bytes("OracleValidation has no code on chain (only in the simulation): not deployed"));
+        h.locateOnChain(bytes32("test-salt"), "");
+        vm.expectRevert(bytes("OracleValidation code on chain differs from this build"));
+        h.locateOnChain(bytes32("test-salt"), hex"00");
+
+        DeployLogic.Deployment memory located = h.locateOnChain(bytes32("test-salt"), lib.code);
+        assertGt(address(located.oracle).code.length, 0);
     }
 
     // ---- deploySettlementRegistry ----

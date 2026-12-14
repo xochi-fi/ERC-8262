@@ -5,6 +5,7 @@ import {Test, Vm} from "forge-std/Test.sol";
 import {SettlementRegistry} from "../src/SettlementRegistry.sol";
 import {ISettlementRegistry} from "../src/interfaces/ISettlementRegistry.sol";
 import {ERC8262Oracle} from "../src/ERC8262Oracle.sol";
+import {IERC8262OracleErrors} from "../src/interfaces/IERC8262OracleErrors.sol";
 import {ERC8262Verifier} from "../src/ERC8262Verifier.sol";
 import {IERC8262Oracle} from "../src/interfaces/IERC8262Oracle.sol";
 import {IUltraVerifier} from "../src/interfaces/IUltraVerifier.sol";
@@ -1134,7 +1135,7 @@ contract SettlementRegistryTest is Test {
             bytes32(block.timestamp) // timestamp
         );
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.InvalidAnalysisType.selector, 99));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.InvalidAnalysisType.selector, 99));
         oracle.submitCompliance(0, ProofTypes.PATTERN, proof, publicInputs, bytes32(0));
     }
 
@@ -1385,6 +1386,69 @@ contract SettlementRegistryTest is Test {
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeUnprovable.selector, tradeId, 1));
         registry.recordSubSettlement(tradeId, 0, p0);
+    }
+
+    /// @notice Re-review N-3: the leg scan is cached per revocation epoch. A leg invalidated
+    ///         after the cache was written still blocks the next leg.
+    function test_recordSubSettlement_revert_invalidatedAfterCachedScan() public {
+        vm.prank(alice);
+        bytes32 tradeId = registry.registerTrade(keccak256("trade-cached-invalidate"), 0, 5);
+        bytes32 p0 = _submitComplianceForAlice(0);
+        bytes32 p1 = _submitComplianceForAlice(0);
+        bytes32 p2 = _submitComplianceForAlice(0);
+        vm.startPrank(alice);
+        registry.recordSubSettlement(tradeId, 0, p0);
+        registry.recordSubSettlement(tradeId, 1, p1);
+        registry.recordSubSettlement(tradeId, 2, p2);
+        vm.stopPrank();
+
+        // An unrelated invalidation moves the epoch: the rescan passes and the leg records.
+        bytes32 other = _submitComplianceForAlice(0);
+        uint256 before = oracle.invalidationCount();
+        vm.prank(owner);
+        oracle.invalidateAttestation(other);
+        assertEq(oracle.invalidationCount(), before + 1);
+        bytes32 p3 = _submitComplianceForAlice(0);
+        vm.prank(alice);
+        registry.recordSubSettlement(tradeId, 3, p3);
+
+        vm.prank(owner);
+        oracle.invalidateAttestation(p0);
+        bytes32 p4 = _submitComplianceForAlice(0);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeUnprovable.selector, tradeId, 1));
+        registry.recordSubSettlement(tradeId, 4, p4);
+    }
+
+    /// @notice As above, for a verifier version revoked after the cache was written.
+    function test_recordSubSettlement_revert_versionRevokedAfterCachedScan() public {
+        AlwaysPassVerifier replacement = new AlwaysPassVerifier();
+        vm.prank(owner);
+        verifier.proposeVerifier(ProofTypes.COMPLIANCE, address(replacement), address(replacement).codehash);
+        (, uint256 readyAt,) = verifier.getPendingVerifier(ProofTypes.COMPLIANCE);
+        vm.warp(readyAt - 10 minutes);
+
+        vm.prank(alice);
+        bytes32 tradeId = registry.registerTrade(keccak256("trade-cached-version"), 0, 4);
+        bytes32 p0 = _submitComplianceForAlice(0);
+        bytes32 p1 = _submitComplianceForAlice(0);
+        vm.startPrank(alice);
+        registry.recordSubSettlement(tradeId, 0, p0);
+        registry.recordSubSettlement(tradeId, 1, p1);
+        vm.stopPrank();
+
+        vm.warp(readyAt);
+        uint256 before = verifier.revocationCount();
+        vm.startPrank(owner);
+        verifier.executeVerifierUpdate(ProofTypes.COMPLIANCE);
+        verifier.revokeVerifierVersion(ProofTypes.COMPLIANCE, 1);
+        vm.stopPrank();
+        assertEq(verifier.revocationCount(), before + 1);
+
+        bytes32 p2 = _submitComplianceForAlice(0);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeUnprovable.selector, tradeId, 1));
+        registry.recordSubSettlement(tradeId, 2, p2);
     }
 
     /// @notice Review M-2, L7 cause 2: governance revokes the threshold copied onto an open
@@ -1841,7 +1905,8 @@ contract SettlementRegistryTest is Test {
         registry.canAbandon(missing);
     }
 
-    /// @notice Re-review 2 A-5: the registry refuses an Oracle (or router) without `resumeCount`.
+    /// @notice Re-review 2 A-5: the registry refuses an Oracle (or router) without `resumeCount`,
+    ///         `invalidationCount` or `revocationCount`.
     function test_constructor_revert_oracleWithoutResumeCount() public {
         vm.expectRevert();
         new SettlementRegistry(address(verifier));
