@@ -9,7 +9,8 @@ import {IERC8262Oracle} from "./IERC8262Oracle.sol";
 interface ISettlementRegistry {
     /// @notice A registered trade awaiting sub-settlement completion
     /// @dev pending -> finalized (`finalizeTrade`), pending -> expired (`expireTrade`) or
-    ///      pending -> abandoned (`abandonTrade`); terminal flags are mutually exclusive. Fields
+    ///      pending or expired -> abandoned (`abandonTrade`); `finalized` excludes the others, and
+    ///      an expired trade may still be abandoned (`expired` and `abandoned` both set). Fields
     ///      added for XIP-1 are appended so the ABI tuple keeps its earlier prefix (and they pack
     ///      into the flags' slot).
     struct Settlement {
@@ -56,7 +57,10 @@ interface ISettlementRegistry {
     /// @notice Emitted when the subject closes a trade without a PATTERN proof because
     ///         governance blocks closing it (XIP-1 L7)
     /// @param settledCount Legs recorded when the trade was abandoned
-    /// @param cause 1: a recorded leg is revoked (`isAttestationRevoked`)
+    /// @param cause 1: a recorded leg is revoked (`isAttestationRevoked`); 2: the trade's copied
+    ///        `reportingThreshold` is no longer registered (`isValidReportingThreshold`); 3: the
+    ///        Oracle refuses PATTERN proofs (Oracle or router paused, PATTERN paused at either, or
+    ///        no PATTERN verifier)
     event TradeAbandonedUnprovable(bytes32 indexed tradeId, uint8 settledCount, uint8 cause);
 
     // -------------------------------------------------------------------------
@@ -115,8 +119,11 @@ interface ISettlementRegistry {
     error DuplicateSubSettlementProof(bytes32 tradeId, bytes32 proofHash);
     /// @notice The trade was closed by `abandonTrade`.
     error TradeAlreadyAbandoned(bytes32 tradeId);
-    /// @notice `abandonTrade` without a proof needs a recorded leg that is revoked.
-    error NoRevokedLeg(bytes32 tradeId);
+    /// @notice `abandonTrade` without a proof needs an XIP-1 L7 cause (`unprovableCause` != 0).
+    error ClosingNotBlocked(bytes32 tradeId);
+    /// @notice No leg may be recorded while an XIP-1 L7 cause holds: the trade can then be
+    ///         abandoned without a PATTERN proof, so the leg would never be analysed.
+    error TradeUnprovable(bytes32 tradeId, uint8 cause);
 
     // -------------------------------------------------------------------------
     // Functions
@@ -142,6 +149,7 @@ interface ISettlementRegistry {
     /// @notice Record a sub-settlement by linking it to a verified compliance proof
     /// @dev Attestation: compliance variant for the trade's subject and jurisdiction,
     ///      `block.timestamp <= expiresAt`, `timestamp >= createdAt`, never used by any trade.
+    ///      Reverts `TradeUnprovable` while `unprovableCause(tradeId)` is non-zero.
     /// @param tradeId The trade to record against
     /// @param index The sub-trade index (0-based, must be < subTradeCount)
     /// @param proofHash The proof hash from a prior oracle submission
@@ -168,18 +176,25 @@ interface ISettlementRegistry {
     /// @param tradeId The trade to expire
     function expireTrade(bytes32 tradeId) external;
 
-    /// @notice Close a trade that a revoked leg blocks from finalizing (XIP-1 L7, option b)
-    /// @dev Subject-only, before or after `expiresAt`, while the trade is not finalized,
-    ///      expired or abandoned. Requires a recorded leg with `isAttestationRevoked` true,
-    ///      else `NoRevokedLeg`; the proof arguments are then ignored, as XIP-1 L2 specifies
+    /// @notice Close a trade that governance blocks from finalizing (XIP-1 L7)
+    /// @dev Subject-only, before or after `expiresAt` and after `expireTrade`, while the trade
+    ///      is not finalized or abandoned. Requires `unprovableCause(tradeId)` != 0, else
+    ///      `ClosingNotBlocked`; the proof arguments are then ignored, as XIP-1 L2 specifies
     ///      under L7. Sets `abandoned`, never `finalized`, and emits `TradeAbandonedUnprovable`
-    ///      with cause 1. Such a trade is resolved: it is never flagged unresolved (XIP-1 L3).
-    ///      Abandoning with a closing PATTERN proof when no leg is revoked (XIP-1 L2) is
-    ///      ERC-8262 #39 and reverts `NoRevokedLeg` here.
+    ///      with the cause. Abandoning with a closing PATTERN proof when no cause holds
+    ///      (XIP-1 L2) is ERC-8262 #39 and reverts `ClosingNotBlocked` here.
     /// @param tradeId The trade to abandon
     /// @param patternProofHash Ignored (XIP-1 L2 closing proof, #39)
     /// @param patternPublicInputs Ignored (XIP-1 L2 closing proof, #39)
     function abandonTrade(bytes32 tradeId, bytes32 patternProofHash, bytes calldata patternPublicInputs) external;
+
+    /// @notice XIP-1 L7 cause that currently blocks closing `tradeId`, or 0
+    /// @return cause 1 revoked leg, 2 copied threshold revoked, 3 Oracle refuses PATTERN proofs
+    ///         (see `TradeAbandonedUnprovable`); the lowest that holds
+    function unprovableCause(bytes32 tradeId) external view returns (uint8 cause);
+
+    /// @notice Trade whose leg `proofHash` backs, or zero (XIP-1 G1)
+    function legProofTrade(bytes32 proofHash) external view returns (bytes32 tradeId);
 
     /// @notice Get a settlement record
     /// @param tradeId The trade to query

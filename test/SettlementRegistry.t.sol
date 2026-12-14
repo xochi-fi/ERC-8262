@@ -101,6 +101,22 @@ contract SettlementRegistryTest is Test {
         registry.registerTrade(keccak256("trade-1"), 0, 2);
     }
 
+    /// @notice XIP-1 O3 (review M-3): the v1 pattern circuit asserts
+    ///         `reporting_threshold <= MAX_REPORTING_THRESHOLD`, below u64 max, so a trade on a
+    ///         value between the two could pay legs but never finalize.
+    function test_registerTrade_revert_thresholdAboveCircuitMax() public {
+        uint256 circuitMax = 204962515653461695;
+        _setJurisdictionThreshold(2, circuitMax + 1);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.UnsupportedJurisdiction.selector, 2));
+        registry.registerTrade(keccak256("trade-1"), 2, 2);
+
+        _setJurisdictionThreshold(2, circuitMax);
+        vm.prank(alice);
+        bytes32 tradeId = registry.registerTrade(keccak256("trade-1"), 2, 2);
+        assertEq(registry.getSettlement(tradeId).reportingThreshold, circuitMax);
+    }
+
     /// @notice The trade keeps the threshold in force at registration; a later Oracle change
     ///         applies only to trades registered after it.
     function test_registerTrade_copiesJurisdictionThreshold() public {
@@ -1217,7 +1233,7 @@ contract SettlementRegistryTest is Test {
     }
 
     // -------------------------------------------------------------------------
-    // abandonTrade (XIP-1 L7, option b)
+    // abandonTrade (XIP-1 L7)
     // -------------------------------------------------------------------------
 
     /// @dev Registers a 2-leg trade for alice and records both legs.
@@ -1305,24 +1321,194 @@ contract SettlementRegistryTest is Test {
         registry.recordSubSettlement(tradeId, 1, p2);
     }
 
-    /// @notice Without a revoked leg there is nothing to recover from: abandon is refused,
+    /// @notice Without an L7 cause there is nothing to recover from: abandon is refused,
     ///         with or without recorded legs and whatever proof arguments are passed.
-    function test_abandonTrade_revert_noRevokedLeg() public {
+    function test_abandonTrade_revert_closingNotBlocked() public {
         (bytes32 tradeId,,) = _registerTwoLegTrade(keccak256("trade-abandon-clean"));
         (bytes32 patternProof, bytes memory patternInputs) = _submitPatternBoundTo(tradeId);
+        assertEq(registry.unprovableCause(tradeId), 0);
 
         vm.startPrank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.NoRevokedLeg.selector, tradeId));
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.ClosingNotBlocked.selector, tradeId));
         registry.abandonTrade(tradeId, bytes32(0), "");
-        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.NoRevokedLeg.selector, tradeId));
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.ClosingNotBlocked.selector, tradeId));
         registry.abandonTrade(tradeId, patternProof, patternInputs);
 
         bytes32 emptyTrade = registry.registerTrade(keccak256("trade-abandon-empty"), 0, 2);
-        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.NoRevokedLeg.selector, emptyTrade));
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.ClosingNotBlocked.selector, emptyTrade));
         registry.abandonTrade(emptyTrade, bytes32(0), "");
         vm.stopPrank();
 
         assertFalse(registry.getSettlement(tradeId).abandoned);
+    }
+
+    /// @notice Review M-1: once a revoked leg opens the proof-less abandon, the subject cannot
+    ///         keep paying legs that no PATTERN analysis will ever see.
+    function test_recordSubSettlement_revert_afterRevokedLeg() public {
+        vm.prank(alice);
+        bytes32 tradeId = registry.registerTrade(keccak256("trade-revoked-then-legs"), 0, 16);
+        bytes32 p0 = _submitComplianceForAlice(0);
+        vm.prank(alice);
+        registry.recordSubSettlement(tradeId, 0, p0);
+        vm.prank(owner);
+        oracle.invalidateAttestation(p0);
+
+        vm.warp(block.timestamp + 1 hours);
+        bytes32 p1 = _submitComplianceForAlice(0);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeUnprovable.selector, tradeId, 1));
+        registry.recordSubSettlement(tradeId, 1, p1);
+
+        // The refused leg stays free for another trade, and the abandon reports one unanalysed leg.
+        assertEq(registry.legProofTrade(p1), bytes32(0));
+        vm.expectEmit(true, false, false, true);
+        emit ISettlementRegistry.TradeAbandonedUnprovable(tradeId, 1, 1);
+        vm.prank(alice);
+        registry.abandonTrade(tradeId, bytes32(0), "");
+    }
+
+    /// @notice The leg scan skips unrecorded slots: a revoked leg recorded at the last index,
+    ///         after empty ones, still blocks further legs.
+    function test_recordSubSettlement_revert_revokedLegAfterGap() public {
+        vm.prank(alice);
+        bytes32 tradeId = registry.registerTrade(keccak256("trade-gap"), 0, 4);
+        bytes32 p3 = _submitComplianceForAlice(0);
+        vm.prank(alice);
+        registry.recordSubSettlement(tradeId, 3, p3);
+        bytes32 p1 = _submitComplianceForAlice(0);
+        vm.prank(alice);
+        registry.recordSubSettlement(tradeId, 1, p1);
+        vm.prank(owner);
+        oracle.invalidateAttestation(p3);
+
+        bytes32 p0 = _submitComplianceForAlice(0);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeUnprovable.selector, tradeId, 1));
+        registry.recordSubSettlement(tradeId, 0, p0);
+    }
+
+    /// @notice Review M-2, L7 cause 2: governance revokes the threshold copied onto an open
+    ///         trade, so every closing PATTERN proof fails Oracle validation; the trade abandons
+    ///         without a proof and takes no more legs.
+    function test_abandonTrade_thresholdRevokedMidTrade() public {
+        vm.prank(alice);
+        bytes32 tradeId = registry.registerTrade(keccak256("trade-threshold-revoked"), 0, 3);
+        bytes32 p0 = _submitComplianceForAlice(0);
+        vm.prank(alice);
+        registry.recordSubSettlement(tradeId, 0, p0);
+
+        vm.prank(owner);
+        oracle.revokeReportingThreshold(bytes32(uint256(THRESHOLD)));
+        assertEq(registry.unprovableCause(tradeId), 2);
+
+        bytes32 p1 = _submitComplianceForAlice(0);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeUnprovable.selector, tradeId, 2));
+        registry.recordSubSettlement(tradeId, 1, p1);
+
+        vm.expectEmit(true, false, false, true);
+        emit ISettlementRegistry.TradeAbandonedUnprovable(tradeId, 1, 2);
+        vm.prank(alice);
+        registry.abandonTrade(tradeId, bytes32(0), "");
+        assertTrue(registry.getSettlement(tradeId).abandoned);
+    }
+
+    /// @notice Re-registering the revoked threshold lifts cause 2: abandon is refused again.
+    function test_abandonTrade_thresholdRestored_closingNotBlocked() public {
+        (bytes32 tradeId,,) = _registerTwoLegTrade(keccak256("trade-threshold-restored"));
+        vm.startPrank(owner);
+        oracle.revokeReportingThreshold(bytes32(uint256(THRESHOLD)));
+        oracle.registerReportingThreshold(0, bytes32(uint256(THRESHOLD)));
+        vm.stopPrank();
+
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.ClosingNotBlocked.selector, tradeId));
+        registry.abandonTrade(tradeId, bytes32(0), "");
+    }
+
+    /// @notice Review M-2, L7 cause 3: each way the Oracle refuses PATTERN submissions opens
+    ///         the proof-less abandon, and lifting it closes it again.
+    function test_unprovableCause_patternRefused() public {
+        (bytes32 tradeId,,) = _registerTwoLegTrade(keccak256("trade-pattern-refused"));
+        vm.startPrank(owner);
+
+        oracle.pauseProofType(ProofTypes.PATTERN);
+        assertEq(registry.unprovableCause(tradeId), 3, "Oracle PATTERN pause");
+        oracle.unpauseProofType(ProofTypes.PATTERN);
+
+        oracle.pause();
+        assertEq(registry.unprovableCause(tradeId), 3, "Oracle global pause");
+        oracle.unpause();
+
+        verifier.pauseProofType(ProofTypes.PATTERN);
+        assertEq(registry.unprovableCause(tradeId), 3, "router PATTERN pause");
+        verifier.unpauseProofType(ProofTypes.PATTERN);
+
+        verifier.pause();
+        assertEq(registry.unprovableCause(tradeId), 3, "router global pause");
+        verifier.unpause();
+
+        vm.stopPrank();
+        assertEq(registry.unprovableCause(tradeId), 0);
+    }
+
+    /// @notice L7 cause 3 with no PATTERN verifier ever set on the router.
+    function test_unprovableCause_noPatternVerifier() public {
+        ERC8262Verifier bare = new ERC8262Verifier(owner);
+        ERC8262Oracle bareOracle = new ERC8262Oracle(address(bare), owner, INITIAL_CONFIG, _defaultProviders());
+        vm.prank(owner);
+        bareOracle.registerReportingThreshold(0, bytes32(uint256(THRESHOLD)));
+        SettlementRegistry bareRegistry = new SettlementRegistry(address(bareOracle));
+
+        vm.prank(alice);
+        bytes32 tradeId = bareRegistry.registerTrade(keccak256("trade-no-verifier"), 0, 2);
+        assertEq(bareRegistry.unprovableCause(tradeId), 3);
+    }
+
+    function test_abandonTrade_patternPaused_blocksLegsAndAbandons() public {
+        vm.prank(alice);
+        bytes32 tradeId = registry.registerTrade(keccak256("trade-pattern-paused"), 0, 2);
+        bytes32 p0 = _submitComplianceForAlice(0);
+        vm.prank(alice);
+        registry.recordSubSettlement(tradeId, 0, p0);
+
+        vm.prank(owner);
+        oracle.pauseProofType(ProofTypes.PATTERN);
+        bytes32 p1 = _submitComplianceForAlice(0);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeUnprovable.selector, tradeId, 3));
+        registry.recordSubSettlement(tradeId, 1, p1);
+
+        vm.expectEmit(true, false, false, true);
+        emit ISettlementRegistry.TradeAbandonedUnprovable(tradeId, 1, 3);
+        vm.prank(alice);
+        registry.abandonTrade(tradeId, bytes32(0), "");
+    }
+
+    /// @notice The lowest cause that holds is reported.
+    function test_unprovableCause_lowestWins() public {
+        (bytes32 tradeId, bytes32 p1,) = _registerTwoLegTrade(keccak256("trade-causes"));
+        vm.startPrank(owner);
+        oracle.pauseProofType(ProofTypes.PATTERN);
+        oracle.revokeReportingThreshold(bytes32(uint256(THRESHOLD)));
+        assertEq(registry.unprovableCause(tradeId), 2);
+        oracle.invalidateAttestation(p1);
+        assertEq(registry.unprovableCause(tradeId), 1);
+        vm.stopPrank();
+    }
+
+    function test_unprovableCause_revert_tradeNotFound() public {
+        bytes32 tradeId = keccak256("nonexistent");
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeNotFound.selector, tradeId));
+        registry.unprovableCause(tradeId);
+    }
+
+    /// @notice XIP-1 G1: the leg-reuse map is readable, so clients can pre-check a proof.
+    function test_legProofTrade_view() public {
+        (bytes32 tradeId, bytes32 p1, bytes32 p2) = _registerTwoLegTrade(keccak256("trade-leg-view"));
+        assertEq(registry.legProofTrade(p1), tradeId);
+        assertEq(registry.legProofTrade(p2), tradeId);
+        assertEq(registry.legProofTrade(keccak256("unused")), bytes32(0));
     }
 
     function test_abandonTrade_revert_notSubject() public {
@@ -1353,15 +1539,27 @@ contract SettlementRegistryTest is Test {
         registry.abandonTrade(tradeId, bytes32(0), "");
     }
 
-    function test_abandonTrade_revert_expired() public {
+    /// @notice Review H-1: `expireTrade` is permissionless, so a third party calling it first
+    ///         must not take the proof-less abandon away from the subject (XIP-1 L2, L4).
+    function test_abandonTrade_afterExpireTrade_byThirdParty() public {
         (bytes32 tradeId,, bytes32 p2) = _registerTwoLegTrade(keccak256("trade-abandon-expired"));
         vm.prank(owner);
         oracle.invalidateAttestation(p2);
         vm.warp(block.timestamp + 7 days + 1);
+        vm.prank(bob);
         registry.expireTrade(tradeId);
 
+        vm.expectEmit(true, false, false, true);
+        emit ISettlementRegistry.TradeAbandonedUnprovable(tradeId, 2, 1);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeExpiredError.selector, tradeId));
+        registry.abandonTrade(tradeId, bytes32(0), "");
+
+        ISettlementRegistry.Settlement memory s = registry.getSettlement(tradeId);
+        assertTrue(s.expired);
+        assertTrue(s.abandoned);
+        assertFalse(s.finalized);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeAlreadyAbandoned.selector, tradeId));
         registry.abandonTrade(tradeId, bytes32(0), "");
     }
 

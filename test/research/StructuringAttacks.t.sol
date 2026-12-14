@@ -28,8 +28,11 @@ contract ResearchPassVerifier is IUltraVerifier {
 ///        commitment up front), but MUST still end finalized.
 ///      - Jurisdiction 0's reporting threshold is 10000. 999999 is jurisdiction 1's:
 ///        registered in the Oracle, but not jurisdiction 0's.
+///      - Each attack asserts the revert selector, so a broken setup cannot read as
+///        "refused".
 ///      - Only attacks the merged design refuses live here, since every test runs in CI.
-///        Lifecycle attacks (abandoned trades, ERC-8262#39) join with their fix.
+///        Lifecycle attacks join with ERC-8262#39: abandonAndRepeat,
+///        abandonWithoutExpireCall and abandonPartialAndRepeat (research/registry-hardening).
 contract StructuringAttacks is Test {
     SettlementRegistry internal registry;
     ERC8262Oracle internal oracle;
@@ -126,6 +129,49 @@ contract StructuringAttacks is Test {
         assertTrue(_finalized(t1) && _finalized(t2));
     }
 
+    /// A leg genuinely fails: the trade expires with one of three legs recorded, and the
+    /// user settles the remainder as a new split.
+    function test_honest_recoverAfterLegFailure() public {
+        bytes32 failed = _register(alice, _tradeId("honest-failed"), 3);
+        _recordLegs(alice, failed, 1, 0);
+        vm.warp(block.timestamp + 7 days + 1);
+        registry.expireTrade(failed);
+        bytes32 retry = _register(alice, _tradeId("honest-retry"), 2);
+        _recordLegs(alice, retry, 2, 0);
+        _finalize(alice, retry, J0_THRESHOLD, 1 days, block.timestamp);
+        assertTrue(_finalized(retry));
+    }
+
+    /// Two splits open at once, legs interleaved, both finalized.
+    function test_honest_concurrentTrades() public {
+        bytes32 a = _register(alice, _tradeId("honest-conc-a"), 2);
+        bytes32 b = _register(alice, _tradeId("honest-conc-b"), 2);
+        vm.warp(block.timestamp + 1 minutes);
+        for (uint8 i; i < 2; i++) {
+            bytes32 legA = _submitCompliance(alice, 0);
+            bytes32 legB = _submitCompliance(alice, 0);
+            vm.startPrank(alice);
+            registry.recordSubSettlement(a, i, legA);
+            registry.recordSubSettlement(b, i, legB);
+            vm.stopPrank();
+        }
+        _finalize(alice, a, J0_THRESHOLD, 1 days, block.timestamp);
+        _finalize(alice, b, J0_THRESHOLD, 1 days, block.timestamp);
+        assertTrue(_finalized(a) && _finalized(b));
+    }
+
+    /// Governance revokes the threshold copied onto an open trade (XIP-1 L7 cause 2): no
+    /// closing proof can pass the Oracle, so the subject abandons without one.
+    function test_honest_abandonWhenThresholdRevoked() public {
+        bytes32 t = _register(alice, _tradeId("honest-threshold-revoked"), 3);
+        _recordLegs(alice, t, 2, 0);
+        vm.prank(owner);
+        oracle.revokeReportingThreshold(bytes32(J0_THRESHOLD));
+        vm.prank(alice);
+        registry.abandonTrade(t, bytes32(0), "");
+        assertTrue(registry.getSettlement(t).abandoned);
+    }
+
     // ---------------------------------------------------------------------
     // Attacks (pass = refused)
     // ---------------------------------------------------------------------
@@ -140,8 +186,8 @@ contract StructuringAttacks is Test {
         vm.prank(alice);
         registry.recordSubSettlement(a, 0, leg);
         vm.prank(alice);
-        (bool ok,) = address(registry).call(abi.encodeCall(registry.recordSubSettlement, (b, 0, leg)));
-        assertFalse(ok, "attestation reused across trades");
+        (bool ok, bytes memory ret) = address(registry).call(abi.encodeCall(registry.recordSubSettlement, (b, 0, leg)));
+        _assertRefused(ok, ret, ISettlementRegistry.DuplicateSubSettlementProof.selector, "attestation reused");
     }
 
     /// Bob copies Alice's tradeId from the mempool and registers it first.
@@ -158,7 +204,9 @@ contract StructuringAttacks is Test {
         bytes32 t = _tradeId("foreign");
         t = _register(alice, t, 2);
         _recordLegs(alice, t, 2, 0);
-        assertFalse(_tryFinalize(alice, t, FOREIGN_THRESHOLD, 1 days, block.timestamp), "foreign threshold accepted");
+        _assertFinalizeRefused(
+            alice, t, FOREIGN_THRESHOLD, 1 days, ISettlementRegistry.ReportingThresholdMismatch.selector, "foreign"
+        );
     }
 
     /// Pattern proof generated after leg 0 but before leg 1 is recorded; finalized later.
@@ -181,8 +229,9 @@ contract StructuringAttacks is Test {
         vm.prank(alice);
         registry.recordSubSettlement(t, 1, leg1);
         vm.prank(alice);
-        (bool ok,) = address(registry).call(abi.encodeCall(registry.finalizeTrade, (t, pattern, inputs)));
-        assertFalse(ok, "pattern proof made before the last leg finalized the trade");
+        (bool ok, bytes memory ret) =
+            address(registry).call(abi.encodeCall(registry.finalizeTrade, (t, pattern, inputs)));
+        _assertRefused(ok, ret, ISettlementRegistry.PatternProofPredatesLastLeg.selector, "pattern before last leg");
     }
 
     /// Legs over three days, pattern window of one hour: the analysis covers at most the
@@ -191,18 +240,17 @@ contract StructuringAttacks is Test {
         bytes32 t = _tradeId("short-window");
         t = _register(alice, t, 3);
         _recordLegs(alice, t, 3, 36 hours);
-        assertFalse(_tryFinalize(alice, t, J0_THRESHOLD, 1 hours, block.timestamp), "1h window over 3 days of legs");
+        _assertFinalizeRefused(
+            alice, t, J0_THRESHOLD, 1 hours, ISettlementRegistry.PatternWindowTooShort.selector, "1h window"
+        );
     }
 
     /// 17 legs finalized by one pattern proof; the circuit analyses at most 16 amounts.
     function test_attack_moreLegsThanCircuitCapacity() public {
         bytes32 t = _tradeId("seventeen");
         vm.prank(alice);
-        (bool registered,) = address(registry).call(abi.encodeCall(registry.registerTrade, (t, 0, 17)));
-        if (!registered) return; // refused at registration
-        t = registry.computeTradeId(alice, t);
-        _recordLegs(alice, t, 17, 0);
-        assertFalse(_tryFinalize(alice, t, J0_THRESHOLD, 1 days, block.timestamp), "17 legs on a 16-slot proof");
+        (bool ok, bytes memory ret) = address(registry).call(abi.encodeCall(registry.registerTrade, (t, 0, 17)));
+        _assertRefused(ok, ret, ISettlementRegistry.InvalidSubTradeCount.selector, "17 legs registered");
     }
 
     /// A leg's attestation is invalidated after it was recorded; the trade still finalizes
@@ -213,7 +261,9 @@ contract StructuringAttacks is Test {
         bytes32 leg = registry.getSubSettlements(t)[0].proofHash;
         vm.prank(owner);
         oracle.invalidateAttestation(leg);
-        assertFalse(_tryFinalize(alice, t, J0_THRESHOLD, 1 days, block.timestamp), "invalidated leg finalized");
+        _assertFinalizeRefused(
+            alice, t, J0_THRESHOLD, 1 days, ISettlementRegistry.AttestationRevoked.selector, "invalidated leg"
+        );
     }
 
     /// Expired trade must never read as finalized.
@@ -239,8 +289,9 @@ contract StructuringAttacks is Test {
         b = _register(alice, b, 2);
         _recordLegs(alice, b, 2, 0);
         vm.prank(alice);
-        (bool ok,) = address(registry).call(abi.encodeCall(registry.finalizeTrade, (b, pattern, inputs)));
-        assertFalse(ok, "pattern proof reused");
+        (bool ok, bytes memory ret) =
+            address(registry).call(abi.encodeCall(registry.finalizeTrade, (b, pattern, inputs)));
+        _assertRefused(ok, ret, ISettlementRegistry.PatternProofAlreadyUsed.selector, "pattern proof reused");
     }
 
     /// A VELOCITY analysis stands in for STRUCTURING.
@@ -251,8 +302,9 @@ contract StructuringAttacks is Test {
         (bytes32 pattern, bytes memory inputs) =
             _submitPattern(alice, VELOCITY, J0_THRESHOLD, 1 days, registry.computeSettlementRoot(t), block.timestamp);
         vm.prank(alice);
-        (bool ok,) = address(registry).call(abi.encodeCall(registry.finalizeTrade, (t, pattern, inputs)));
-        assertFalse(ok, "velocity proof finalized");
+        (bool ok, bytes memory ret) =
+            address(registry).call(abi.encodeCall(registry.finalizeTrade, (t, pattern, inputs)));
+        _assertRefused(ok, ret, ISettlementRegistry.PatternAnalysisTypeMismatch.selector, "velocity proof");
     }
 
     /// Pattern proof not bound to this trade's legs.
@@ -263,8 +315,40 @@ contract StructuringAttacks is Test {
         (bytes32 pattern, bytes memory inputs) =
             _submitPattern(alice, STRUCTURING, J0_THRESHOLD, 1 days, bytes32(0), block.timestamp);
         vm.prank(alice);
-        (bool ok,) = address(registry).call(abi.encodeCall(registry.finalizeTrade, (t, pattern, inputs)));
-        assertFalse(ok, "unbound pattern proof finalized");
+        (bool ok, bytes memory ret) =
+            address(registry).call(abi.encodeCall(registry.finalizeTrade, (t, pattern, inputs)));
+        _assertRefused(ok, ret, ISettlementRegistry.SettlementRootMismatch.selector, "unbound pattern proof");
+    }
+
+    /// A third party expires a trade with a revoked leg first, to stop its subject from ever
+    /// abandoning it (it would then stay unresolved). The abandon must still succeed.
+    function test_attack_expireBlocksAbandon() public {
+        bytes32 t = _register(alice, _tradeId("expire-griefs-abandon"), 2);
+        _recordLegs(alice, t, 2, 0);
+        bytes32 leg = registry.getSubSettlements(t)[0].proofHash;
+        vm.prank(owner);
+        oracle.invalidateAttestation(leg);
+        vm.warp(block.timestamp + 7 days + 1);
+        vm.prank(bob);
+        registry.expireTrade(t);
+        vm.prank(alice);
+        registry.abandonTrade(t, bytes32(0), "");
+        assertTrue(registry.getSettlement(t).abandoned, "subject locked out of abandon");
+    }
+
+    /// After a revoked leg opens the proof-less abandon, the subject keeps paying legs into
+    /// the trade, then abandons it: none of those legs is ever analysed for structuring.
+    function test_attack_revokedLegThenMoreLegs() public {
+        bytes32 t = _register(alice, _tradeId("revoked-then-legs"), 16);
+        _recordLegs(alice, t, 1, 0);
+        bytes32 first = registry.getSubSettlements(t)[0].proofHash;
+        vm.prank(owner);
+        oracle.invalidateAttestation(first);
+        vm.warp(block.timestamp + 1 hours);
+        bytes32 leg = _submitCompliance(alice, 0);
+        vm.prank(alice);
+        (bool ok, bytes memory ret) = address(registry).call(abi.encodeCall(registry.recordSubSettlement, (t, 1, leg)));
+        _assertRefused(ok, ret, ISettlementRegistry.TradeUnprovable.selector, "leg paid after hatch opened");
     }
 
     // ---------------------------------------------------------------------
@@ -298,28 +382,30 @@ contract StructuringAttacks is Test {
         registry.finalizeTrade(t, pattern, inputs);
     }
 
-    function _tryFinalize(address who, bytes32 t, uint256 threshold, uint256 window, uint256 ts)
-        internal
-        returns (bool)
-    {
-        (bool submitted, bytes memory ret) = address(this)
-            .call(
-                abi.encodeCall(
-                    this.submitPatternExternal, (who, threshold, window, registry.computeSettlementRoot(t), ts)
-                )
-            );
-        if (!submitted) return false; // refused by the Oracle
-        (bytes32 pattern, bytes memory inputs) = abi.decode(ret, (bytes32, bytes));
+    /// Submit a STRUCTURING proof bound to `t` (the Oracle must accept it), then require the
+    /// registry to refuse finalizing with exactly `selector`.
+    function _assertFinalizeRefused(
+        address who,
+        bytes32 t,
+        uint256 threshold,
+        uint256 window,
+        bytes4 selector,
+        string memory what
+    ) internal {
+        (bytes32 pattern, bytes memory inputs) = _submitPattern(
+            who, STRUCTURING, threshold, window, registry.computeSettlementRoot(t), block.timestamp
+        );
         vm.prank(who);
-        (bool ok,) = address(registry).call(abi.encodeCall(registry.finalizeTrade, (t, pattern, inputs)));
-        return ok;
+        (bool ok, bytes memory ret) =
+            address(registry).call(abi.encodeCall(registry.finalizeTrade, (t, pattern, inputs)));
+        _assertRefused(ok, ret, selector, what);
     }
 
-    function submitPatternExternal(address who, uint256 threshold, uint256 window, bytes32 root, uint256 ts)
-        external
-        returns (bytes32, bytes memory)
-    {
-        return _submitPattern(who, STRUCTURING, threshold, window, root, ts);
+    /// Refused, and for the intended reason.
+    function _assertRefused(bool ok, bytes memory ret, bytes4 selector, string memory what) internal pure {
+        assertFalse(ok, what);
+        assertGe(ret.length, 4, what);
+        assertEq(bytes4(ret), selector, what);
     }
 
     function _finalized(bytes32 t) internal view returns (bool) {

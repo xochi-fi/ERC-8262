@@ -33,8 +33,17 @@ contract SettlementRegistry is ISettlementRegistry {
     ///         so a larger trade could be finalized with legs the analysis never saw.
     uint8 internal constant MAX_SUB_TRADES = 16;
 
-    /// @notice `TradeAbandonedUnprovable` cause: a recorded leg is revoked (XIP-1 L7).
-    uint8 internal constant ABANDON_CAUSE_REVOKED_LEG = 1;
+    /// @notice `TradeAbandonedUnprovable` / `TradeUnprovable` causes (XIP-1 L7): a recorded leg
+    ///         is revoked; the copied threshold is no longer registered; the Oracle refuses
+    ///         PATTERN proofs.
+    uint8 internal constant CAUSE_REVOKED_LEG = 1;
+    uint8 internal constant CAUSE_THRESHOLD_REVOKED = 2;
+    uint8 internal constant CAUSE_PATTERN_REFUSED = 3;
+
+    /// @notice Largest `reporting_threshold` the v1 pattern circuit accepts
+    ///         (`MAX_REPORTING_THRESHOLD`, circuits/pattern/src/main.nr). No PATTERN proof exists
+    ///         above it, so a trade copying a larger value could never finalize (XIP-1 O3).
+    uint256 internal constant PATTERN_MAX_REPORTING_THRESHOLD = 204962515653461695;
 
     /// @notice Settlement storage by tradeId
     mapping(bytes32 tradeId => Settlement settlement) internal _settlements;
@@ -50,7 +59,7 @@ contract SettlementRegistry is ISettlementRegistry {
 
     /// @notice Trade each compliance proof hash backs a leg of. Global, not per trade: one
     ///         attestation evidences one payment, so it backs at most one leg of one trade.
-    mapping(bytes32 proofHash => bytes32 tradeId) internal _legProofTrade;
+    mapping(bytes32 proofHash => bytes32 tradeId) public legProofTrade;
 
     /// @notice BN254 scalar field modulus. Settlement_root public input is a Field
     ///         element; the keccak commitment must be reduced mod this so the
@@ -79,10 +88,10 @@ contract SettlementRegistry is ISettlementRegistry {
             revert InvalidSubTradeCount(subTradeCount);
         }
         // The value must still be registered (a revoked one would fail every PATTERN proof)
-        // and fit the pattern circuit's u64 `reporting_threshold`.
+        // and be provable by the pattern circuit (`<= MAX_REPORTING_THRESHOLD`, within u64).
         bytes32 threshold = _oracle.jurisdictionReportingThreshold(jurisdictionId);
         if (
-            threshold == bytes32(0) || uint256(threshold) > type(uint64).max
+            threshold == bytes32(0) || uint256(threshold) > PATTERN_MAX_REPORTING_THRESHOLD
                 || !_oracle.isValidReportingThreshold(threshold)
         ) {
             revert UnsupportedJurisdiction(jurisdictionId);
@@ -156,10 +165,14 @@ contract SettlementRegistry is ISettlementRegistry {
         if (attestation.timestamp < settlement.createdAt) {
             revert AttestationPredatesTrade(proofHash, attestation.timestamp, settlement.createdAt);
         }
-        bytes32 holder = _legProofTrade[proofHash];
+        bytes32 holder = legProofTrade[proofHash];
         if (holder != bytes32(0)) revert DuplicateSubSettlementProof(holder, proofHash);
+        // Once governance blocks closing (XIP-1 L7) the trade can be abandoned without a
+        // PATTERN proof, so no further leg may be paid into it unanalysed.
+        uint8 cause = _unprovableCause(tradeId, settlement);
+        if (cause != 0) revert TradeUnprovable(tradeId, cause);
 
-        _legProofTrade[proofHash] = tradeId;
+        legProofTrade[proofHash] = tradeId;
 
         _subSettlements[tradeId][index] =
             SubSettlement({index: index, proofHash: proofHash, settledAt: block.timestamp});
@@ -285,21 +298,46 @@ contract SettlementRegistry is ISettlementRegistry {
         if (msg.sender != settlement.subject) revert NotTradeSubject(msg.sender, settlement.subject);
         if (settlement.finalized) revert TradeAlreadyFinalized(tradeId);
         if (settlement.abandoned) revert TradeAlreadyAbandoned(tradeId);
-        if (settlement.expired) revert TradeExpiredError(tradeId);
+        // `expired` is no bar: expireTrade is permissionless, and an expired trade with legs
+        // stays unresolved until abandoned (XIP-1 L2, L4).
 
-        // XIP-1 L7 (b): a revoked leg can never be replaced (`SubTradeAlreadySettled`) and
-        // blocks finalizeTrade, so the subject closes the trade without a proof.
-        uint8 legCount = settlement.subTradeCount;
-        bool revokedLeg;
-        for (uint8 i; i < legCount && !revokedLeg; ++i) {
-            bytes32 leg = _subSettlements[tradeId][i].proofHash;
-            revokedLeg = leg != bytes32(0) && _oracle.isAttestationRevoked(leg);
-        }
-        if (!revokedLeg) revert NoRevokedLeg(tradeId);
+        // XIP-1 L7: governance blocks closing, so the subject closes the trade without a proof.
+        uint8 cause = _unprovableCause(tradeId, settlement);
+        if (cause == 0) revert ClosingNotBlocked(tradeId);
 
         settlement.abandoned = true;
 
-        emit TradeAbandonedUnprovable(tradeId, settlement.settledCount, ABANDON_CAUSE_REVOKED_LEG);
+        emit TradeAbandonedUnprovable(tradeId, settlement.settledCount, cause);
+    }
+
+    /// @inheritdoc ISettlementRegistry
+    function unprovableCause(bytes32 tradeId) external view returns (uint8 cause) {
+        Settlement storage settlement = _settlements[tradeId];
+        if (settlement.createdAt == 0) revert TradeNotFound(tradeId);
+        return _unprovableCause(tradeId, settlement);
+    }
+
+    /// @dev First XIP-1 L7 cause that holds, or 0. Cause 3 mirrors the Oracle's submission
+    ///      path: its own global and PATTERN pause, then `resolveVerifier` (router pause,
+    ///      PATTERN pause, verifier unset). The router never revokes its current verifier.
+    function _unprovableCause(bytes32 tradeId, Settlement storage settlement) internal view returns (uint8) {
+        // Stops once every recorded leg is seen, so unrecorded tail slots are not read.
+        uint8 remaining = settlement.settledCount;
+        for (uint8 i; remaining != 0; ++i) {
+            bytes32 leg = _subSettlements[tradeId][i].proofHash;
+            if (leg == bytes32(0)) continue;
+            if (_oracle.isAttestationRevoked(leg)) return CAUSE_REVOKED_LEG;
+            --remaining;
+        }
+        if (!_oracle.isValidReportingThreshold(bytes32(uint256(settlement.reportingThreshold)))) {
+            return CAUSE_THRESHOLD_REVOKED;
+        }
+        if (_oracle.paused() || _oracle.isProofTypePaused(ProofTypes.PATTERN)) return CAUSE_PATTERN_REFUSED;
+        try _oracle.verifier().resolveVerifier(ProofTypes.PATTERN) returns (address resolved) {
+            return resolved == address(0) ? CAUSE_PATTERN_REFUSED : 0;
+        } catch {
+            return CAUSE_PATTERN_REFUSED;
+        }
     }
 
     /// @notice Compute the `settlement_root` public input that a PATTERN proof
