@@ -64,12 +64,20 @@ interface ForgeArtifact {
   linkReferences: LinkReferences;
 }
 
+// `sourcePath` (a link reference's full path) is checked against the artifact's compilation
+// target: `out/` is keyed by file basename, so two sources sharing one would be mixed up.
 function readForgeArtifact(
   solidityFile: string,
   contractName: string,
+  sourcePath?: string,
 ): ForgeArtifact {
   const path = resolve(FORGE_OUT, solidityFile, `${contractName}.json`);
   const raw = JSON.parse(readFileSync(path, "utf-8"));
+  const target = raw.metadata?.settings?.compilationTarget ?? {};
+  if (sourcePath && target[sourcePath] !== contractName)
+    throw new Error(
+      `${path} is not ${sourcePath}:${contractName} (${JSON.stringify(target)})`,
+    );
   return {
     abi: raw.abi as unknown[],
     bytecode: raw.bytecode.object as Hex,
@@ -121,7 +129,7 @@ export async function deployContracts(): Promise<DeployedContracts> {
       for (const libName of Object.keys(libs)) {
         const key = `${path}:${libName}`;
         if (deployedLibraries[key]) continue;
-        const libArtifact = readForgeArtifact(basename(path), libName);
+        const libArtifact = readForgeArtifact(basename(path), libName, path);
         const libHash = await walletClient.deployContract({
           abi: libArtifact.abi,
           bytecode: await linkLibraries(libArtifact),
