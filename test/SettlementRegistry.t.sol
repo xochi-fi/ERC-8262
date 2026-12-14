@@ -1406,12 +1406,12 @@ contract SettlementRegistryTest is Test {
         vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeUnprovable.selector, tradeId, 2));
         registry.recordSubSettlement(tradeId, 1, p1);
 
-        // Cause 2 can lift (re-registration), so it opens the abandon only once the trade is
-        // marked blocked and its original deadline has passed.
+        // Cause 2 can lift (re-registration), so it opens the abandon only once a marked block
+        // has held past the trade's deadline.
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.ClosingBlockedTransiently.selector, tradeId, 2));
         registry.abandonTrade(tradeId, bytes32(0), "");
-        _markAndPassDeadline(tradeId, 2);
+        _markAndOutlast(tradeId, 2);
 
         vm.expectEmit(true, false, false, true);
         emit ISettlementRegistry.TradeAbandonedUnprovable(tradeId, 1, 2);
@@ -1420,16 +1420,21 @@ contract SettlementRegistryTest is Test {
         assertTrue(registry.getSettlement(tradeId).abandoned);
     }
 
-    /// @dev `markBlocked` (by a third party) while a cause holds, then warp just past the
-    ///      original deadline.
-    function _markAndPassDeadline(bytes32 tradeId, uint8 cause) internal {
+    /// @dev `markBlocked` (by a third party) while a cause holds, then warp just past
+    ///      `expiresAt` with the block unbroken. Marked early, so the deadline is not extended.
+    function _markAndOutlast(bytes32 tradeId, uint8 cause) internal {
         ISettlementRegistry.Settlement memory s = registry.getSettlement(tradeId);
         vm.expectEmit(true, false, false, true);
-        emit ISettlementRegistry.TradeMarkedBlocked(tradeId, cause, s.expiresAt + 7 days);
+        emit ISettlementRegistry.TradeMarkedBlocked(tradeId, cause, block.timestamp, s.createdAt + 7 days);
         vm.prank(bob);
         registry.markBlocked(tradeId);
-        assertEq(registry.getSettlement(tradeId).expiresAt, s.createdAt + 14 days);
+        assertEq(registry.getSettlement(tradeId).expiresAt, s.createdAt + 7 days);
+        (bool open,) = registry.canAbandon(tradeId);
+        assertFalse(open, "not before expiresAt");
         vm.warp(s.createdAt + 7 days + 1);
+        (bool open2, uint8 c) = registry.canAbandon(tradeId);
+        assertTrue(open2);
+        assertEq(c, cause);
     }
 
     /// @notice Re-registering the revoked threshold lifts cause 2: abandon is refused again.
@@ -1501,7 +1506,7 @@ contract SettlementRegistryTest is Test {
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.ClosingBlockedTransiently.selector, tradeId, 3));
         registry.abandonTrade(tradeId, bytes32(0), "");
-        _markAndPassDeadline(tradeId, 3);
+        _markAndOutlast(tradeId, 3);
 
         vm.expectEmit(true, false, false, true);
         emit ISettlementRegistry.TradeAbandonedUnprovable(tradeId, 1, 3);
@@ -1546,17 +1551,302 @@ contract SettlementRegistryTest is Test {
         registry.abandonTrade(tradeId, bytes32(0), "");
     }
 
-    /// @notice Causes 2 and 3 open the abandon only up to the extended `expiresAt`.
-    function test_abandonTrade_transientCause_closesAtExtendedExpiry() public {
+    /// @notice A block that held without a break past `expiresAt` stays open after it, also
+    ///         after a third party's `expireTrade` (the trade could never have closed).
+    function test_abandonTrade_transientCause_heldPastExpiry() public {
         (bytes32 tradeId,,) = _registerTwoLegTrade(keccak256("trade-extension-ends"));
         vm.prank(owner);
         oracle.pauseProofType(ProofTypes.PATTERN);
-        _markAndPassDeadline(tradeId, 3);
-        vm.warp(registry.getSettlement(tradeId).expiresAt + 1);
+        _markAndOutlast(tradeId, 3);
+        vm.warp(block.timestamp + 30 days);
+        registry.expireTrade(tradeId);
+        vm.prank(alice);
+        registry.abandonTrade(tradeId, bytes32(0), "");
+        assertTrue(registry.getSettlement(tradeId).abandoned);
+    }
+
+    function _blip(bool on) internal {
+        vm.prank(owner);
+        if (on) oracle.pauseProofType(ProofTypes.PATTERN);
+        else oracle.unpauseProofType(ProofTypes.PATTERN);
+    }
+
+    /// @notice Re-review 2 A-1 (`test_fix2_residualWideWindow`): a marked one-block pause on
+    ///         day 0 and an unrelated one after the deadline are two blocks, not one: the
+    ///         16-leg trade cannot be abandoned unanalysed.
+    function test_abandonTrade_twoSeparateBlocks_refused() public {
+        vm.prank(alice);
+        bytes32 tradeId = registry.registerTrade(keccak256("trade-two-blocks"), 0, 16);
+        uint256 createdAt = block.timestamp;
+        bytes32 p = _submitComplianceForAlice(0);
+        vm.prank(alice);
+        registry.recordSubSettlement(tradeId, 0, p);
+        _blip(true);
+        vm.prank(bob);
+        registry.markBlocked(tradeId);
+        _blip(false);
+        for (uint8 i = 1; i < 16; i++) {
+            vm.warp(block.timestamp + 10 hours);
+            p = _submitComplianceForAlice(0);
+            vm.prank(alice);
+            registry.recordSubSettlement(tradeId, i, p);
+        }
+        // A second, unrelated pause after the deadline, and one inside the 14-day cap.
+        uint64[2] memory at = [uint64(createdAt + 7 days + 1 hours), uint64(createdAt + 14 days - 1 hours)];
+        for (uint256 k; k < 2; k++) {
+            vm.warp(at[k]);
+            _blip(true);
+            vm.prank(alice);
+            vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.ClosingBlockedTransiently.selector, tradeId, 3));
+            registry.abandonTrade(tradeId, bytes32(0), "");
+            (bool open,) = registry.canAbandon(tradeId);
+            assertFalse(open);
+            _blip(false);
+        }
+        assertFalse(registry.getSettlement(tradeId).abandoned);
+    }
+
+    /// @notice A new block marked before the deadline does not inherit an earlier mark, and a
+    ///         later one after a resume does not combine with it.
+    function test_abandonTrade_markedBlockResumedBeforeExpiry_refused() public {
+        (bytes32 tradeId,,) = _registerTwoLegTrade(keccak256("trade-remark"));
+        uint256 createdAt = block.timestamp;
+        _blip(true);
+        registry.markBlocked(tradeId);
+        _blip(false);
+        vm.warp(createdAt + 6 days);
+        _blip(true);
+        vm.expectEmit(true, false, false, true);
+        emit ISettlementRegistry.TradeMarkedBlocked(tradeId, 3, createdAt + 6 days, createdAt + 13 days);
+        registry.markBlocked(tradeId);
+        _blip(false);
+        vm.warp(createdAt + 13 days + 1);
+        _blip(true);
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.ClosingBlockedTransiently.selector, tradeId, 3));
         registry.abandonTrade(tradeId, bytes32(0), "");
-        registry.expireTrade(tradeId);
+    }
+
+    /// @notice Re-review 2 A-1 variant (`test_fix2_causeSwitch`): marked on cause 3, resumed,
+    ///         then cause 2 after the deadline: refused.
+    function test_abandonTrade_causeSwitch_refused() public {
+        (bytes32 tradeId,,) = _registerTwoLegTrade(keccak256("trade-cause-switch"));
+        _blip(true);
+        registry.markBlocked(tradeId);
+        _blip(false);
+        vm.warp(block.timestamp + 7 days + 1);
+        vm.prank(owner);
+        oracle.revokeReportingThreshold(bytes32(uint256(THRESHOLD)));
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.ClosingBlockedTransiently.selector, tradeId, 2));
+        registry.abandonTrade(tradeId, bytes32(0), "");
+    }
+
+    /// @notice Every lift path at the Oracle and router moves the epoch, so a mark taken before
+    ///         it no longer opens the abandon.
+    function test_abandonTrade_everyResumeBreaksTheBlock() public {
+        for (uint256 k; k < 5; k++) {
+            (bytes32 tradeId,,) = _registerTwoLegTrade(keccak256(abi.encode("trade-resume", k)));
+            vm.startPrank(owner);
+            if (k == 0) oracle.pause();
+            else if (k == 1) oracle.pauseProofType(ProofTypes.PATTERN);
+            else if (k == 2) verifier.pause();
+            else if (k == 3) verifier.pauseProofType(ProofTypes.PATTERN);
+            else oracle.revokeReportingThreshold(bytes32(uint256(THRESHOLD)));
+            vm.stopPrank();
+            registry.markBlocked(tradeId);
+            vm.startPrank(owner);
+            // Lift and re-impose the same block: the registry cannot tell it held throughout.
+            if (k == 0) {
+                oracle.unpause();
+                oracle.pause();
+            } else if (k == 1) {
+                oracle.unpauseProofType(ProofTypes.PATTERN);
+                oracle.pauseProofType(ProofTypes.PATTERN);
+            } else if (k == 2) {
+                verifier.unpause();
+                verifier.pause();
+            } else if (k == 3) {
+                verifier.unpauseProofType(ProofTypes.PATTERN);
+                verifier.pauseProofType(ProofTypes.PATTERN);
+            } else {
+                oracle.registerReportingThreshold(0, bytes32(uint256(THRESHOLD)));
+                oracle.revokeReportingThreshold(bytes32(uint256(THRESHOLD)));
+            }
+            vm.stopPrank();
+            vm.warp(registry.getSettlement(tradeId).expiresAt + 1);
+            (bool open, uint8 cause) = registry.canAbandon(tradeId);
+            assertFalse(open, "resume must break the block");
+            assertEq(cause, k == 4 ? 2 : 3);
+            // Undo for the next round.
+            vm.startPrank(owner);
+            if (k == 0) oracle.unpause();
+            else if (k == 1) oracle.unpauseProofType(ProofTypes.PATTERN);
+            else if (k == 2) verifier.unpause();
+            else if (k == 3) verifier.unpauseProofType(ProofTypes.PATTERN);
+            else oracle.registerReportingThreshold(0, bytes32(uint256(THRESHOLD)));
+            vm.stopPrank();
+        }
+    }
+
+    /// @notice Setting a first PATTERN verifier is a resume at the router, by either path;
+    ///         replacing one, or setting another type's, is not.
+    function test_resumeCount_firstPatternVerifier() public {
+        ERC8262Verifier initial = new ERC8262Verifier(owner);
+        ERC8262Verifier proposed = new ERC8262Verifier(owner);
+        vm.startPrank(owner);
+        initial.setVerifierInitial(ProofTypes.COMPLIANCE, address(verifier));
+        assertEq(initial.resumeCount(), 0);
+        initial.setVerifierInitial(ProofTypes.PATTERN, address(verifier));
+        assertEq(initial.resumeCount(), 1);
+        initial.grantRole(initial.CONFIG_ROLE(), owner);
+        initial.proposeVerifier(ProofTypes.PATTERN, address(oracle), address(oracle).codehash);
+        vm.warp(block.timestamp + 1 days + 1);
+        initial.executeVerifierUpdate(ProofTypes.PATTERN);
+        assertEq(initial.resumeCount(), 1, "replacing a set verifier lifts nothing");
+
+        proposed.grantRole(proposed.CONFIG_ROLE(), owner);
+        proposed.proposeVerifier(ProofTypes.PATTERN, address(verifier), address(verifier).codehash);
+        vm.warp(block.timestamp + 1 days + 1);
+        proposed.executeVerifierUpdate(ProofTypes.PATTERN);
+        assertEq(proposed.resumeCount(), 1, "first PATTERN verifier via the timelock");
+        vm.stopPrank();
+    }
+
+    /// @notice Unpausing another proof type is not a PATTERN resume: the block holds.
+    function test_abandonTrade_otherTypeResume_keepsTheBlock() public {
+        (bytes32 tradeId,,) = _registerTwoLegTrade(keccak256("trade-other-resume"));
+        vm.startPrank(owner);
+        oracle.pauseProofType(ProofTypes.PATTERN);
+        oracle.pauseProofType(ProofTypes.COMPLIANCE);
+        verifier.pauseProofType(ProofTypes.COMPLIANCE);
+        vm.stopPrank();
+        registry.markBlocked(tradeId);
+        vm.startPrank(owner);
+        oracle.unpauseProofType(ProofTypes.COMPLIANCE);
+        verifier.unpauseProofType(ProofTypes.COMPLIANCE);
+        vm.stopPrank();
+        vm.warp(registry.getSettlement(tradeId).expiresAt + 1);
+        vm.prank(alice);
+        registry.abandonTrade(tradeId, bytes32(0), "");
+    }
+
+    /// @notice Re-review 2 A-3: a block early in the trade extends nothing; a late one gives one
+    ///         TTL from the observation, capped at createdAt + 14 days.
+    function test_markBlocked_extendsFromObservation() public {
+        (bytes32 tradeId,,) = _registerTwoLegTrade(keccak256("trade-extension"));
+        uint256 createdAt = block.timestamp;
+        _blip(true);
+        registry.markBlocked(tradeId);
+        assertEq(registry.getSettlement(tradeId).expiresAt, createdAt + 7 days, "day-0 block");
+        _blip(false);
+        vm.warp(createdAt + 5 days);
+        _blip(true);
+        registry.markBlocked(tradeId);
+        assertEq(registry.getSettlement(tradeId).expiresAt, createdAt + 12 days);
+        vm.warp(createdAt + 11 days);
+        registry.markBlocked(tradeId);
+        assertEq(registry.getSettlement(tradeId).expiresAt, createdAt + 14 days, "cap");
+        _blip(false);
+    }
+
+    /// @notice Re-review 2 A-3 (`test_fix2_blipDoublesTTL`): a day-0 blip no longer lets legs
+    ///         record on day 13.
+    function test_markBlocked_earlyBlip_noExtraTime() public {
+        vm.prank(alice);
+        bytes32 tradeId = registry.registerTrade(keccak256("trade-ttl"), 0, 2);
+        bytes32 p0 = _submitComplianceForAlice(0);
+        vm.prank(alice);
+        registry.recordSubSettlement(tradeId, 0, p0);
+        _blip(true);
+        registry.markBlocked(tradeId);
+        _blip(false);
+        vm.warp(registry.getSettlement(tradeId).createdAt + 13 days);
+        bytes32 p1 = _submitComplianceForAlice(0);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeExpiredError.selector, tradeId));
+        registry.recordSubSettlement(tradeId, 1, p1);
+    }
+
+    /// @notice Re-review 2 A-2: marks repeat. A trade marked on an early blip is marked again on
+    ///         a later block that then holds past the extended deadline, and abandons.
+    function test_markBlocked_rearms_afterEarlierMark() public {
+        (bytes32 tradeId,,) = _registerTwoLegTrade(keccak256("trade-rearm"));
+        uint256 createdAt = block.timestamp;
+        _blip(true);
+        registry.markBlocked(tradeId);
+        _blip(false);
+        vm.warp(createdAt + 6 days);
+        vm.prank(owner);
+        oracle.pause();
+        registry.markBlocked(tradeId);
+        vm.warp(createdAt + 8 days);
+        registry.markBlocked(tradeId); // same block: keeps the day-6 start, extends to day 14 cap
+        ISettlementRegistry.Settlement memory s = registry.getSettlement(tradeId);
+        assertEq(s.expiresAt, createdAt + 14 days);
+        vm.warp(s.expiresAt + 1);
+        vm.prank(alice);
+        registry.abandonTrade(tradeId, bytes32(0), "");
+        assertTrue(registry.getSettlement(tradeId).abandoned);
+    }
+
+    /// @notice Re-review 2 A-2 for cause 2: a completed rotation (the jurisdiction moved to
+    ///         another registered value) is permanent for the trade, marked or not.
+    function test_abandonTrade_thresholdRotated_permanent() public {
+        (bytes32 tradeId,,) = _registerTwoLegTrade(keccak256("trade-rotated"));
+        vm.warp(block.timestamp + 7 days + 1); // unmarked and expired
+        vm.startPrank(owner);
+        oracle.revokeReportingThreshold(bytes32(uint256(THRESHOLD)));
+        (bool open,) = registry.canAbandon(tradeId);
+        assertFalse(open, "revoke-first window is transient");
+        oracle.registerReportingThreshold(0, bytes32(uint256(THRESHOLD + 1)));
+        vm.stopPrank();
+        (bool open2, uint8 cause) = registry.canAbandon(tradeId);
+        assertTrue(open2);
+        assertEq(cause, 2);
+        vm.prank(alice);
+        registry.abandonTrade(tradeId, bytes32(0), "");
+    }
+
+    /// @notice Another jurisdiction moving to a new value is not a rotation of this trade's.
+    function test_abandonTrade_otherJurisdictionRotated_refused() public {
+        (bytes32 tradeId,,) = _registerTwoLegTrade(keccak256("trade-other-rotated"));
+        vm.startPrank(owner);
+        oracle.revokeReportingThreshold(bytes32(uint256(THRESHOLD)));
+        oracle.registerReportingThreshold(1, bytes32(uint256(THRESHOLD + 1)));
+        vm.stopPrank();
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.ClosingBlockedTransiently.selector, tradeId, 2));
+        registry.abandonTrade(tradeId, bytes32(0), "");
+    }
+
+    /// @notice Re-review 2 A-4: `canAbandon` mirrors `abandonTrade`.
+    function test_canAbandon_states() public {
+        (bytes32 tradeId, bytes32 p1,) = _registerTwoLegTrade(keccak256("trade-can-abandon"));
+        (bool open, uint8 cause) = registry.canAbandon(tradeId);
+        assertFalse(open);
+        assertEq(cause, 0);
+        vm.prank(owner);
+        oracle.invalidateAttestation(p1);
+        (open, cause) = registry.canAbandon(tradeId);
+        assertTrue(open);
+        assertEq(cause, 1);
+        vm.prank(alice);
+        registry.abandonTrade(tradeId, bytes32(0), "");
+        (open, cause) = registry.canAbandon(tradeId);
+        assertFalse(open);
+        assertEq(cause, 0);
+        bytes32 missing = keccak256("nonexistent");
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeNotFound.selector, missing));
+        registry.canAbandon(missing);
+    }
+
+    /// @notice Re-review 2 A-5: the registry refuses an Oracle (or router) without `resumeCount`.
+    function test_constructor_revert_oracleWithoutResumeCount() public {
+        vm.expectRevert();
+        new SettlementRegistry(address(verifier));
+        vm.expectRevert();
+        new SettlementRegistry(makeAddr("eoa"));
     }
 
     /// @notice A pause no one marked gives no abandon after the deadline either.
@@ -1583,7 +1873,10 @@ contract SettlementRegistryTest is Test {
         vm.prank(owner);
         oracle.pause();
         registry.markBlocked(tradeId);
-        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeAlreadyMarked.selector, tradeId));
+        registry.markBlocked(tradeId); // repeatable
+
+        vm.warp(registry.getSettlement(tradeId).expiresAt + 1);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeExpiredError.selector, tradeId));
         registry.markBlocked(tradeId);
 
         bytes32 done = _setupAndFinalizeTradeForAlice2();

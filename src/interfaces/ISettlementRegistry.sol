@@ -20,7 +20,7 @@ interface ISettlementRegistry {
         uint8 subTradeCount; // total sub-trades expected
         uint8 settledCount; // sub-trades settled so far
         uint256 createdAt;
-        uint256 expiresAt; // createdAt + 7 days, plus 7 days once `markBlocked`
+        uint256 expiresAt; // createdAt + 7 days; `markBlocked` moves it to <= createdAt + 14 days
         bool finalized; // true only after a successful finalizeTrade
         bool expired; // true only after expireTrade closed the trade unfinalized
         uint64 lastSettledAt; // block.timestamp of the latest recordSubSettlement (0 before any)
@@ -63,10 +63,11 @@ interface ISettlementRegistry {
     ///        no PATTERN verifier)
     event TradeAbandonedUnprovable(bytes32 indexed tradeId, uint8 settledCount, uint8 cause);
 
-    /// @notice Emitted when `markBlocked` extends a trade that governance blocks from closing
+    /// @notice Emitted when `markBlocked` records that governance blocks closing a trade
     /// @param cause The cause that held (see `TradeAbandonedUnprovable`)
-    /// @param expiresAt The extended deadline
-    event TradeMarkedBlocked(bytes32 indexed tradeId, uint8 cause, uint256 expiresAt);
+    /// @param blockedSince First observation of the current unbroken block
+    /// @param expiresAt The trade's deadline after the call (possibly extended)
+    event TradeMarkedBlocked(bytes32 indexed tradeId, uint8 cause, uint256 blockedSince, uint256 expiresAt);
 
     // -------------------------------------------------------------------------
     // Errors
@@ -129,11 +130,9 @@ interface ISettlementRegistry {
     /// @notice No leg may be recorded while an XIP-1 L7 cause holds: the trade can then be
     ///         abandoned without a PATTERN proof, so the leg would never be analysed.
     error TradeUnprovable(bytes32 tradeId, uint8 cause);
-    /// @notice Cause 2 or 3 holds, but opens `abandonTrade` only on a `markBlocked` trade past
-    ///         its original deadline (`createdAt + 7 days`) and not past `expiresAt`.
+    /// @notice Cause 2 or 3 holds, but has not been shown to block the trade past `expiresAt`
+    ///         without a break (see `abandonTrade`, `canAbandon`).
     error ClosingBlockedTransiently(bytes32 tradeId, uint8 cause);
-    /// @notice `markBlocked` extends a trade once.
-    error TradeAlreadyMarked(bytes32 tradeId);
 
     // -------------------------------------------------------------------------
     // Functions
@@ -189,9 +188,11 @@ interface ISettlementRegistry {
     /// @notice Close a trade that governance blocks from finalizing (XIP-1 L7)
     /// @dev Subject-only, while the trade is not finalized or abandoned. Requires
     ///      `unprovableCause(tradeId)` != 0, else `ClosingNotBlocked`. Cause 1 counts at any time,
-    ///      including after `expiresAt` and `expireTrade`. Causes 2 and 3 can lift, so they count
-    ///      only on a trade `markBlocked` extended, after its original deadline
-    ///      (`createdAt + 7 days`) and up to `expiresAt`, else `ClosingBlockedTransiently`.
+    ///      including after `expiresAt` and `expireTrade`; so does cause 2 once the jurisdiction's
+    ///      `jurisdictionReportingThreshold` is another registered value. Otherwise causes 2 and 3
+    ///      can lift, so they count only after `expiresAt`, and only if the block `markBlocked`
+    ///      last recorded (before `expiresAt`) has held since without a break, else
+    ///      `ClosingBlockedTransiently`. `canAbandon` evaluates this.
     ///      The proof arguments are ignored, as XIP-1 L2 specifies
     ///      under L7. Sets `abandoned`, never `finalized`, and emits `TradeAbandonedUnprovable`
     ///      with the cause. Abandoning with a closing PATTERN proof when no cause holds
@@ -201,17 +202,28 @@ interface ISettlementRegistry {
     /// @param patternPublicInputs Ignored (XIP-1 L2 closing proof, #39)
     function abandonTrade(bytes32 tradeId, bytes32 patternProofHash, bytes calldata patternPublicInputs) external;
 
-    /// @notice Record that governance blocks closing `tradeId` and extend it by 7 days, once
-    /// @dev Permissionless. Requires `unprovableCause(tradeId)` != 0 (`ClosingNotBlocked`), the
-    ///      trade neither finalized, abandoned, already marked (`TradeAlreadyMarked`) nor past
-    ///      `expiresAt`. Emits `TradeMarkedBlocked`. The extension lets the trade record and
-    ///      finalize after a cause lifts; a cause 2 or 3 still holding after the original deadline
-    ///      opens `abandonTrade`.
+    /// @notice Record that governance blocks closing `tradeId`, and extend it
+    /// @dev Permissionless and repeatable. Requires `unprovableCause(tradeId)` != 0
+    ///      (`ClosingNotBlocked`) and the trade neither finalized, abandoned nor past `expiresAt`.
+    ///      Starts a new observation unless the Oracle's and router's `resumeCount` are unchanged
+    ///      since the last one (then the block has held throughout and the earlier start stays).
+    ///      Sets `expiresAt` to at least `now + 7 days`, capped at `createdAt + 14 days`, so a
+    ///      trade can record and finalize after the cause lifts. A cause 2 or 3 that then holds
+    ///      without a break past `expiresAt` opens `abandonTrade`. Wallets and keepers MUST call
+    ///      it whenever they see a cause (`TradeUnprovable`, `unprovableCause` != 0) and again
+    ///      after any unpause: an unmarked trade blocked over its deadline cannot be abandoned.
+    ///      Emits `TradeMarkedBlocked`.
     function markBlocked(bytes32 tradeId) external;
+
+    /// @notice Whether `abandonTrade` would close `tradeId` now, and the cause it would report
+    /// @return open True if the subject's `abandonTrade` succeeds now
+    /// @return cause `unprovableCause(tradeId)`, or 0 if the trade is finalized or abandoned
+    function canAbandon(bytes32 tradeId) external view returns (bool open, uint8 cause);
 
     /// @notice XIP-1 L7 cause that currently blocks closing `tradeId`, or 0
     /// @return cause 1 revoked leg, 2 copied threshold revoked, 3 Oracle refuses PATTERN proofs
-    ///         (see `TradeAbandonedUnprovable`); the lowest that holds
+    ///         (see `TradeAbandonedUnprovable`); the lowest that holds. Non-zero does not by
+    ///         itself open `abandonTrade` (see `canAbandon`).
     function unprovableCause(bytes32 tradeId) external view returns (uint8 cause);
 
     /// @notice Trade whose leg `proofHash` backs, or zero (XIP-1 G1)

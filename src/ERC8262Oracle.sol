@@ -75,6 +75,12 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
     ///         0 = never set, no split trades in that jurisdiction.
     mapping(uint8 jurisdictionId => bytes32 threshold) public jurisdictionReportingThreshold;
 
+    /// @notice Bumped by every change that can lift a block on PATTERN proofs: `unpause`,
+    ///         `unpauseProofType(PATTERN)`, and a reporting threshold becoming valid. A settlement
+    ///         registry reads it (with the router's) to tell a block that held throughout from two
+    ///         separate ones. Never decreases.
+    uint256 public resumeCount;
+
     /// @notice Per-proof-type pause state for surgical incident response
     mapping(uint8 proofType => bool isPaused) internal _proofTypePaused;
 
@@ -1055,6 +1061,9 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
     function registerReportingThreshold(uint8 jurisdictionId, bytes32 threshold) external onlyRole(REGISTRAR_ROLE) {
         if (!_validReportingThresholds[threshold]) {
             _validReportingThresholds[threshold] = true;
+            unchecked {
+                ++resumeCount;
+            }
             emit ReportingThresholdRegistered(threshold);
         }
         jurisdictionReportingThreshold[jurisdictionId] = threshold;
@@ -1089,6 +1098,9 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
     function unpause() external override onlyRole(GUARDIAN_ROLE) {
         if (!paused) revert ContractNotPaused();
         paused = false;
+        unchecked {
+            ++resumeCount;
+        }
         emit Unpaused(msg.sender);
     }
 
@@ -1107,6 +1119,11 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
         if (!ProofTypes.isValidProofType(proofType)) revert ProofTypes.InvalidProofType(proofType);
         if (!_proofTypePaused[proofType]) revert ProofTypeNotPaused(proofType);
         _proofTypePaused[proofType] = false;
+        if (proofType == ProofTypes.PATTERN) {
+            unchecked {
+                ++resumeCount;
+            }
+        }
         emit ProofTypeUnpausedEvent(proofType, msg.sender);
     }
 

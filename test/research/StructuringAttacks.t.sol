@@ -169,7 +169,8 @@ contract StructuringAttacks is Test {
         oracle.revokeReportingThreshold(bytes32(J0_THRESHOLD));
         vm.prank(alice);
         registry.markBlocked(t);
-        vm.warp(registry.getSettlement(t).createdAt + 7 days + 1);
+        // The block must hold, unbroken, past the trade's deadline (extended by the mark).
+        vm.warp(registry.getSettlement(t).expiresAt + 1);
         vm.prank(alice);
         registry.abandonTrade(t, bytes32(0), "");
         assertTrue(registry.getSettlement(t).abandoned);
@@ -369,6 +370,24 @@ contract StructuringAttacks is Test {
         vm.prank(alice);
         (bool ok, bytes memory ret) = address(registry).call(abi.encodeCall(registry.abandonTrade, (t, bytes32(0), "")));
         _assertRefused(ok, ret, ISettlementRegistry.ClosingBlockedTransiently.selector, "abandoned during a pause");
+    }
+
+    /// Two unrelated one-block PATTERN pauses, the first marked on day 0 and the second after
+    /// the deadline: the subject abandons a 16-leg trade it recorded in between (re-review 2 A-1).
+    function test_attack_twoSeparatePausesAbandon() public {
+        bytes32 t = _register(alice, _tradeId("two-pauses"), 16);
+        vm.startPrank(owner);
+        oracle.pauseProofType(ProofTypes.PATTERN);
+        registry.markBlocked(t);
+        oracle.unpauseProofType(ProofTypes.PATTERN);
+        vm.stopPrank();
+        _recordLegs(alice, t, 16, 0);
+        vm.warp(registry.getSettlement(t).createdAt + 7 days + 1 hours);
+        vm.prank(owner);
+        oracle.pauseProofType(ProofTypes.PATTERN);
+        vm.prank(alice);
+        (bool ok, bytes memory ret) = address(registry).call(abi.encodeCall(registry.abandonTrade, (t, bytes32(0), "")));
+        _assertRefused(ok, ret, ISettlementRegistry.ClosingBlockedTransiently.selector, "two pauses joined");
     }
 
     /// After a revoked leg opens the proof-less abandon, the subject keeps paying legs into

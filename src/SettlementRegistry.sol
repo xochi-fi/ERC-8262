@@ -57,6 +57,17 @@ contract SettlementRegistry is ISettlementRegistry {
     ///         finalizing more than one settlement.
     mapping(bytes32 patternProofHash => bool used) internal _usedPatternProofs;
 
+    /// @notice A governance block `markBlocked` observed on a trade (XIP-1 L7 causes 2, 3).
+    /// @param since First observation of the block; 0 = never marked
+    /// @param epoch `_resumeEpoch()` at `since`. While it is unchanged, nothing that can lift a
+    ///        cause 2 or 3 has happened, so the block has held without a break since `since`.
+    struct BlockedMark {
+        uint64 since;
+        uint192 epoch;
+    }
+
+    mapping(bytes32 tradeId => BlockedMark mark) internal _blockedMarks;
+
     /// @notice Trade each compliance proof hash backs a leg of. Global, not per trade: one
     ///         attestation evidences one payment, so it backs at most one leg of one trade.
     mapping(bytes32 proofHash => bytes32 tradeId) public legProofTrade;
@@ -71,6 +82,9 @@ contract SettlementRegistry is ISettlementRegistry {
     constructor(address oracle_) {
         if (oracle_ == address(0)) revert ZeroAddress();
         _oracle = ERC8262Oracle(oracle_);
+        // Reverts against an Oracle or router without `resumeCount` (anything before XIP-1 #38):
+        // `markBlocked` and `abandonTrade` depend on it.
+        _resumeEpoch();
     }
 
     // -------------------------------------------------------------------------
@@ -304,19 +318,7 @@ contract SettlementRegistry is ISettlementRegistry {
         // XIP-1 L7: governance blocks closing, so the subject closes the trade without a proof.
         uint8 cause = _unprovableCause(tradeId, settlement);
         if (cause == 0) revert ClosingNotBlocked(tradeId);
-        // A revoked leg is permanent. Causes 2 and 3 can lift (a one-block pause, a revoke-first
-        // threshold rotation), so they count only on a trade `markBlocked` saw blocked by its
-        // original deadline, once that deadline has passed and within the extension: one pause
-        // can no longer close a trade that could still have been finalized.
-        if (cause != CAUSE_REVOKED_LEG) {
-            uint256 deadline = settlement.createdAt + TRADE_TTL;
-            if (
-                settlement.expiresAt == deadline || block.timestamp <= deadline
-                    || block.timestamp > settlement.expiresAt
-            ) {
-                revert ClosingBlockedTransiently(tradeId, cause);
-            }
-        }
+        if (!_causeCloses(tradeId, settlement, cause)) revert ClosingBlockedTransiently(tradeId, cause);
 
         settlement.abandoned = true;
 
@@ -329,17 +331,63 @@ contract SettlementRegistry is ISettlementRegistry {
         if (settlement.createdAt == 0) revert TradeNotFound(tradeId);
         if (settlement.finalized) revert TradeAlreadyFinalized(tradeId);
         if (settlement.abandoned) revert TradeAlreadyAbandoned(tradeId);
-        if (settlement.expiresAt != settlement.createdAt + TRADE_TTL) revert TradeAlreadyMarked(tradeId);
         if (block.timestamp > settlement.expiresAt) revert TradeExpiredError(tradeId);
         uint8 cause = _unprovableCause(tradeId, settlement);
         if (cause == 0) revert ClosingNotBlocked(tradeId);
 
-        // The trade lost closing time to governance: give it one more TTL to record and finalize
-        // once the cause lifts, or to abandon (causes 2, 3) if it still holds after the original
-        // deadline.
-        settlement.expiresAt += TRADE_TTL;
+        // Keep the earlier observation while nothing that can lift a cause has happened since:
+        // the block has held throughout. Otherwise this is a new block.
+        uint256 epoch = _resumeEpoch();
+        BlockedMark storage mark = _blockedMarks[tradeId];
+        if (mark.since == 0 || mark.epoch != epoch) {
+            mark.since = uint64(block.timestamp);
+            mark.epoch = uint192(epoch);
+        }
 
-        emit TradeMarkedBlocked(tradeId, cause, settlement.expiresAt);
+        // The trade keeps one TTL after its latest observed block, so it can record and finalize
+        // once the cause lifts; at most createdAt + 2 TTL, inside the pattern circuit's 90-day
+        // window. A block early in the trade extends nothing.
+        uint256 extended = block.timestamp + TRADE_TTL;
+        uint256 cap = settlement.createdAt + 2 * TRADE_TTL;
+        if (extended > cap) extended = cap;
+        if (extended > settlement.expiresAt) settlement.expiresAt = extended;
+
+        emit TradeMarkedBlocked(tradeId, cause, mark.since, settlement.expiresAt);
+    }
+
+    /// @inheritdoc ISettlementRegistry
+    function canAbandon(bytes32 tradeId) external view returns (bool open, uint8 cause) {
+        Settlement storage settlement = _settlements[tradeId];
+        if (settlement.createdAt == 0) revert TradeNotFound(tradeId);
+        if (settlement.finalized || settlement.abandoned) return (false, 0);
+        cause = _unprovableCause(tradeId, settlement);
+        open = cause != 0 && _causeCloses(tradeId, settlement, cause);
+    }
+
+    /// @dev Whether `cause` (non-zero) lets the subject abandon without a proof (XIP-1 L7).
+    ///      A revoked leg is permanent. So is a revoked copied threshold once the jurisdiction
+    ///      has moved to another registered value (a completed rotation). Causes 2 and 3 can
+    ///      otherwise lift (a one-block pause, a revoke-first rotation), so they count only once
+    ///      the trade is past `expiresAt` and the block `markBlocked` last recorded before then
+    ///      has held without a break (no `resumeCount` change at the Oracle or router): one
+    ///      block has run past the deadline, extension included, and the trade could not have
+    ///      closed in it. Two separate blocks never combine (re-review A-1).
+    function _causeCloses(bytes32 tradeId, Settlement storage settlement, uint8 cause) internal view returns (bool) {
+        if (cause == CAUSE_REVOKED_LEG) return true;
+        if (cause == CAUSE_THRESHOLD_REVOKED) {
+            bytes32 current = _oracle.jurisdictionReportingThreshold(settlement.jurisdictionId);
+            if (uint256(current) != settlement.reportingThreshold && _oracle.isValidReportingThreshold(current)) {
+                return true;
+            }
+        }
+        BlockedMark storage mark = _blockedMarks[tradeId];
+        return mark.since != 0 && block.timestamp > settlement.expiresAt && mark.epoch == _resumeEpoch();
+    }
+
+    /// @dev Sum of the Oracle's and the router's `resumeCount`: it moves whenever a cause 2 or 3
+    ///      may have lifted. The router is the Oracle's immutable `verifier`.
+    function _resumeEpoch() internal view returns (uint256) {
+        return _oracle.resumeCount() + _oracle.verifier().resumeCount();
     }
 
     /// @inheritdoc ISettlementRegistry
