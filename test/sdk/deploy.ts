@@ -83,10 +83,11 @@ function linkBytecode(
   libraries: Record<string, Address>,
 ): Hex {
   let linked = bytecode.slice(2);
-  for (const [, libs] of Object.entries(linkReferences)) {
+  for (const [path, libs] of Object.entries(linkReferences)) {
     for (const [libName, refs] of Object.entries(libs)) {
-      const addr = libraries[libName];
-      if (!addr) throw new Error(`Missing library address for ${libName}`);
+      const addr = libraries[`${path}:${libName}`];
+      if (!addr)
+        throw new Error(`Missing library address for ${path}:${libName}`);
       const addrHex = addr.slice(2).toLowerCase();
       for (const ref of refs) {
         const hexStart = ref.start * 2;
@@ -112,23 +113,30 @@ export async function deployContracts(): Promise<DeployedContracts> {
   });
 
   // Deploy every external library `artifact` links (the Oracle's OracleValidation, each
-  // verifier's RelationsLib / ZKTranscriptLib) and return its linked bytecode.
+  // verifier's RelationsLib / ZKTranscriptLib) and return its linked bytecode. Libraries
+  // are deployed once per `path:name` and linked to their own libraries first.
+  const deployedLibraries: Record<string, Address> = {};
   async function linkLibraries(artifact: ForgeArtifact): Promise<Hex> {
-    const libraries: Record<string, Address> = {};
     for (const [path, libs] of Object.entries(artifact.linkReferences)) {
       for (const libName of Object.keys(libs)) {
+        const key = `${path}:${libName}`;
+        if (deployedLibraries[key]) continue;
         const libArtifact = readForgeArtifact(basename(path), libName);
         const libHash = await walletClient.deployContract({
           abi: libArtifact.abi,
-          bytecode: libArtifact.bytecode,
+          bytecode: await linkLibraries(libArtifact),
         });
         const libReceipt = await publicClient.waitForTransactionReceipt({
           hash: libHash,
         });
-        libraries[libName] = libReceipt.contractAddress!;
+        deployedLibraries[key] = libReceipt.contractAddress!;
       }
     }
-    return linkBytecode(artifact.bytecode, artifact.linkReferences, libraries);
+    return linkBytecode(
+      artifact.bytecode,
+      artifact.linkReferences,
+      deployedLibraries,
+    );
   }
 
   // Deploy ERC8262Verifier
@@ -167,11 +175,7 @@ export async function deployContracts(): Promise<DeployedContracts> {
   const circuits: [string, string, number][] = [
     ["compliance_verifier.sol", "ComplianceVerifier", PROOF_TYPES.COMPLIANCE],
     ["risk_score_verifier.sol", "RiskScoreVerifier", PROOF_TYPES.RISK_SCORE],
-    [
-      "pattern_verifier.sol",
-      "PatternVerifier",
-      PROOF_TYPES.PATTERN,
-    ],
+    ["pattern_verifier.sol", "PatternVerifier", PROOF_TYPES.PATTERN],
     [
       "attestation_verifier.sol",
       "AttestationVerifier",
