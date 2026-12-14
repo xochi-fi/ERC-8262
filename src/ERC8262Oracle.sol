@@ -2,6 +2,7 @@
 pragma solidity ^0.8.28;
 
 import {IERC8262Oracle} from "./interfaces/IERC8262Oracle.sol";
+import {IERC8262OracleErrors} from "./interfaces/IERC8262OracleErrors.sol";
 import {ERC8262Verifier} from "./ERC8262Verifier.sol";
 import {IUltraVerifier} from "./interfaces/IUltraVerifier.sol";
 import {IERC165} from "./interfaces/IERC165.sol";
@@ -23,7 +24,7 @@ import {EIP712CredentialRoot} from "./libraries/EIP712CredentialRoot.sol";
 ///      - CONFIG: updateProviderConfig (atomic with provider expansion),
 ///        updateAttestationTTL, compactConfigHistory
 ///      - owner: grant/revoke roles, transfer ownership
-contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
+contract ERC8262Oracle is IERC8262Oracle, IERC8262OracleErrors, IERC165, AccessControl, Pausable {
     /// @notice The verifier contract used to validate proofs
     ERC8262Verifier public immutable verifier;
 
@@ -102,88 +103,11 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
     mapping(address subject => mapping(uint8 jurisdictionId => mapping(uint8 proofType => uint256))) internal
         _typedLastProofTimestamp;
 
-    /// @notice Metadata for a published credential tree root
-    struct CredentialRootInfo {
-        uint256 providerId;
-        uint64 registeredAt;
-        bool revoked;
-    }
-
     /// @dev `_registries.providerSets` tombstone: a revoked binding can never be registered again.
     uint256 internal constant PROVIDER_SET_REVOKED = type(uint256).max;
 
     /// @notice Attestations a guardian has invalidated after issue (key, config or root compromise).
     mapping(bytes32 proofHash => bool invalidated) internal _invalidatedProofs;
-
-    error ProofVerificationFailed();
-    error ProofAlreadyUsed(bytes32 proofHash);
-    error NonCanonicalProof(uint256 wordIndex);
-    error InvalidTTL();
-    error AttestationNotFound(bytes32 proofHash);
-    error PublicInputMismatch();
-    error InvalidConfigHash(bytes32 configHash);
-    error InvalidMerkleRoot(bytes32 merkleRoot);
-    error InvalidMerkleRootProofType(uint8 proofType);
-    error InvalidReportingThreshold(bytes32 threshold);
-    error CannotRevokeCurrentConfig();
-    error ProofResultNegative();
-    error SubmitterMismatch();
-    error ConfigAlreadyCurrent();
-    error AlreadyRegistered();
-    error NotRegistered();
-    error BatchLengthMismatch();
-    error EmptyBatch();
-    error BatchTooLarge();
-    error TimeWindowTooSmall(uint256 timeWindow, uint256 minimum);
-    error TimeWindowTooLarge(uint256 timeWindow, uint256 maximum);
-    error ProofTimestampStale(uint256 proofTimestamp, uint256 blockTimestamp);
-    error ProofTimestampInFuture(uint256 proofTimestamp, uint256 blockTimestamp);
-    error ProofTypePaused(uint8 proofType);
-    error ProofTypeNotPaused(uint8 proofType);
-    error InvalidRiskProofType(uint256 proofType);
-    error InvalidRiskDirection(uint256 direction);
-    error TrivialRiskBound(uint256 boundLower, uint256 boundUpper);
-    error InvalidRiskBound(uint256 boundLower, uint256 boundUpper);
-    error InvalidAnalysisType(uint256 analysisType);
-    error ConfigPermanentlyRevoked(bytes32 configHash);
-    error NotProviderPublisher(uint256 providerId, address caller);
-    error CredentialRootAlreadyPublished(bytes32 root);
-    error CredentialRootNotFound(bytes32 root);
-    error InvalidProviderId();
-    error CredentialRootExpired(bytes32 root, uint256 registeredAt);
-    error RevokedCredentialRoot(bytes32 root);
-    error CredentialRootProviderMismatch(uint256 expected, uint256 actual);
-    error ConfigExpansionNotRegistered(bytes32 configHash);
-    error ProviderDenied(uint256 providerId);
-    error EmptyProviderExpansion();
-    error ProofTimestampNotMonotonic(uint256 proofTimestamp, uint256 lastTimestamp);
-    error SignedSignalsRequired(uint8 jurisdictionId, uint8 proofType);
-    error InvalidSignerPubkeyHash(bytes32 signerPubkeyHash);
-    error InsufficientSigners(uint8 active, uint8 required);
-    error DuplicateSignerProvider(uint256 providerId);
-    error AttestationAlreadyInvalidated(bytes32 proofHash);
-    error BelowJurisdictionMinProviders(uint8 jurisdictionId, uint8 m, uint8 floor);
-    error DuplicateSigner(bytes32 signerPubkeyHash);
-    error InvalidThresholdM(uint8 thresholdM);
-    error CredentialSignerNotSet(uint256 providerId);
-    error InvalidCredentialSignature();
-    error CredentialSignatureOutOfWindow(uint64 notBefore, uint64 notAfter);
-    error InvalidSignatureLength(uint256 length);
-    /// @notice Raised when revoking a credential root that has already been revoked.
-    ///         Distinct from `AlreadyRegistered` so consumers can distinguish
-    ///         "double-revoke" from "duplicate registration".
-    error CredentialRootAlreadyRevoked(bytes32 root);
-    /// @notice A submitted proof's (config_hash, provider_set_hash) pair is not a registered
-    ///         binding, or `registerProviderSetHash` was given a zero provider set hash.
-    ///         (Revoking a pair that is not registered reverts `NotRegistered`.)
-    error InvalidProviderSetHash(bytes32 configHash, bytes32 providerSetHash);
-    /// @notice Re-registering a revoked (config, provider set) binding; revocation is permanent.
-    error ProviderSetPermanentlyRevoked(bytes32 configHash, bytes32 providerSetHash);
-    /// @notice A signed proof's signer belongs to a provider outside its config's expansion.
-    error SignerProviderNotInConfig(uint256 providerId, bytes32 configHash);
-    /// @notice A single-provider compliance type (0x01, 0x07) submitted for a jurisdiction whose
-    ///         multi-provider floor is above 1; use COMPLIANCE_MULTI_SIGNED (0x09) there.
-    error MultiProviderRequired(uint8 jurisdictionId, uint8 proofType, uint8 floor);
 
     event ConfigHistoryCompacted(uint256 entriesRemoved, uint256 newLength);
     event ConfigEvicted(bytes32 indexed configHash);
@@ -345,7 +269,11 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
     /// @notice Whether `proofHash` was guardian-invalidated or verified by a revoked version.
     /// @dev Ignores expiry, for consumers with their own freshness window.
     function isAttestationRevoked(bytes32 proofHash) external view returns (bool) {
-        return _isRevoked(_proofIndex[proofHash]);
+        // Storage pointer: reads the one slot it needs (proofType, verifierUsed) instead of
+        // copying the 7-slot attestation; SettlementRegistry calls this once per leg.
+        ComplianceAttestation storage attestation = _proofIndex[proofHash];
+        return
+            _invalidatedProofs[proofHash] || verifier.isVerifierRevoked(attestation.proofType, attestation.verifierUsed);
     }
 
     /// @dev Current validity of a stored attestation.
@@ -937,10 +865,13 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
     ///      so it takes the 24h default, like signer keys (binding only where the Timelock alone
     ///      holds REGISTRAR). Trades registered earlier keep the
     ///      value copied at registration.
-    /// @param jurisdictionId The jurisdiction whose split trades use this threshold
-    /// @param threshold The threshold value (as bytes32-encoded u64)
+    ///      `threshold == 0` retires the jurisdiction's split support (SettlementRegistry then
+    ///      refuses new trades there) without touching the shared set.
+    /// @param jurisdictionId The jurisdiction whose split trades use this threshold (0-4)
+    /// @param threshold The threshold value (as bytes32-encoded u64), or 0 to unset
     function registerReportingThreshold(uint8 jurisdictionId, bytes32 threshold) external onlyRole(REGISTRAR_ROLE) {
-        if (!_registries.validReportingThresholds[threshold]) {
+        JurisdictionConfig.validateJurisdiction(jurisdictionId);
+        if (threshold != bytes32(0) && !_registries.validReportingThresholds[threshold]) {
             _registries.validReportingThresholds[threshold] = true;
             unchecked {
                 ++resumeCount;

@@ -3,6 +3,7 @@ pragma solidity ^0.8.28;
 
 import {Vm} from "forge-std/Test.sol";
 import {ERC8262Oracle} from "../src/ERC8262Oracle.sol";
+import {IERC8262OracleErrors} from "../src/interfaces/IERC8262OracleErrors.sol";
 import {ERC8262Verifier} from "../src/ERC8262Verifier.sol";
 import {IERC8262Oracle} from "../src/interfaces/IERC8262Oracle.sol";
 import {IUltraVerifier} from "../src/interfaces/IUltraVerifier.sol";
@@ -198,7 +199,9 @@ contract ERC8262OracleTest is OracleTestBase {
     }
 
     function test_getHistoricalProof_revert_notFound() public {
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.AttestationNotFound.selector, bytes32(uint256(999))));
+        vm.expectRevert(
+            abi.encodeWithSelector(IERC8262OracleErrors.AttestationNotFound.selector, bytes32(uint256(999)))
+        );
         oracle.getHistoricalProof(bytes32(uint256(999)));
     }
 
@@ -260,13 +263,13 @@ contract ERC8262OracleTest is OracleTestBase {
 
     function test_updateAttestationTTL_revert_tooLow() public {
         vm.prank(owner);
-        vm.expectRevert(ERC8262Oracle.InvalidTTL.selector);
+        vm.expectRevert(IERC8262OracleErrors.InvalidTTL.selector);
         oracle.updateAttestationTTL(30 minutes);
     }
 
     function test_updateAttestationTTL_revert_tooHigh() public {
         vm.prank(owner);
-        vm.expectRevert(ERC8262Oracle.InvalidTTL.selector);
+        vm.expectRevert(IERC8262OracleErrors.InvalidTTL.selector);
         oracle.updateAttestationTTL(31 days);
     }
 
@@ -283,7 +286,7 @@ contract ERC8262OracleTest is OracleTestBase {
         oracle.submitCompliance(0, ProofTypes.COMPLIANCE, proof, publicInputs, DEFAULT_PROVIDER_SET_HASH);
 
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.ProofAlreadyUsed.selector, expectedHash));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.ProofAlreadyUsed.selector, expectedHash));
         oracle.submitCompliance(0, ProofTypes.COMPLIANCE, proof, publicInputs, DEFAULT_PROVIDER_SET_HASH);
     }
 
@@ -297,7 +300,7 @@ contract ERC8262OracleTest is OracleTestBase {
         // before any jurisdiction-policy check.
         bytes memory publicInputs = _complianceInputsFor(0, DEFAULT_PROVIDER_SET_HASH);
         vm.prank(alice);
-        vm.expectRevert(ERC8262Oracle.PublicInputMismatch.selector);
+        vm.expectRevert(IERC8262OracleErrors.PublicInputMismatch.selector);
         oracle.submitCompliance(2, ProofTypes.COMPLIANCE, _uniqueProof(), publicInputs, DEFAULT_PROVIDER_SET_HASH);
     }
 
@@ -306,7 +309,7 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes memory publicInputs = _complianceInputs();
         bytes32 wrongHash = keccak256("wrong");
         vm.prank(alice);
-        vm.expectRevert(ERC8262Oracle.PublicInputMismatch.selector);
+        vm.expectRevert(IERC8262OracleErrors.PublicInputMismatch.selector);
         oracle.submitCompliance(0, ProofTypes.COMPLIANCE, _uniqueProof(), publicInputs, wrongHash);
     }
 
@@ -514,7 +517,9 @@ contract ERC8262OracleTest is OracleTestBase {
             bytes32(uint256(uint160(alice))) // submitter
         );
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.InvalidConfigHash.selector, bytes32(uint256(0xdead))));
+        vm.expectRevert(
+            abi.encodeWithSelector(IERC8262OracleErrors.InvalidConfigHash.selector, bytes32(uint256(0xdead)))
+        );
         oracle.submitCompliance(0, ProofTypes.COMPLIANCE, _uniqueProof(), publicInputs, DEFAULT_PROVIDER_SET_HASH);
     }
 
@@ -522,7 +527,7 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes32 badConfig = bytes32(uint256(0xdead));
         bytes memory publicInputs = _riskScoreInputs(badConfig);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.InvalidConfigHash.selector, badConfig));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.InvalidConfigHash.selector, badConfig));
         oracle.submitCompliance(0, ProofTypes.RISK_SCORE, _uniqueProof(), publicInputs, bytes32(0));
     }
 
@@ -535,7 +540,7 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes memory publicInputs =
             _riskScoreInputsCustom(RISK_PROOF_THRESHOLD, RISK_DIRECTION_GT, 0, 0, INITIAL_CONFIG, alice);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.TrivialRiskBound.selector, 0, 0));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.TrivialRiskBound.selector, 0, 0));
         oracle.submitCompliance(0, ProofTypes.RISK_SCORE, _uniqueProof(), publicInputs, bytes32(0));
     }
 
@@ -544,7 +549,7 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes memory publicInputs =
             _riskScoreInputsCustom(RISK_PROOF_THRESHOLD, RISK_DIRECTION_GT, 10000, 0, INITIAL_CONFIG, alice);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.TrivialRiskBound.selector, 10000, 0));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.TrivialRiskBound.selector, 10000, 0));
         oracle.submitCompliance(0, ProofTypes.RISK_SCORE, _uniqueProof(), publicInputs, bytes32(0));
     }
 
@@ -553,7 +558,7 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes memory publicInputs =
             _riskScoreInputsCustom(RISK_PROOF_THRESHOLD, RISK_DIRECTION_LT, 10001, 0, INITIAL_CONFIG, alice);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.TrivialRiskBound.selector, 10001, 0));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.TrivialRiskBound.selector, 10001, 0));
         oracle.submitCompliance(0, ProofTypes.RISK_SCORE, _uniqueProof(), publicInputs, bytes32(0));
     }
 
@@ -562,42 +567,42 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes memory publicInputs =
             _riskScoreInputsCustom(RISK_PROOF_THRESHOLD, RISK_DIRECTION_LT, 0, 0, INITIAL_CONFIG, alice);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.TrivialRiskBound.selector, 0, 0));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.TrivialRiskBound.selector, 0, 0));
         oracle.submitCompliance(0, ProofTypes.RISK_SCORE, _uniqueProof(), publicInputs, bytes32(0));
     }
 
     function test_submitCompliance_revert_riskScore_invalidDirection() public {
         bytes memory publicInputs = _riskScoreInputsCustom(RISK_PROOF_THRESHOLD, 3, 5000, 0, INITIAL_CONFIG, alice);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.InvalidRiskDirection.selector, 3));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.InvalidRiskDirection.selector, 3));
         oracle.submitCompliance(0, ProofTypes.RISK_SCORE, _uniqueProof(), publicInputs, bytes32(0));
     }
 
     function test_submitCompliance_revert_riskScore_invalidProofType() public {
         bytes memory publicInputs = _riskScoreInputsCustom(7, RISK_DIRECTION_GT, 5000, 0, INITIAL_CONFIG, alice);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.InvalidRiskProofType.selector, 7));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.InvalidRiskProofType.selector, 7));
         oracle.submitCompliance(0, ProofTypes.RISK_SCORE, _uniqueProof(), publicInputs, bytes32(0));
     }
 
     function test_submitCompliance_revert_riskScore_range_invertedBounds() public {
         bytes memory publicInputs = _riskScoreInputsCustom(RISK_PROOF_RANGE, 0, 5000, 4000, INITIAL_CONFIG, alice);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.InvalidRiskBound.selector, 5000, 4000));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.InvalidRiskBound.selector, 5000, 4000));
         oracle.submitCompliance(0, ProofTypes.RISK_SCORE, _uniqueProof(), publicInputs, bytes32(0));
     }
 
     function test_submitCompliance_revert_riskScore_range_boundUpperOverMax() public {
         bytes memory publicInputs = _riskScoreInputsCustom(RISK_PROOF_RANGE, 0, 0, 10001, INITIAL_CONFIG, alice);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.InvalidRiskBound.selector, 0, 10001));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.InvalidRiskBound.selector, 0, 10001));
         oracle.submitCompliance(0, ProofTypes.RISK_SCORE, _uniqueProof(), publicInputs, bytes32(0));
     }
 
     function test_submitCompliance_revert_riskScore_range_fullDomain() public {
         bytes memory publicInputs = _riskScoreInputsCustom(RISK_PROOF_RANGE, 0, 0, 10000, INITIAL_CONFIG, alice);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.TrivialRiskBound.selector, 0, 10000));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.TrivialRiskBound.selector, 0, 10000));
         oracle.submitCompliance(0, ProofTypes.RISK_SCORE, _uniqueProof(), publicInputs, bytes32(0));
     }
 
@@ -678,7 +683,7 @@ contract ERC8262OracleTest is OracleTestBase {
     function testFuzz_updateAttestationTTL_revert_outOfRange(uint256 ttl) public {
         vm.assume(ttl < 1 hours || ttl > 30 days);
         vm.prank(owner);
-        vm.expectRevert(ERC8262Oracle.InvalidTTL.selector);
+        vm.expectRevert(IERC8262OracleErrors.InvalidTTL.selector);
         oracle.updateAttestationTTL(ttl);
     }
 
@@ -743,7 +748,9 @@ contract ERC8262OracleTest is OracleTestBase {
     function test_submitCompliance_membershipProof_revert_unregisteredMerkleRoot() public {
         bytes memory publicInputs = _membershipInputs(bytes32(uint256(0xdead)));
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.InvalidMerkleRoot.selector, bytes32(uint256(0xdead))));
+        vm.expectRevert(
+            abi.encodeWithSelector(IERC8262OracleErrors.InvalidMerkleRoot.selector, bytes32(uint256(0xdead)))
+        );
         oracle.submitCompliance(0, ProofTypes.MEMBERSHIP, _uniqueProof(), publicInputs, bytes32(0));
     }
 
@@ -762,7 +769,9 @@ contract ERC8262OracleTest is OracleTestBase {
     function test_submitCompliance_nonMembershipProof_revert_unregisteredMerkleRoot() public {
         bytes memory publicInputs = _nonMembershipInputs(bytes32(uint256(0xdead)));
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.InvalidMerkleRoot.selector, bytes32(uint256(0xdead))));
+        vm.expectRevert(
+            abi.encodeWithSelector(IERC8262OracleErrors.InvalidMerkleRoot.selector, bytes32(uint256(0xdead)))
+        );
         oracle.submitCompliance(0, ProofTypes.NON_MEMBERSHIP, _uniqueProof(), publicInputs, bytes32(0));
     }
 
@@ -780,7 +789,7 @@ contract ERC8262OracleTest is OracleTestBase {
             mstore(add(publicInputs, 0xa0), aliased) // index 4: submitter
         }
         vm.prank(alice);
-        vm.expectRevert(ERC8262Oracle.SubmitterMismatch.selector);
+        vm.expectRevert(IERC8262OracleErrors.SubmitterMismatch.selector);
         oracle.submitCompliance(0, ProofTypes.NON_MEMBERSHIP, _uniqueProof(), publicInputs, bytes32(0));
     }
 
@@ -815,7 +824,7 @@ contract ERC8262OracleTest is OracleTestBase {
         vm.prank(alice);
         vm.expectRevert(
             abi.encodeWithSelector(
-                ERC8262Oracle.MultiProviderRequired.selector, uint8(1), ProofTypes.COMPLIANCE_SIGNED, uint8(2)
+                IERC8262OracleErrors.MultiProviderRequired.selector, uint8(1), ProofTypes.COMPLIANCE_SIGNED, uint8(2)
             )
         );
         oracle.submitCompliance(1, ProofTypes.COMPLIANCE_SIGNED, proof, inputs, DEFAULT_PROVIDER_SET_HASH);
@@ -833,7 +842,7 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes memory proof = _uniqueProof();
         vm.prank(alice);
         vm.expectRevert(
-            abi.encodeWithSelector(ERC8262Oracle.SignedSignalsRequired.selector, uint8(1), ProofTypes.COMPLIANCE)
+            abi.encodeWithSelector(IERC8262OracleErrors.SignedSignalsRequired.selector, uint8(1), ProofTypes.COMPLIANCE)
         );
         oracle.submitCompliance(1, ProofTypes.COMPLIANCE, proof, inputs, DEFAULT_PROVIDER_SET_HASH);
     }
@@ -869,7 +878,7 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes32 unregistered = bytes32(uint256(0xdead));
         bytes memory publicInputs = _attestationInputs(unregistered);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.CredentialRootNotFound.selector, unregistered));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.CredentialRootNotFound.selector, unregistered));
         oracle.submitCompliance(0, ProofTypes.ATTESTATION, _uniqueProof(), publicInputs, bytes32(0));
     }
 
@@ -885,7 +894,7 @@ contract ERC8262OracleTest is OracleTestBase {
             bytes32(block.timestamp) // timestamp
         );
         vm.prank(alice);
-        vm.expectRevert(ERC8262Oracle.PublicInputMismatch.selector);
+        vm.expectRevert(IERC8262OracleErrors.PublicInputMismatch.selector);
         oracle.submitCompliance(0, ProofTypes.PATTERN, _uniqueProof(), publicInputs, bytes32(0));
     }
 
@@ -904,7 +913,7 @@ contract ERC8262OracleTest is OracleTestBase {
             bytes32(uint256(uint160(alice))) // submitter
         );
         vm.prank(alice);
-        vm.expectRevert(ERC8262Oracle.ProofResultNegative.selector);
+        vm.expectRevert(IERC8262OracleErrors.ProofResultNegative.selector);
         oracle.submitCompliance(0, ProofTypes.COMPLIANCE, _uniqueProof(), publicInputs, DEFAULT_PROVIDER_SET_HASH);
     }
 
@@ -922,7 +931,7 @@ contract ERC8262OracleTest is OracleTestBase {
             bytes32(uint256(uint160(alice))) // submitter
         );
         vm.prank(alice);
-        vm.expectRevert(ERC8262Oracle.ProofResultNegative.selector);
+        vm.expectRevert(IERC8262OracleErrors.ProofResultNegative.selector);
         oracle.submitCompliance(0, ProofTypes.RISK_SCORE, _uniqueProof(), publicInputs, bytes32(0));
     }
 
@@ -939,7 +948,7 @@ contract ERC8262OracleTest is OracleTestBase {
             bytes32(block.timestamp) // timestamp
         );
         vm.prank(alice);
-        vm.expectRevert(ERC8262Oracle.ProofResultNegative.selector);
+        vm.expectRevert(IERC8262OracleErrors.ProofResultNegative.selector);
         oracle.submitCompliance(0, ProofTypes.PATTERN, _uniqueProof(), publicInputs, bytes32(0));
     }
 
@@ -957,7 +966,7 @@ contract ERC8262OracleTest is OracleTestBase {
             bytes32(uint256(uint160(alice))) // submitter
         );
         vm.prank(alice);
-        vm.expectRevert(ERC8262Oracle.ProofResultNegative.selector);
+        vm.expectRevert(IERC8262OracleErrors.ProofResultNegative.selector);
         oracle.submitCompliance(0, ProofTypes.ATTESTATION, _uniqueProof(), publicInputs, bytes32(0));
     }
 
@@ -975,7 +984,7 @@ contract ERC8262OracleTest is OracleTestBase {
             bytes32(uint256(uint160(alice))) // submitter
         );
         vm.prank(alice);
-        vm.expectRevert(ERC8262Oracle.ProofResultNegative.selector);
+        vm.expectRevert(IERC8262OracleErrors.ProofResultNegative.selector);
         oracle.submitCompliance(0, ProofTypes.MEMBERSHIP, _uniqueProof(), publicInputs, bytes32(0));
     }
 
@@ -993,7 +1002,7 @@ contract ERC8262OracleTest is OracleTestBase {
             bytes32(uint256(uint160(alice))) // submitter
         );
         vm.prank(alice);
-        vm.expectRevert(ERC8262Oracle.ProofResultNegative.selector);
+        vm.expectRevert(IERC8262OracleErrors.ProofResultNegative.selector);
         oracle.submitCompliance(0, ProofTypes.NON_MEMBERSHIP, _uniqueProof(), publicInputs, bytes32(0));
     }
 
@@ -1058,7 +1067,7 @@ contract ERC8262OracleTest is OracleTestBase {
 
         // Submit with revoked INITIAL_CONFIG should fail
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.InvalidConfigHash.selector, INITIAL_CONFIG));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.InvalidConfigHash.selector, INITIAL_CONFIG));
         oracle.submitCompliance(
             0, ProofTypes.COMPLIANCE, _uniqueProof(), _complianceInputs(), DEFAULT_PROVIDER_SET_HASH
         );
@@ -1072,7 +1081,7 @@ contract ERC8262OracleTest is OracleTestBase {
 
     function test_revokeConfig_revert_cannotRevokeCurrent() public {
         vm.prank(owner);
-        vm.expectRevert(ERC8262Oracle.CannotRevokeCurrentConfig.selector);
+        vm.expectRevert(IERC8262OracleErrors.CannotRevokeCurrentConfig.selector);
         oracle.revokeConfig(INITIAL_CONFIG);
     }
 
@@ -1104,7 +1113,7 @@ contract ERC8262OracleTest is OracleTestBase {
         oracle.updateProviderConfig(thirdConfig, "", _defaultProviders());
 
         // Try to re-register the revoked INITIAL_CONFIG -- must revert
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.ConfigPermanentlyRevoked.selector, INITIAL_CONFIG));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.ConfigPermanentlyRevoked.selector, INITIAL_CONFIG));
         oracle.updateProviderConfig(INITIAL_CONFIG, "", _defaultProviders());
         vm.stopPrank();
     }
@@ -1136,7 +1145,7 @@ contract ERC8262OracleTest is OracleTestBase {
 
     function test_setProviderPublisher_revert_zeroProviderId() public {
         vm.prank(owner);
-        vm.expectRevert(ERC8262Oracle.InvalidProviderId.selector);
+        vm.expectRevert(IERC8262OracleErrors.InvalidProviderId.selector);
         oracle.setProviderPublisher(0, makeAddr("publisher"));
     }
 
@@ -1166,7 +1175,7 @@ contract ERC8262OracleTest is OracleTestBase {
         _publishCredentialRootSigned(DEFAULT_PROVIDER_ID, publisher, root, "ipfs://Qm...", CREDENTIAL_SIGNER_KEY);
 
         assertTrue(oracle.isValidCredentialRoot(root));
-        ERC8262Oracle.CredentialRootInfo memory info = oracle.getCredentialRoot(root);
+        IERC8262OracleErrors.CredentialRootInfo memory info = oracle.getCredentialRoot(root);
         assertEq(info.providerId, DEFAULT_PROVIDER_ID);
         assertEq(uint256(info.registeredAt), block.timestamp);
         assertFalse(info.revoked);
@@ -1185,7 +1194,9 @@ contract ERC8262OracleTest is OracleTestBase {
             CREDENTIAL_SIGNER_KEY
         );
         vm.prank(owner);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.NotProviderPublisher.selector, DEFAULT_PROVIDER_ID, owner));
+        vm.expectRevert(
+            abi.encodeWithSelector(IERC8262OracleErrors.NotProviderPublisher.selector, DEFAULT_PROVIDER_ID, owner)
+        );
         oracle.publishCredentialRoot(
             DEFAULT_PROVIDER_ID, root, "", uint64(block.timestamp), uint64(block.timestamp + 1 hours), sig
         );
@@ -1195,7 +1206,7 @@ contract ERC8262OracleTest is OracleTestBase {
         // Provider id never authorized -- publisher mapping is zero.
         bytes memory sig = new bytes(65);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.NotProviderPublisher.selector, 99, alice));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.NotProviderPublisher.selector, 99, alice));
         oracle.publishCredentialRoot(
             99, keccak256("r"), "", uint64(block.timestamp), uint64(block.timestamp + 1 hours), sig
         );
@@ -1210,7 +1221,7 @@ contract ERC8262OracleTest is OracleTestBase {
         uint64 na = uint64(block.timestamp + 1 hours);
         bytes memory sig = _signCredentialRoot(DEFAULT_PROVIDER_ID, root, "", nb, na, CREDENTIAL_SIGNER_KEY);
         vm.prank(publisher);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.CredentialRootAlreadyPublished.selector, root));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.CredentialRootAlreadyPublished.selector, root));
         oracle.publishCredentialRoot(DEFAULT_PROVIDER_ID, root, "", nb, na, sig);
     }
 
@@ -1240,7 +1251,7 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes memory sigMalleable = abi.encodePacked(r, sFlipped, vFlipped);
 
         vm.prank(publisher);
-        vm.expectRevert(ERC8262Oracle.InvalidCredentialSignature.selector);
+        vm.expectRevert(IERC8262OracleErrors.InvalidCredentialSignature.selector);
         oracle.publishCredentialRoot(DEFAULT_PROVIDER_ID, root, "", nb, na, sigMalleable);
     }
 
@@ -1284,14 +1295,16 @@ contract ERC8262OracleTest is OracleTestBase {
         _publishCredentialRoot(root);
 
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.NotProviderPublisher.selector, DEFAULT_PROVIDER_ID, alice));
+        vm.expectRevert(
+            abi.encodeWithSelector(IERC8262OracleErrors.NotProviderPublisher.selector, DEFAULT_PROVIDER_ID, alice)
+        );
         oracle.revokeCredentialRoot(root);
     }
 
     function test_revokeCredentialRoot_revert_notFound() public {
         bytes32 root = keccak256("never-published");
         vm.prank(owner);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.CredentialRootNotFound.selector, root));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.CredentialRootNotFound.selector, root));
         oracle.revokeCredentialRoot(root);
     }
 
@@ -1330,7 +1343,7 @@ contract ERC8262OracleTest is OracleTestBase {
 
     function test_setCredentialSigner_revert_zeroProviderId() public {
         vm.prank(owner);
-        vm.expectRevert(ERC8262Oracle.InvalidProviderId.selector);
+        vm.expectRevert(IERC8262OracleErrors.InvalidProviderId.selector);
         oracle.setCredentialSigner(0, makeAddr("s"));
     }
 
@@ -1353,7 +1366,7 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes memory sig = _signCredentialRoot(pid, root, "", nb, na, CREDENTIAL_SIGNER_KEY);
 
         vm.prank(pub99);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.CredentialSignerNotSet.selector, pid));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.CredentialSignerNotSet.selector, pid));
         oracle.publishCredentialRoot(pid, root, "", nb, na, sig);
     }
 
@@ -1365,7 +1378,7 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes memory sig = _signCredentialRoot(DEFAULT_PROVIDER_ID, root, "", nb, na, ATTACKER_KEY);
 
         vm.prank(publisher);
-        vm.expectRevert(ERC8262Oracle.InvalidCredentialSignature.selector);
+        vm.expectRevert(IERC8262OracleErrors.InvalidCredentialSignature.selector);
         oracle.publishCredentialRoot(DEFAULT_PROVIDER_ID, root, "", nb, na, sig);
     }
 
@@ -1378,7 +1391,7 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes memory sig = _signCredentialRoot(DEFAULT_PROVIDER_ID, signedRoot, "", nb, na, CREDENTIAL_SIGNER_KEY);
 
         vm.prank(publisher);
-        vm.expectRevert(ERC8262Oracle.InvalidCredentialSignature.selector);
+        vm.expectRevert(IERC8262OracleErrors.InvalidCredentialSignature.selector);
         oracle.publishCredentialRoot(DEFAULT_PROVIDER_ID, swappedRoot, "", nb, na, sig);
     }
 
@@ -1390,7 +1403,7 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes memory sig = _signCredentialRoot(DEFAULT_PROVIDER_ID, root, "ipfs://A", nb, na, CREDENTIAL_SIGNER_KEY);
 
         vm.prank(publisher);
-        vm.expectRevert(ERC8262Oracle.InvalidCredentialSignature.selector);
+        vm.expectRevert(IERC8262OracleErrors.InvalidCredentialSignature.selector);
         oracle.publishCredentialRoot(DEFAULT_PROVIDER_ID, root, "ipfs://B", nb, na, sig);
     }
 
@@ -1401,7 +1414,7 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes memory sig = _signCredentialRoot(DEFAULT_PROVIDER_ID, root, "", nb, na, CREDENTIAL_SIGNER_KEY);
 
         vm.prank(publisher);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.CredentialSignatureOutOfWindow.selector, nb, na));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.CredentialSignatureOutOfWindow.selector, nb, na));
         oracle.publishCredentialRoot(DEFAULT_PROVIDER_ID, root, "", nb, na, sig);
     }
 
@@ -1414,7 +1427,7 @@ contract ERC8262OracleTest is OracleTestBase {
         // Warp past notAfter and try to publish.
         vm.warp(uint256(na) + 1);
         vm.prank(publisher);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.CredentialSignatureOutOfWindow.selector, nb, na));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.CredentialSignatureOutOfWindow.selector, nb, na));
         oracle.publishCredentialRoot(DEFAULT_PROVIDER_ID, root, "", nb, na, sig);
     }
 
@@ -1425,7 +1438,7 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes memory shortSig = new bytes(64);
 
         vm.prank(publisher);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.InvalidSignatureLength.selector, 64));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.InvalidSignatureLength.selector, 64));
         oracle.publishCredentialRoot(DEFAULT_PROVIDER_ID, root, "", nb, na, shortSig);
     }
 
@@ -1452,7 +1465,7 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes memory sig = _signCredentialRoot(pid, root, "", nb, na, publisherKey);
 
         vm.prank(publisherEoa);
-        vm.expectRevert(ERC8262Oracle.InvalidCredentialSignature.selector);
+        vm.expectRevert(IERC8262OracleErrors.InvalidCredentialSignature.selector);
         oracle.publishCredentialRoot(pid, root, "", nb, na, sig);
     }
 
@@ -1470,7 +1483,7 @@ contract ERC8262OracleTest is OracleTestBase {
         // Old key tries to sign a new root: rejected.
         bytes memory oldSig = _signCredentialRoot(DEFAULT_PROVIDER_ID, root, "", nb, na, CREDENTIAL_SIGNER_KEY);
         vm.prank(publisher);
-        vm.expectRevert(ERC8262Oracle.InvalidCredentialSignature.selector);
+        vm.expectRevert(IERC8262OracleErrors.InvalidCredentialSignature.selector);
         oracle.publishCredentialRoot(DEFAULT_PROVIDER_ID, root, "", nb, na, oldSig);
 
         // New key signs same root: accepted.
@@ -1506,7 +1519,9 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes memory sig = _signCredentialRoot(DEFAULT_PROVIDER_ID, root, "", nb, na, CREDENTIAL_SIGNER_KEY);
 
         vm.prank(publisher);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.CredentialSignerNotSet.selector, DEFAULT_PROVIDER_ID));
+        vm.expectRevert(
+            abi.encodeWithSelector(IERC8262OracleErrors.CredentialSignerNotSet.selector, DEFAULT_PROVIDER_ID)
+        );
         oracle.publishCredentialRoot(DEFAULT_PROVIDER_ID, root, "", nb, na, sig);
     }
 
@@ -1613,14 +1628,14 @@ contract ERC8262OracleTest is OracleTestBase {
 
         bytes memory publicInputs = _membershipInputs(denylistRoot);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.InvalidMerkleRoot.selector, denylistRoot));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.InvalidMerkleRoot.selector, denylistRoot));
         oracle.submitCompliance(0, ProofTypes.MEMBERSHIP, _uniqueProof(), publicInputs, bytes32(0));
     }
 
     function test_registerMerkleRoot_revert_nonSetProofType() public {
         vm.prank(owner);
         vm.expectRevert(
-            abi.encodeWithSelector(ERC8262Oracle.InvalidMerkleRootProofType.selector, ProofTypes.COMPLIANCE)
+            abi.encodeWithSelector(IERC8262OracleErrors.InvalidMerkleRootProofType.selector, ProofTypes.COMPLIANCE)
         );
         oracle.registerMerkleRoot(ProofTypes.COMPLIANCE, bytes32(uint256(0xbeef)));
     }
@@ -1642,7 +1657,7 @@ contract ERC8262OracleTest is OracleTestBase {
         );
         vm.prank(alice);
         vm.expectRevert(
-            abi.encodeWithSelector(ERC8262Oracle.InvalidReportingThreshold.selector, bytes32(uint256(99999)))
+            abi.encodeWithSelector(IERC8262OracleErrors.InvalidReportingThreshold.selector, bytes32(uint256(99999)))
         );
         oracle.submitCompliance(0, ProofTypes.PATTERN, _uniqueProof(), publicInputs, bytes32(0));
     }
@@ -1660,7 +1675,7 @@ contract ERC8262OracleTest is OracleTestBase {
         );
         uint256 minWindow = oracle.MIN_TIME_WINDOW();
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.TimeWindowTooSmall.selector, 1, minWindow));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.TimeWindowTooSmall.selector, 1, minWindow));
         oracle.submitCompliance(0, ProofTypes.PATTERN, _uniqueProof(), publicInputs, bytes32(0));
     }
 
@@ -1706,7 +1721,9 @@ contract ERC8262OracleTest is OracleTestBase {
         uint256 maxWindow = oracle.MAX_TIME_WINDOW();
         bytes memory publicInputs = _patternInputsWithWindow(maxWindow + 1);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.TimeWindowTooLarge.selector, maxWindow + 1, maxWindow));
+        vm.expectRevert(
+            abi.encodeWithSelector(IERC8262OracleErrors.TimeWindowTooLarge.selector, maxWindow + 1, maxWindow)
+        );
         oracle.submitCompliance(0, ProofTypes.PATTERN, _uniqueProof(), publicInputs, bytes32(0));
     }
 
@@ -1716,7 +1733,9 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes memory publicInputs = _patternInputsWithWindow(type(uint64).max);
         vm.prank(alice);
         vm.expectRevert(
-            abi.encodeWithSelector(ERC8262Oracle.TimeWindowTooLarge.selector, uint256(type(uint64).max), maxWindow)
+            abi.encodeWithSelector(
+                IERC8262OracleErrors.TimeWindowTooLarge.selector, uint256(type(uint64).max), maxWindow
+            )
         );
         oracle.submitCompliance(0, ProofTypes.PATTERN, _uniqueProof(), publicInputs, bytes32(0));
     }
@@ -1737,7 +1756,7 @@ contract ERC8262OracleTest is OracleTestBase {
         );
         vm.prank(alice);
         vm.expectRevert(
-            abi.encodeWithSelector(ERC8262Oracle.ProofTimestampStale.selector, 1700000000 - 3601, 1700000000)
+            abi.encodeWithSelector(IERC8262OracleErrors.ProofTimestampStale.selector, 1700000000 - 3601, 1700000000)
         );
         oracle.submitCompliance(0, ProofTypes.COMPLIANCE, _uniqueProof(), publicInputs, DEFAULT_PROVIDER_SET_HASH);
     }
@@ -1754,7 +1773,7 @@ contract ERC8262OracleTest is OracleTestBase {
         );
         vm.prank(alice);
         vm.expectRevert(
-            abi.encodeWithSelector(ERC8262Oracle.ProofTimestampInFuture.selector, 1700000000 + 1, 1700000000)
+            abi.encodeWithSelector(IERC8262OracleErrors.ProofTimestampInFuture.selector, 1700000000 + 1, 1700000000)
         );
         oracle.submitCompliance(0, ProofTypes.COMPLIANCE, _uniqueProof(), publicInputs, DEFAULT_PROVIDER_SET_HASH);
     }
@@ -1790,7 +1809,7 @@ contract ERC8262OracleTest is OracleTestBase {
         );
         vm.prank(alice);
         vm.expectRevert(
-            abi.encodeWithSelector(ERC8262Oracle.ProofTimestampStale.selector, 1700000000 - 3601, 1700000000)
+            abi.encodeWithSelector(IERC8262OracleErrors.ProofTimestampStale.selector, 1700000000 - 3601, 1700000000)
         );
         oracle.submitCompliance(0, ProofTypes.MEMBERSHIP, _uniqueProof(), publicInputs, bytes32(0));
     }
@@ -1802,7 +1821,7 @@ contract ERC8262OracleTest is OracleTestBase {
         uint256 stale = FRESHNESS_NOW - oracle.MAX_PROOF_AGE() - 1;
         bytes memory publicInputs = _riskScoreInputs(INITIAL_CONFIG, alice, stale);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.ProofTimestampStale.selector, stale, FRESHNESS_NOW));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.ProofTimestampStale.selector, stale, FRESHNESS_NOW));
         oracle.submitCompliance(0, ProofTypes.RISK_SCORE, _uniqueProof(), publicInputs, bytes32(0));
     }
 
@@ -1811,7 +1830,9 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes memory publicInputs = _riskScoreInputs(INITIAL_CONFIG, alice, FRESHNESS_NOW + 1);
         vm.prank(alice);
         vm.expectRevert(
-            abi.encodeWithSelector(ERC8262Oracle.ProofTimestampInFuture.selector, FRESHNESS_NOW + 1, FRESHNESS_NOW)
+            abi.encodeWithSelector(
+                IERC8262OracleErrors.ProofTimestampInFuture.selector, FRESHNESS_NOW + 1, FRESHNESS_NOW
+            )
         );
         oracle.submitCompliance(0, ProofTypes.RISK_SCORE, _uniqueProof(), publicInputs, bytes32(0));
     }
@@ -1836,7 +1857,7 @@ contract ERC8262OracleTest is OracleTestBase {
         uint256 stale = FRESHNESS_NOW - oracle.MAX_PROOF_AGE() - 1;
         bytes memory publicInputs = _patternInputs(alice, stale);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.ProofTimestampStale.selector, stale, FRESHNESS_NOW));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.ProofTimestampStale.selector, stale, FRESHNESS_NOW));
         oracle.submitCompliance(0, ProofTypes.PATTERN, _uniqueProof(), publicInputs, bytes32(0));
     }
 
@@ -1845,7 +1866,9 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes memory publicInputs = _patternInputs(alice, FRESHNESS_NOW + 1);
         vm.prank(alice);
         vm.expectRevert(
-            abi.encodeWithSelector(ERC8262Oracle.ProofTimestampInFuture.selector, FRESHNESS_NOW + 1, FRESHNESS_NOW)
+            abi.encodeWithSelector(
+                IERC8262OracleErrors.ProofTimestampInFuture.selector, FRESHNESS_NOW + 1, FRESHNESS_NOW
+            )
         );
         oracle.submitCompliance(0, ProofTypes.PATTERN, _uniqueProof(), publicInputs, bytes32(0));
     }
@@ -1926,6 +1949,30 @@ contract ERC8262OracleTest is OracleTestBase {
         assertFalse(oracle.isValidReportingThreshold(threshold));
         // The jurisdiction keeps pointing at it; registries refuse new trades on a revoked value.
         assertEq(oracle.jurisdictionReportingThreshold(0), threshold);
+    }
+
+    /// @notice Review L-4: 0 retires a jurisdiction's split support without adding 0 to the
+    ///         PATTERN set or touching a value other jurisdictions share.
+    function test_registerReportingThreshold_zeroUnsetsJurisdiction() public {
+        bytes32 shared = oracle.jurisdictionReportingThreshold(0);
+        vm.prank(owner);
+        oracle.registerReportingThreshold(1, shared);
+
+        vm.expectEmit(true, false, false, true, address(oracle));
+        emit ERC8262Oracle.JurisdictionReportingThresholdSet(1, bytes32(0));
+        vm.prank(owner);
+        oracle.registerReportingThreshold(1, bytes32(0));
+        assertEq(oracle.jurisdictionReportingThreshold(1), bytes32(0));
+        assertFalse(oracle.isValidReportingThreshold(bytes32(0)));
+        assertTrue(oracle.isValidReportingThreshold(shared));
+        assertEq(oracle.jurisdictionReportingThreshold(0), shared);
+    }
+
+    /// @notice Review L-4: only jurisdictions 0-4 exist.
+    function test_registerReportingThreshold_revert_invalidJurisdiction() public {
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(JurisdictionConfig.InvalidJurisdiction.selector, 5));
+        oracle.registerReportingThreshold(5, bytes32(uint256(20000)));
     }
 
     /// @notice A new value joins the PATTERN set and becomes the jurisdiction's threshold.
@@ -2107,7 +2154,7 @@ contract ERC8262OracleTest is OracleTestBase {
 
         // Replay with same proof and same type always reverts
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.ProofAlreadyUsed.selector, expectedHash));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.ProofAlreadyUsed.selector, expectedHash));
         oracle.submitCompliance(jurisdictionId, ProofTypes.COMPLIANCE, proof, publicInputs, DEFAULT_PROVIDER_SET_HASH);
     }
 
@@ -2149,7 +2196,7 @@ contract ERC8262OracleTest is OracleTestBase {
 
         // Proof using revoked config must fail
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.InvalidConfigHash.selector, INITIAL_CONFIG));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.InvalidConfigHash.selector, INITIAL_CONFIG));
         oracle.submitCompliance(
             0, ProofTypes.COMPLIANCE, _uniqueProof(), _complianceInputs(), DEFAULT_PROVIDER_SET_HASH
         );
@@ -2283,7 +2330,7 @@ contract ERC8262OracleTest is OracleTestBase {
         oracle.pauseProofType(ProofTypes.COMPLIANCE);
 
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.ProofTypePaused.selector, ProofTypes.COMPLIANCE));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.ProofTypePaused.selector, ProofTypes.COMPLIANCE));
         oracle.submitCompliance(0, ProofTypes.COMPLIANCE, _dummyProof(), _complianceInputs(), DEFAULT_PROVIDER_SET_HASH);
     }
 
@@ -2359,26 +2406,26 @@ contract ERC8262OracleTest is OracleTestBase {
     function test_updateProviderConfig_revert_historicalHash() public {
         vm.startPrank(owner);
         oracle.updateProviderConfig(keccak256("second"), "", _defaultProviders());
-        vm.expectRevert(ERC8262Oracle.AlreadyRegistered.selector);
+        vm.expectRevert(IERC8262OracleErrors.AlreadyRegistered.selector);
         oracle.updateProviderConfig(INITIAL_CONFIG, "", _defaultProviders());
         vm.stopPrank();
     }
 
     function test_updateProviderConfig_revert_zeroHash() public {
         vm.prank(owner);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.InvalidConfigHash.selector, bytes32(0)));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.InvalidConfigHash.selector, bytes32(0)));
         oracle.updateProviderConfig(bytes32(0), "", _defaultProviders());
     }
 
     function test_revokeConfig_revert_unregistered() public {
         vm.prank(owner);
-        vm.expectRevert(ERC8262Oracle.NotRegistered.selector);
+        vm.expectRevert(IERC8262OracleErrors.NotRegistered.selector);
         oracle.revokeConfig(keccak256("never-registered"));
     }
 
     function test_updateProviderConfig_revert_duplicateConfig() public {
         vm.prank(owner);
-        vm.expectRevert(ERC8262Oracle.ConfigAlreadyCurrent.selector);
+        vm.expectRevert(IERC8262OracleErrors.ConfigAlreadyCurrent.selector);
         oracle.updateProviderConfig(INITIAL_CONFIG, "", _defaultProviders());
     }
 
@@ -2387,7 +2434,7 @@ contract ERC8262OracleTest is OracleTestBase {
     // -------------------------------------------------------------------------
 
     function test_constructor_revert_zeroConfigHash() public {
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.InvalidConfigHash.selector, bytes32(0)));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.InvalidConfigHash.selector, bytes32(0)));
         new ERC8262Oracle(address(verifier), owner, bytes32(0), _defaultProviders());
     }
 
@@ -2399,14 +2446,14 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes32 root = bytes32(uint256(0xbeef));
         vm.startPrank(owner);
         oracle.registerMerkleRoot(ProofTypes.MEMBERSHIP, root);
-        vm.expectRevert(ERC8262Oracle.AlreadyRegistered.selector);
+        vm.expectRevert(IERC8262OracleErrors.AlreadyRegistered.selector);
         oracle.registerMerkleRoot(ProofTypes.MEMBERSHIP, root);
         vm.stopPrank();
     }
 
     function test_revokeMerkleRoot_revert_notRegistered() public {
         vm.prank(owner);
-        vm.expectRevert(ERC8262Oracle.NotRegistered.selector);
+        vm.expectRevert(IERC8262OracleErrors.NotRegistered.selector);
         oracle.revokeMerkleRoot(ProofTypes.MEMBERSHIP, bytes32(uint256(0xdead)));
     }
 
@@ -2427,7 +2474,7 @@ contract ERC8262OracleTest is OracleTestBase {
 
     function test_revokeReportingThreshold_revert_notRegistered() public {
         vm.prank(owner);
-        vm.expectRevert(ERC8262Oracle.NotRegistered.selector);
+        vm.expectRevert(IERC8262OracleErrors.NotRegistered.selector);
         oracle.revokeReportingThreshold(bytes32(uint256(99999)));
     }
 
@@ -2470,7 +2517,7 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes memory proof = _uniqueProof();
         _setProofWord(proof, 3, SCALAR_FIELD);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.NonCanonicalProof.selector, 3));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.NonCanonicalProof.selector, 3));
         oracle.submitCompliance(0, ProofTypes.COMPLIANCE, proof, _complianceInputs(), DEFAULT_PROVIDER_SET_HASH);
     }
 
@@ -2480,7 +2527,7 @@ contract ERC8262OracleTest is OracleTestBase {
         uint256 last = proof.length / 32 - 1;
         _setProofWord(proof, last, SCALAR_FIELD);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.NonCanonicalProof.selector, last));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.NonCanonicalProof.selector, last));
         oracle.submitCompliance(0, ProofTypes.COMPLIANCE, proof, _complianceInputs(), DEFAULT_PROVIDER_SET_HASH);
     }
 
@@ -2603,7 +2650,7 @@ contract ERC8262OracleTest is OracleTestBase {
         }
 
         vm.prank(alice);
-        vm.expectRevert(ERC8262Oracle.ProofResultNegative.selector);
+        vm.expectRevert(IERC8262OracleErrors.ProofResultNegative.selector);
         oracle.submitCompliance(
             0,
             proofType,
@@ -2681,9 +2728,9 @@ contract ERC8262OracleTest is OracleTestBase {
         }
         vm.prank(alice);
         if (word >= SCALAR_FIELD) {
-            vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.NonCanonicalProof.selector, wordIndex));
+            vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.NonCanonicalProof.selector, wordIndex));
         } else {
-            vm.expectRevert(ERC8262Oracle.ProofVerificationFailed.selector);
+            vm.expectRevert(IERC8262OracleErrors.ProofVerificationFailed.selector);
         }
         oracle.submitCompliance(0, ProofTypes.COMPLIANCE, proof, _complianceInputs(), DEFAULT_PROVIDER_SET_HASH);
     }
@@ -2829,7 +2876,7 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes32[] memory hashes = new bytes32[](2);
 
         vm.prank(alice);
-        vm.expectRevert(ERC8262Oracle.BatchLengthMismatch.selector);
+        vm.expectRevert(IERC8262OracleErrors.BatchLengthMismatch.selector);
         oracle.submitComplianceBatch(0, proofTypes, proofs, inputs, hashes);
     }
 
@@ -2841,7 +2888,7 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes32[] memory hashes = new bytes32[](size);
 
         vm.prank(alice);
-        vm.expectRevert(ERC8262Oracle.BatchTooLarge.selector);
+        vm.expectRevert(IERC8262OracleErrors.BatchTooLarge.selector);
         oracle.submitComplianceBatch(0, proofTypes, proofs, inputs, hashes);
     }
 
@@ -2866,7 +2913,7 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes32 expectedHash = oracle.computeProofHash(proof, ProofTypes.COMPLIANCE);
 
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.ProofAlreadyUsed.selector, expectedHash));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.ProofAlreadyUsed.selector, expectedHash));
         oracle.submitComplianceBatch(0, proofTypes, proofs, inputs, hashes);
     }
 
@@ -2896,7 +2943,7 @@ contract ERC8262OracleTest is OracleTestBase {
         hashes[1] = bytes32(0);
 
         vm.prank(alice);
-        vm.expectRevert(ERC8262Oracle.ProofVerificationFailed.selector);
+        vm.expectRevert(IERC8262OracleErrors.ProofVerificationFailed.selector);
         oracle.submitComplianceBatch(0, proofTypes, proofs, inputs, hashes);
     }
 
@@ -2937,7 +2984,7 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes32[] memory hashes = new bytes32[](0);
 
         vm.prank(alice);
-        vm.expectRevert(ERC8262Oracle.EmptyBatch.selector);
+        vm.expectRevert(IERC8262OracleErrors.EmptyBatch.selector);
         oracle.submitComplianceBatch(0, proofTypes, proofs, inputs, hashes);
     }
 
@@ -2977,14 +3024,14 @@ contract ERC8262OracleTest is OracleTestBase {
 
     function test_registerSignerPubkeyHash_revert_zero() public {
         vm.prank(owner);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.InvalidSignerPubkeyHash.selector, bytes32(0)));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.InvalidSignerPubkeyHash.selector, bytes32(0)));
         oracle.registerSignerPubkeyHash(bytes32(0), 1);
     }
 
     function test_registerSignerPubkeyHash_revert_alreadyRegistered() public {
         vm.startPrank(owner);
         oracle.registerSignerPubkeyHash(TEST_SIGNER_PUBKEY_HASH, 1);
-        vm.expectRevert(ERC8262Oracle.AlreadyRegistered.selector);
+        vm.expectRevert(IERC8262OracleErrors.AlreadyRegistered.selector);
         oracle.registerSignerPubkeyHash(TEST_SIGNER_PUBKEY_HASH, 1);
         vm.stopPrank();
     }
@@ -3007,7 +3054,7 @@ contract ERC8262OracleTest is OracleTestBase {
 
     function test_revokeSignerPubkeyHash_revert_notRegistered() public {
         vm.prank(owner);
-        vm.expectRevert(ERC8262Oracle.NotRegistered.selector);
+        vm.expectRevert(IERC8262OracleErrors.NotRegistered.selector);
         oracle.revokeSignerPubkeyHash(TEST_SIGNER_PUBKEY_HASH);
     }
 
@@ -3039,7 +3086,7 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes memory inputs = _complianceSignedInputs(0, DEFAULT_PROVIDER_SET_HASH, OTHER_SIGNER_PUBKEY_HASH, alice);
         vm.prank(alice);
         vm.expectRevert(
-            abi.encodeWithSelector(ERC8262Oracle.InvalidSignerPubkeyHash.selector, OTHER_SIGNER_PUBKEY_HASH)
+            abi.encodeWithSelector(IERC8262OracleErrors.InvalidSignerPubkeyHash.selector, OTHER_SIGNER_PUBKEY_HASH)
         );
         oracle.submitCompliance(0, ProofTypes.COMPLIANCE_SIGNED, _uniqueProof(), inputs, DEFAULT_PROVIDER_SET_HASH);
     }
@@ -3052,7 +3099,9 @@ contract ERC8262OracleTest is OracleTestBase {
 
         bytes memory inputs = _complianceSignedInputs(0, DEFAULT_PROVIDER_SET_HASH, TEST_SIGNER_PUBKEY_HASH, alice);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.InvalidSignerPubkeyHash.selector, TEST_SIGNER_PUBKEY_HASH));
+        vm.expectRevert(
+            abi.encodeWithSelector(IERC8262OracleErrors.InvalidSignerPubkeyHash.selector, TEST_SIGNER_PUBKEY_HASH)
+        );
         oracle.submitCompliance(0, ProofTypes.COMPLIANCE_SIGNED, _uniqueProof(), inputs, DEFAULT_PROVIDER_SET_HASH);
     }
 
@@ -3064,7 +3113,7 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes memory inputs = _complianceSignedInputs(0, DEFAULT_PROVIDER_SET_HASH, TEST_SIGNER_PUBKEY_HASH, alice);
         address bob = makeAddr("bob");
         vm.prank(bob);
-        vm.expectRevert(ERC8262Oracle.SubmitterMismatch.selector);
+        vm.expectRevert(IERC8262OracleErrors.SubmitterMismatch.selector);
         oracle.submitCompliance(0, ProofTypes.COMPLIANCE_SIGNED, _uniqueProof(), inputs, DEFAULT_PROVIDER_SET_HASH);
     }
 
@@ -3089,7 +3138,7 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes memory inputs = _riskScoreSignedInputs(INITIAL_CONFIG, OTHER_SIGNER_PUBKEY_HASH, alice);
         vm.prank(alice);
         vm.expectRevert(
-            abi.encodeWithSelector(ERC8262Oracle.InvalidSignerPubkeyHash.selector, OTHER_SIGNER_PUBKEY_HASH)
+            abi.encodeWithSelector(IERC8262OracleErrors.InvalidSignerPubkeyHash.selector, OTHER_SIGNER_PUBKEY_HASH)
         );
         oracle.submitCompliance(0, ProofTypes.RISK_SCORE_SIGNED, _uniqueProof(), inputs, DEFAULT_PROVIDER_SET_HASH);
     }
@@ -3128,7 +3177,7 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes memory inputs = _riskScoreSignedInputs(INITIAL_CONFIG, TEST_SIGNER_PUBKEY_HASH, alice, 1700000000 - 3601);
         vm.prank(alice);
         vm.expectRevert(
-            abi.encodeWithSelector(ERC8262Oracle.ProofTimestampStale.selector, 1700000000 - 3601, 1700000000)
+            abi.encodeWithSelector(IERC8262OracleErrors.ProofTimestampStale.selector, 1700000000 - 3601, 1700000000)
         );
         oracle.submitCompliance(1, ProofTypes.RISK_SCORE_SIGNED, _uniqueProof(), inputs, DEFAULT_PROVIDER_SET_HASH);
     }
@@ -3141,7 +3190,7 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes memory inputs = _riskScoreSignedInputs(INITIAL_CONFIG, TEST_SIGNER_PUBKEY_HASH, alice, 1700000000 + 1);
         vm.prank(alice);
         vm.expectRevert(
-            abi.encodeWithSelector(ERC8262Oracle.ProofTimestampInFuture.selector, 1700000000 + 1, 1700000000)
+            abi.encodeWithSelector(IERC8262OracleErrors.ProofTimestampInFuture.selector, 1700000000 + 1, 1700000000)
         );
         oracle.submitCompliance(1, ProofTypes.RISK_SCORE_SIGNED, _uniqueProof(), inputs, DEFAULT_PROVIDER_SET_HASH);
     }
@@ -3173,14 +3222,18 @@ contract ERC8262OracleTest is OracleTestBase {
             alice
         );
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.SignedSignalsRequired.selector, 1, ProofTypes.COMPLIANCE));
+        vm.expectRevert(
+            abi.encodeWithSelector(IERC8262OracleErrors.SignedSignalsRequired.selector, 1, ProofTypes.COMPLIANCE)
+        );
         oracle.submitCompliance(1, ProofTypes.COMPLIANCE, _uniqueProof(), inputs, DEFAULT_PROVIDER_SET_HASH);
     }
 
     function test_strictJurisdiction_rejects_unsignedRiskScore() public {
         bytes memory inputs = _riskScoreInputs(INITIAL_CONFIG);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.SignedSignalsRequired.selector, 3, ProofTypes.RISK_SCORE));
+        vm.expectRevert(
+            abi.encodeWithSelector(IERC8262OracleErrors.SignedSignalsRequired.selector, 3, ProofTypes.RISK_SCORE)
+        );
         oracle.submitCompliance(
             3,
             /* SG */
@@ -3290,7 +3343,7 @@ contract ERC8262OracleTest is OracleTestBase {
 
         bytes memory inputs = _complianceMultiSignedInputs(0, DEFAULT_PROVIDER_SET_HASH, 3, hashes, alice);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.InsufficientSigners.selector, 2, 3));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.InsufficientSigners.selector, 2, 3));
         oracle.submitCompliance(
             0, ProofTypes.COMPLIANCE_MULTI_SIGNED, _uniqueProof(), inputs, DEFAULT_PROVIDER_SET_HASH
         );
@@ -3304,7 +3357,7 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes32[5] memory hashes = [SIGNER_HASH_A, SIGNER_HASH_B, SIGNER_HASH_C, bytes32(0), bytes32(0)];
         bytes memory inputs = _complianceMultiSignedInputs(0, DEFAULT_PROVIDER_SET_HASH, 2, hashes, alice);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.InvalidSignerPubkeyHash.selector, SIGNER_HASH_B));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.InvalidSignerPubkeyHash.selector, SIGNER_HASH_B));
         oracle.submitCompliance(
             0, ProofTypes.COMPLIANCE_MULTI_SIGNED, _uniqueProof(), inputs, DEFAULT_PROVIDER_SET_HASH
         );
@@ -3317,7 +3370,7 @@ contract ERC8262OracleTest is OracleTestBase {
 
         bytes memory inputs = _complianceMultiSignedInputs(0, DEFAULT_PROVIDER_SET_HASH, 2, hashes, alice);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.DuplicateSigner.selector, SIGNER_HASH_A));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.DuplicateSigner.selector, SIGNER_HASH_A));
         oracle.submitCompliance(
             0, ProofTypes.COMPLIANCE_MULTI_SIGNED, _uniqueProof(), inputs, DEFAULT_PROVIDER_SET_HASH
         );
@@ -3329,7 +3382,7 @@ contract ERC8262OracleTest is OracleTestBase {
 
         bytes memory inputs = _complianceMultiSignedInputs(0, DEFAULT_PROVIDER_SET_HASH, 0, hashes, alice);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.InvalidThresholdM.selector, 0));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.InvalidThresholdM.selector, 0));
         oracle.submitCompliance(
             0, ProofTypes.COMPLIANCE_MULTI_SIGNED, _uniqueProof(), inputs, DEFAULT_PROVIDER_SET_HASH
         );
@@ -3341,7 +3394,7 @@ contract ERC8262OracleTest is OracleTestBase {
 
         bytes memory inputs = _complianceMultiSignedInputs(0, DEFAULT_PROVIDER_SET_HASH, 6, hashes, alice);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.InvalidThresholdM.selector, 6));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.InvalidThresholdM.selector, 6));
         oracle.submitCompliance(
             0, ProofTypes.COMPLIANCE_MULTI_SIGNED, _uniqueProof(), inputs, DEFAULT_PROVIDER_SET_HASH
         );
@@ -3354,7 +3407,7 @@ contract ERC8262OracleTest is OracleTestBase {
 
         bytes memory inputs = _complianceMultiSignedInputs(1, DEFAULT_PROVIDER_SET_HASH, 1, hashes, alice);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.BelowJurisdictionMinProviders.selector, 1, 1, 2));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.BelowJurisdictionMinProviders.selector, 1, 1, 2));
         oracle.submitCompliance(
             1, ProofTypes.COMPLIANCE_MULTI_SIGNED, _uniqueProof(), inputs, DEFAULT_PROVIDER_SET_HASH
         );
@@ -3367,7 +3420,7 @@ contract ERC8262OracleTest is OracleTestBase {
 
         bytes memory inputs = _complianceMultiSignedInputs(3, DEFAULT_PROVIDER_SET_HASH, 1, hashes, alice);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.BelowJurisdictionMinProviders.selector, 3, 1, 2));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.BelowJurisdictionMinProviders.selector, 3, 1, 2));
         oracle.submitCompliance(
             3, ProofTypes.COMPLIANCE_MULTI_SIGNED, _uniqueProof(), inputs, DEFAULT_PROVIDER_SET_HASH
         );
@@ -3462,7 +3515,7 @@ contract ERC8262OracleTest is OracleTestBase {
             bytes32(uint256(uint160(alice))) // [13]
         );
         vm.prank(alice);
-        vm.expectRevert(ERC8262Oracle.PublicInputMismatch.selector);
+        vm.expectRevert(IERC8262OracleErrors.PublicInputMismatch.selector);
         oracle.submitCompliance(
             0, ProofTypes.COMPLIANCE_MULTI_SIGNED, _uniqueProof(), inputs, DEFAULT_PROVIDER_SET_HASH
         );
@@ -3489,7 +3542,7 @@ contract ERC8262OracleTest is OracleTestBase {
             bytes32(uint256(uint160(alice)))
         );
         vm.prank(alice);
-        vm.expectRevert(ERC8262Oracle.PublicInputMismatch.selector);
+        vm.expectRevert(IERC8262OracleErrors.PublicInputMismatch.selector);
         oracle.submitCompliance(
             0, ProofTypes.COMPLIANCE_MULTI_SIGNED, _uniqueProof(), inputs, DEFAULT_PROVIDER_SET_HASH
         );
@@ -3503,7 +3556,7 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes memory inputs = _complianceMultiSignedInputs(0, DEFAULT_PROVIDER_SET_HASH, 2, hashes, alice);
         address bob = makeAddr("bob");
         vm.prank(bob);
-        vm.expectRevert(ERC8262Oracle.SubmitterMismatch.selector);
+        vm.expectRevert(IERC8262OracleErrors.SubmitterMismatch.selector);
         oracle.submitCompliance(
             0, ProofTypes.COMPLIANCE_MULTI_SIGNED, _uniqueProof(), inputs, DEFAULT_PROVIDER_SET_HASH
         );
@@ -3544,7 +3597,7 @@ contract ERC8262OracleTest is OracleTestBase {
         oracle.denyProvider(DEFAULT_PROVIDER_ID);
 
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.ProviderDenied.selector, DEFAULT_PROVIDER_ID));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.ProviderDenied.selector, DEFAULT_PROVIDER_ID));
         oracle.submitCompliance(0, ProofTypes.RISK_SCORE, _uniqueProof(), _riskScoreInputs(INITIAL_CONFIG), bytes32(0));
     }
 
@@ -3591,6 +3644,38 @@ contract ERC8262OracleTest is OracleTestBase {
         assertEq(oracle.getHistoricalProof(att.proofHash).subject, alice);
     }
 
+    /// @notice Review L-6: the storage-pointer `isAttestationRevoked` gives the same answer as
+    ///         `_isLive`'s revocation check for both causes, and false for an unknown hash.
+    function test_isAttestationRevoked_invalidationAndVersionRevocation() public {
+        bytes memory proof1 = _uniqueProof();
+        vm.prank(alice);
+        IERC8262Oracle.ComplianceAttestation memory att1 =
+            oracle.submitCompliance(0, ProofTypes.COMPLIANCE, proof1, _complianceInputs(), DEFAULT_PROVIDER_SET_HASH);
+        vm.prank(alice);
+        IERC8262Oracle.ComplianceAttestation memory att2 = oracle.submitCompliance(
+            0, ProofTypes.COMPLIANCE, _uniqueProof(), _complianceInputs(), DEFAULT_PROVIDER_SET_HASH
+        );
+        assertFalse(oracle.isAttestationRevoked(att1.proofHash));
+        assertFalse(oracle.isAttestationRevoked(bytes32(uint256(1))));
+
+        vm.prank(owner);
+        oracle.invalidateAttestation(att1.proofHash);
+        assertTrue(oracle.isAttestationRevoked(att1.proofHash));
+        assertFalse(oracle.isAttestationRevoked(att2.proofHash));
+
+        // Rotate COMPLIANCE to a new verifier, then revoke version 1, which minted att2.
+        PassingVerifier newStub = new PassingVerifier();
+        vm.prank(owner);
+        verifier.proposeVerifier(ProofTypes.COMPLIANCE, address(newStub), address(newStub).codehash);
+        vm.warp(block.timestamp + 24 hours);
+        vm.startPrank(owner);
+        verifier.executeVerifierUpdate(ProofTypes.COMPLIANCE);
+        verifier.revokeVerifierVersion(ProofTypes.COMPLIANCE, 1);
+        vm.stopPrank();
+        assertTrue(oracle.isAttestationRevoked(att2.proofHash));
+        assertFalse(oracle.isAttestationValid(att2.proofHash));
+    }
+
     function test_invalidateAttestation_revert_notGuardian() public {
         vm.prank(alice);
         IERC8262Oracle.ComplianceAttestation memory att = oracle.submitCompliance(
@@ -3603,7 +3688,7 @@ contract ERC8262OracleTest is OracleTestBase {
 
     function test_invalidateAttestation_revert_unknownProof() public {
         vm.prank(owner);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.AttestationNotFound.selector, bytes32(uint256(1))));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.AttestationNotFound.selector, bytes32(uint256(1))));
         oracle.invalidateAttestation(bytes32(uint256(1)));
     }
 
@@ -3621,7 +3706,7 @@ contract ERC8262OracleTest is OracleTestBase {
 
         bytes memory inputs = _complianceMultiSignedInputs(0, DEFAULT_PROVIDER_SET_HASH, 2, hashes, alice);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.DuplicateSignerProvider.selector, uint256(7)));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.DuplicateSignerProvider.selector, uint256(7)));
         oracle.submitCompliance(
             0, ProofTypes.COMPLIANCE_MULTI_SIGNED, _uniqueProof(), inputs, DEFAULT_PROVIDER_SET_HASH
         );
@@ -3636,13 +3721,13 @@ contract ERC8262OracleTest is OracleTestBase {
 
         bytes memory inputs = _complianceSignedInputs(0, DEFAULT_PROVIDER_SET_HASH, TEST_SIGNER_PUBKEY_HASH, alice);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.ProviderDenied.selector, uint256(9)));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.ProviderDenied.selector, uint256(9)));
         oracle.submitCompliance(0, ProofTypes.COMPLIANCE_SIGNED, _uniqueProof(), inputs, DEFAULT_PROVIDER_SET_HASH);
     }
 
     function test_registerSignerPubkeyHash_revert_zeroProvider() public {
         vm.prank(owner);
-        vm.expectRevert(ERC8262Oracle.InvalidProviderId.selector);
+        vm.expectRevert(IERC8262OracleErrors.InvalidProviderId.selector);
         oracle.registerSignerPubkeyHash(TEST_SIGNER_PUBKEY_HASH, 0);
     }
 
@@ -3657,7 +3742,9 @@ contract ERC8262OracleTest is OracleTestBase {
         bytes memory proof = _uniqueProof();
         vm.prank(alice);
         vm.expectRevert(
-            abi.encodeWithSelector(ERC8262Oracle.InvalidProviderSetHash.selector, INITIAL_CONFIG, NEW_PROVIDER_SET)
+            abi.encodeWithSelector(
+                IERC8262OracleErrors.InvalidProviderSetHash.selector, INITIAL_CONFIG, NEW_PROVIDER_SET
+            )
         );
         oracle.submitCompliance(0, ProofTypes.COMPLIANCE, proof, inputs, NEW_PROVIDER_SET);
 
@@ -3685,7 +3772,7 @@ contract ERC8262OracleTest is OracleTestBase {
         vm.prank(alice);
         vm.expectRevert(
             abi.encodeWithSelector(
-                ERC8262Oracle.InvalidProviderSetHash.selector, INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH
+                IERC8262OracleErrors.InvalidProviderSetHash.selector, INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH
             )
         );
         oracle.submitCompliance(0, ProofTypes.COMPLIANCE, proof, inputs, DEFAULT_PROVIDER_SET_HASH);
@@ -3694,7 +3781,7 @@ contract ERC8262OracleTest is OracleTestBase {
     function test_registerProviderSetHash_revert_zero() public {
         vm.prank(owner);
         vm.expectRevert(
-            abi.encodeWithSelector(ERC8262Oracle.InvalidProviderSetHash.selector, INITIAL_CONFIG, bytes32(0))
+            abi.encodeWithSelector(IERC8262OracleErrors.InvalidProviderSetHash.selector, INITIAL_CONFIG, bytes32(0))
         );
         oracle.registerProviderSetHash(INITIAL_CONFIG, bytes32(0));
     }
@@ -3702,7 +3789,7 @@ contract ERC8262OracleTest is OracleTestBase {
     function test_registerProviderSetHash_revert_unknownConfig() public {
         bytes32 unknown = bytes32(uint256(0xbad));
         vm.prank(owner);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.InvalidConfigHash.selector, unknown));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.InvalidConfigHash.selector, unknown));
         oracle.registerProviderSetHash(unknown, NEW_PROVIDER_SET);
     }
 
@@ -3711,20 +3798,20 @@ contract ERC8262OracleTest is OracleTestBase {
         vm.startPrank(owner);
         oracle.updateProviderConfig(next, "", _defaultProviders());
         oracle.revokeConfig(INITIAL_CONFIG);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.InvalidConfigHash.selector, INITIAL_CONFIG));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.InvalidConfigHash.selector, INITIAL_CONFIG));
         oracle.registerProviderSetHash(INITIAL_CONFIG, NEW_PROVIDER_SET);
         vm.stopPrank();
     }
 
     function test_registerProviderSetHash_revert_duplicate() public {
         vm.prank(owner);
-        vm.expectRevert(ERC8262Oracle.AlreadyRegistered.selector);
+        vm.expectRevert(IERC8262OracleErrors.AlreadyRegistered.selector);
         oracle.registerProviderSetHash(INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH);
     }
 
     function test_revokeProviderSetHash_revert_notRegistered() public {
         vm.prank(owner);
-        vm.expectRevert(ERC8262Oracle.NotRegistered.selector);
+        vm.expectRevert(IERC8262OracleErrors.NotRegistered.selector);
         oracle.revokeProviderSetHash(INITIAL_CONFIG, NEW_PROVIDER_SET);
     }
 
@@ -3772,11 +3859,11 @@ contract ERC8262OracleTest is OracleTestBase {
         assertTrue(oracle.isRevokedProviderSetHash(INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH));
         vm.expectRevert(
             abi.encodeWithSelector(
-                ERC8262Oracle.ProviderSetPermanentlyRevoked.selector, INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH
+                IERC8262OracleErrors.ProviderSetPermanentlyRevoked.selector, INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH
             )
         );
         oracle.registerProviderSetHash(INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH);
-        vm.expectRevert(ERC8262Oracle.NotRegistered.selector);
+        vm.expectRevert(IERC8262OracleErrors.NotRegistered.selector);
         oracle.revokeProviderSetHash(INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH);
         vm.stopPrank();
         assertFalse(oracle.isValidProviderSetHash(INITIAL_CONFIG, DEFAULT_PROVIDER_SET_HASH));
@@ -3821,7 +3908,9 @@ contract ERC8262OracleTest is OracleTestBase {
 
         // A tombstone outlives eviction.
         assertTrue(oracle.isRevokedProviderSetHash(c0, revokedSet));
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.ProviderSetPermanentlyRevoked.selector, c0, revokedSet));
+        vm.expectRevert(
+            abi.encodeWithSelector(IERC8262OracleErrors.ProviderSetPermanentlyRevoked.selector, c0, revokedSet)
+        );
         oracle.registerProviderSetHash(c0, revokedSet);
 
         // Re-binding is an explicit REGISTRAR act, and it works.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC0-1.0
 pragma solidity ^0.8.28;
 
-import {ERC8262Oracle} from "../ERC8262Oracle.sol";
+import {IERC8262OracleErrors} from "../interfaces/IERC8262OracleErrors.sol";
 import {ProofTypes} from "./ProofTypes.sol";
 import {JurisdictionConfig} from "./JurisdictionConfig.sol";
 
@@ -10,7 +10,7 @@ import {JurisdictionConfig} from "./JurisdictionConfig.sol";
 ///         `msg.sender`, `address(this)` and storage are the Oracle's. Deployed once and linked
 ///         into the Oracle, like the generated verifiers' `RelationsLib`, to keep the Oracle
 ///         under EIP-170.
-/// @dev Reverts with the Oracle's own errors (`ERC8262Oracle.X`), so selectors and the
+/// @dev Reverts with the Oracle's own errors (`IERC8262OracleErrors`, which the Oracle inherits), so selectors and the
 ///      Oracle's ABI are unchanged. Reads only the registries in `Registries`.
 library OracleValidation {
     /// @notice Minimum time window for PATTERN (anti-structuring) proofs in seconds
@@ -79,7 +79,7 @@ library OracleValidation {
         ///         are rejected at compliance proof submission time.
         mapping(uint256 providerId => bool denied) deniedProviders;
         /// @notice Published credential roots with provenance + TTL window
-        mapping(bytes32 root => ERC8262Oracle.CredentialRootInfo info) credentialRoots;
+        mapping(bytes32 root => IERC8262OracleErrors.CredentialRootInfo info) credentialRoots;
         /// @notice Provider operating each authorized signer key (0 = not authorized).
         /// @dev Keys are Pedersen commitments to a secp256k1 (x, y) pubkey, layout per
         ///      `erc8262_shared::sig::compute_signer_pubkey_hash` in the circuits crate.
@@ -135,11 +135,11 @@ library OracleValidation {
     ) internal view returns (uint256 proofTimestamp) {
         if (JurisdictionConfig.requireSignedSignals(jurisdictionId) && ProofTypes.isUnsignedScreeningVariant(proofType))
         {
-            revert ERC8262Oracle.SignedSignalsRequired(jurisdictionId, proofType);
+            revert IERC8262OracleErrors.SignedSignalsRequired(jurisdictionId, proofType);
         }
         if (ProofTypes.isSingleProviderComplianceVariant(proofType)) {
             uint8 floor = JurisdictionConfig.minMultiProviderThreshold(jurisdictionId);
-            if (floor > 1) revert ERC8262Oracle.MultiProviderRequired(jurisdictionId, proofType, floor);
+            if (floor > 1) revert IERC8262OracleErrors.MultiProviderRequired(jurisdictionId, proofType, floor);
         }
 
         if (proofType == ProofTypes.COMPLIANCE) {
@@ -173,11 +173,11 @@ library OracleValidation {
     ///      `latest` on OP-stack RPCs.
     function _validateProofTimestamp(uint256 proofTimestamp) internal view {
         if (proofTimestamp > block.timestamp) {
-            revert ERC8262Oracle.ProofTimestampInFuture(proofTimestamp, block.timestamp);
+            revert IERC8262OracleErrors.ProofTimestampInFuture(proofTimestamp, block.timestamp);
         }
         unchecked {
             if (block.timestamp - proofTimestamp > MAX_PROOF_AGE) {
-                revert ERC8262Oracle.ProofTimestampStale(proofTimestamp, block.timestamp);
+                revert IERC8262OracleErrors.ProofTimestampStale(proofTimestamp, block.timestamp);
             }
         }
     }
@@ -186,24 +186,24 @@ library OracleValidation {
     ///      word: the circuit's `submitter` is a Field, so a value with bits above 160
     ///      set is a different subject even though its low 160 bits match.
     function _assertSubmitter(bytes32 raw) internal view {
-        if (raw != bytes32(uint256(uint160(msg.sender)))) revert ERC8262Oracle.SubmitterMismatch();
+        if (raw != bytes32(uint256(uint160(msg.sender)))) revert IERC8262OracleErrors.SubmitterMismatch();
     }
 
     /// @dev Assert that the encoded boolean result is canonical true.
     function _assertResultPositive(bytes32 raw) internal pure {
-        if (raw != bytes32(uint256(1))) revert ERC8262Oracle.ProofResultNegative();
+        if (raw != bytes32(uint256(1))) revert IERC8262OracleErrors.ProofResultNegative();
     }
 
     /// @dev Assert that `configHash` is a registered (non-revoked) provider configuration.
     function _assertValidConfig(Registries storage r, bytes32 configHash) internal view {
-        if (!r.validConfigs[configHash]) revert ERC8262Oracle.InvalidConfigHash(configHash);
+        if (!r.validConfigs[configHash]) revert IERC8262OracleErrors.InvalidConfigHash(configHash);
     }
 
     /// @dev Assert that none of the providers expanded from `configHash` have been denied.
     ///      Shared by every validator that consumes a `config_hash` (0x01, 0x02, 0x07, 0x08, 0x09).
     function _assertConfigNotDenied(Registries storage r, bytes32 configHash) internal view {
         uint256 denied = _firstDeniedProviderInConfig(r, configHash);
-        if (denied != 0) revert ERC8262Oracle.ProviderDenied(denied);
+        if (denied != 0) revert IERC8262OracleErrors.ProviderDenied(denied);
     }
 
     /// @dev Assert that the two 32-byte words at `publicInputs[offset:offset+64]` are
@@ -211,10 +211,10 @@ library OracleValidation {
     ///      validator to enforce audit F-6 cross-chain / cross-Oracle replay protection.
     function _assertChainAndOracleBinding(bytes calldata publicInputs, uint256 offset) internal view {
         if (bytes32(publicInputs[offset:offset + 32]) != bytes32(block.chainid)) {
-            revert ERC8262Oracle.PublicInputMismatch();
+            revert IERC8262OracleErrors.PublicInputMismatch();
         }
         if (bytes32(publicInputs[offset + 32:offset + 64]) != bytes32(uint256(uint160(address(this))))) {
-            revert ERC8262Oracle.PublicInputMismatch();
+            revert IERC8262OracleErrors.PublicInputMismatch();
         }
     }
 
@@ -228,26 +228,26 @@ library OracleValidation {
             if (direction == RISK_DIRECTION_GT) {
                 // "score > 0" is trivially true for any nonzero score; "score > 10000+" is impossible
                 if (boundLower == 0 || boundLower >= MAX_RISK_SCORE_BPS) {
-                    revert ERC8262Oracle.TrivialRiskBound(boundLower, boundUpper);
+                    revert IERC8262OracleErrors.TrivialRiskBound(boundLower, boundUpper);
                 }
             } else if (direction == RISK_DIRECTION_LT) {
                 // "score < 0" impossible; "score < 10001+" trivially true
                 if (boundLower == 0 || boundLower > MAX_RISK_SCORE_BPS) {
-                    revert ERC8262Oracle.TrivialRiskBound(boundLower, boundUpper);
+                    revert IERC8262OracleErrors.TrivialRiskBound(boundLower, boundUpper);
                 }
             } else {
-                revert ERC8262Oracle.InvalidRiskDirection(direction);
+                revert IERC8262OracleErrors.InvalidRiskDirection(direction);
             }
         } else if (proofType == RISK_PROOF_RANGE) {
             if (boundLower >= boundUpper || boundUpper > MAX_RISK_SCORE_BPS) {
-                revert ERC8262Oracle.InvalidRiskBound(boundLower, boundUpper);
+                revert IERC8262OracleErrors.InvalidRiskBound(boundLower, boundUpper);
             }
             // Reject the full-domain range [0, 10000] which any score satisfies
             if (boundLower == 0 && boundUpper == MAX_RISK_SCORE_BPS) {
-                revert ERC8262Oracle.TrivialRiskBound(boundLower, boundUpper);
+                revert IERC8262OracleErrors.TrivialRiskBound(boundLower, boundUpper);
             }
         } else {
-            revert ERC8262Oracle.InvalidRiskProofType(proofType);
+            revert IERC8262OracleErrors.InvalidRiskProofType(proofType);
         }
     }
 
@@ -272,8 +272,8 @@ library OracleValidation {
         bytes32 proofProviderSet = bytes32(publicInputs[32:64]);
         bytes32 proofConfigHash = bytes32(publicInputs[64:96]);
 
-        if (proofJurisdiction != bytes32(uint256(jurisdictionId))) revert ERC8262Oracle.PublicInputMismatch();
-        if (proofProviderSet != providerSetHash) revert ERC8262Oracle.PublicInputMismatch();
+        if (proofJurisdiction != bytes32(uint256(jurisdictionId))) revert IERC8262OracleErrors.PublicInputMismatch();
+        if (proofProviderSet != providerSetHash) revert IERC8262OracleErrors.PublicInputMismatch();
         _assertValidConfig(r, proofConfigHash);
         _assertProviderSetRegistered(r, proofConfigHash, proofProviderSet);
         _assertResultPositive(bytes32(publicInputs[128:160]));
@@ -359,17 +359,17 @@ library OracleValidation {
             analysisType != PATTERN_STRUCTURING && analysisType != PATTERN_VELOCITY
                 && analysisType != PATTERN_ROUND_AMOUNT
         ) {
-            revert ERC8262Oracle.InvalidAnalysisType(analysisType);
+            revert IERC8262OracleErrors.InvalidAnalysisType(analysisType);
         }
         _assertResultPositive(bytes32(publicInputs[32:64]));
         bytes32 reportingThreshold = bytes32(publicInputs[64:96]);
         if (!r.validReportingThresholds[reportingThreshold]) {
-            revert ERC8262Oracle.InvalidReportingThreshold(reportingThreshold);
+            revert IERC8262OracleErrors.InvalidReportingThreshold(reportingThreshold);
         }
         uint256 timeWindow = uint256(bytes32(publicInputs[96:128]));
-        if (timeWindow < MIN_TIME_WINDOW) revert ERC8262Oracle.TimeWindowTooSmall(timeWindow, MIN_TIME_WINDOW);
-        if (timeWindow > MAX_TIME_WINDOW) revert ERC8262Oracle.TimeWindowTooLarge(timeWindow, MAX_TIME_WINDOW);
-        if (bytes32(publicInputs[128:160]) == bytes32(0)) revert ERC8262Oracle.PublicInputMismatch();
+        if (timeWindow < MIN_TIME_WINDOW) revert IERC8262OracleErrors.TimeWindowTooSmall(timeWindow, MIN_TIME_WINDOW);
+        if (timeWindow > MAX_TIME_WINDOW) revert IERC8262OracleErrors.TimeWindowTooLarge(timeWindow, MAX_TIME_WINDOW);
+        if (bytes32(publicInputs[128:160]) == bytes32(0)) revert IERC8262OracleErrors.PublicInputMismatch();
         _assertSubmitter(bytes32(publicInputs[160:192]));
         // publicInputs[192:224] = settlement_root -- intentionally not validated here.
         proofTimestamp = uint256(bytes32(publicInputs[224:256]));
@@ -393,19 +393,19 @@ library OracleValidation {
         //   [4]: current_timestamp
         //   [5]: submitter
         uint256 providerId = uint256(bytes32(publicInputs[0:32]));
-        if (providerId == 0) revert ERC8262Oracle.InvalidProviderId();
+        if (providerId == 0) revert IERC8262OracleErrors.InvalidProviderId();
 
         _assertResultPositive(bytes32(publicInputs[64:96]));
 
         bytes32 credentialRoot = bytes32(publicInputs[96:128]);
-        ERC8262Oracle.CredentialRootInfo memory rootInfo = r.credentialRoots[credentialRoot];
-        if (rootInfo.registeredAt == 0) revert ERC8262Oracle.CredentialRootNotFound(credentialRoot);
-        if (rootInfo.revoked) revert ERC8262Oracle.RevokedCredentialRoot(credentialRoot);
+        IERC8262OracleErrors.CredentialRootInfo memory rootInfo = r.credentialRoots[credentialRoot];
+        if (rootInfo.registeredAt == 0) revert IERC8262OracleErrors.CredentialRootNotFound(credentialRoot);
+        if (rootInfo.revoked) revert IERC8262OracleErrors.RevokedCredentialRoot(credentialRoot);
         if (block.timestamp > uint256(rootInfo.registeredAt) + CREDENTIAL_ROOT_TTL) {
-            revert ERC8262Oracle.CredentialRootExpired(credentialRoot, rootInfo.registeredAt);
+            revert IERC8262OracleErrors.CredentialRootExpired(credentialRoot, rootInfo.registeredAt);
         }
         if (rootInfo.providerId != providerId) {
-            revert ERC8262Oracle.CredentialRootProviderMismatch(rootInfo.providerId, providerId);
+            revert IERC8262OracleErrors.CredentialRootProviderMismatch(rootInfo.providerId, providerId);
         }
 
         proofTimestamp = uint256(bytes32(publicInputs[128:160]));
@@ -428,7 +428,7 @@ library OracleValidation {
         //   [3]: is_member / is_non_member
         //   [4]: submitter
         bytes32 merkleRoot = bytes32(publicInputs[0:32]);
-        if (!r.validMerkleRoots[proofType][merkleRoot]) revert ERC8262Oracle.InvalidMerkleRoot(merkleRoot);
+        if (!r.validMerkleRoots[proofType][merkleRoot]) revert IERC8262OracleErrors.InvalidMerkleRoot(merkleRoot);
         proofTimestamp = uint256(bytes32(publicInputs[64:96]));
         _validateProofTimestamp(proofTimestamp);
         _assertResultPositive(bytes32(publicInputs[96:128]));
@@ -461,8 +461,8 @@ library OracleValidation {
         bytes32 proofConfigHash = bytes32(publicInputs[64:96]);
         bytes32 proofSignerPubkeyHash = bytes32(publicInputs[160:192]);
 
-        if (proofJurisdiction != bytes32(uint256(jurisdictionId))) revert ERC8262Oracle.PublicInputMismatch();
-        if (proofProviderSet != providerSetHash) revert ERC8262Oracle.PublicInputMismatch();
+        if (proofJurisdiction != bytes32(uint256(jurisdictionId))) revert IERC8262OracleErrors.PublicInputMismatch();
+        if (proofProviderSet != providerSetHash) revert IERC8262OracleErrors.PublicInputMismatch();
         _assertValidConfig(r, proofConfigHash);
         _assertProviderSetRegistered(r, proofConfigHash, proofProviderSet);
         _assertResultPositive(bytes32(publicInputs[128:160]));
@@ -507,8 +507,10 @@ library OracleValidation {
             bytes32 proofJurisdiction = bytes32(publicInputs[0:32]);
             bytes32 proofProviderSet = bytes32(publicInputs[32:64]);
 
-            if (proofJurisdiction != bytes32(uint256(jurisdictionId))) revert ERC8262Oracle.PublicInputMismatch();
-            if (proofProviderSet != providerSetHash) revert ERC8262Oracle.PublicInputMismatch();
+            if (proofJurisdiction != bytes32(uint256(jurisdictionId))) {
+                revert IERC8262OracleErrors.PublicInputMismatch();
+            }
+            if (proofProviderSet != providerSetHash) revert IERC8262OracleErrors.PublicInputMismatch();
             _assertValidConfig(r, proofConfigHash);
             _assertProviderSetRegistered(r, proofConfigHash, proofProviderSet);
         }
@@ -517,7 +519,9 @@ library OracleValidation {
         uint8 thresholdM;
         {
             uint256 thresholdMRaw = uint256(bytes32(publicInputs[160:192]));
-            if (thresholdMRaw == 0 || thresholdMRaw > 5) revert ERC8262Oracle.InvalidThresholdM(uint8(thresholdMRaw));
+            if (thresholdMRaw == 0 || thresholdMRaw > 5) {
+                revert IERC8262OracleErrors.InvalidThresholdM(uint8(thresholdMRaw));
+            }
             thresholdM = uint8(thresholdMRaw);
         }
 
@@ -538,17 +542,19 @@ library OracleValidation {
             uint256 providerId = _assertSignerAuthorized(r, h);
             _assertProviderInConfig(r, providerId, proofConfigHash);
             for (uint256 j; j < i; ++j) {
-                if (signerHashes[j] == h) revert ERC8262Oracle.DuplicateSigner(h);
-                if (slotProviders[j] == providerId) revert ERC8262Oracle.DuplicateSignerProvider(providerId);
+                if (signerHashes[j] == h) revert IERC8262OracleErrors.DuplicateSigner(h);
+                if (slotProviders[j] == providerId) revert IERC8262OracleErrors.DuplicateSignerProvider(providerId);
             }
             slotProviders[i] = providerId;
             unchecked {
                 ++activeCount;
             }
         }
-        if (activeCount < thresholdM) revert ERC8262Oracle.InsufficientSigners(activeCount, thresholdM);
+        if (activeCount < thresholdM) revert IERC8262OracleErrors.InsufficientSigners(activeCount, thresholdM);
         uint8 floor = JurisdictionConfig.minMultiProviderThreshold(jurisdictionId);
-        if (thresholdM < floor) revert ERC8262Oracle.BelowJurisdictionMinProviders(jurisdictionId, thresholdM, floor);
+        if (thresholdM < floor) {
+            revert IERC8262OracleErrors.BelowJurisdictionMinProviders(jurisdictionId, thresholdM, floor);
+        }
 
         _assertChainAndOracleBinding(publicInputs, 352);
         _assertSubmitter(bytes32(publicInputs[416:448]));
@@ -617,7 +623,7 @@ library OracleValidation {
                 ++i;
             }
         }
-        revert ERC8262Oracle.SignerProviderNotInConfig(providerId, configHash);
+        revert IERC8262OracleErrors.SignerProviderNotInConfig(providerId, configHash);
     }
 
     /// @dev Resolve an authorized signer to its provider, or revert. Denial is enforced by the
@@ -630,7 +636,7 @@ library OracleValidation {
         returns (uint256 providerId)
     {
         providerId = r.signerProvider[signerPubkeyHash];
-        if (providerId == 0) revert ERC8262Oracle.InvalidSignerPubkeyHash(signerPubkeyHash);
+        if (providerId == 0) revert IERC8262OracleErrors.InvalidSignerPubkeyHash(signerPubkeyHash);
     }
 
     function _isProviderSetRegistered(Registries storage r, bytes32 configHash, bytes32 providerSetHash)
@@ -647,7 +653,7 @@ library OracleValidation {
         view
     {
         if (!_isProviderSetRegistered(r, configHash, providerSetHash)) {
-            revert ERC8262Oracle.InvalidProviderSetHash(configHash, providerSetHash);
+            revert IERC8262OracleErrors.InvalidProviderSetHash(configHash, providerSetHash);
         }
     }
 }

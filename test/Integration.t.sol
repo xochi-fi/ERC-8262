@@ -4,6 +4,7 @@ pragma solidity ^0.8.28;
 import {Test} from "forge-std/Test.sol";
 import {ERC8262Verifier} from "../src/ERC8262Verifier.sol";
 import {ERC8262Oracle} from "../src/ERC8262Oracle.sol";
+import {IERC8262OracleErrors} from "../src/interfaces/IERC8262OracleErrors.sol";
 import {IERC8262Oracle} from "../src/interfaces/IERC8262Oracle.sol";
 import {ProofTypes} from "../src/libraries/ProofTypes.sol";
 import {IUltraVerifier} from "../src/interfaces/IUltraVerifier.sol";
@@ -237,7 +238,7 @@ contract IntegrationTest is Test {
 
         // Same proof should be rejected
         vm.prank(FIXTURE_SUBMITTER);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.ProofAlreadyUsed.selector, expectedHash));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.ProofAlreadyUsed.selector, expectedHash));
         oracle.submitCompliance(0, ProofTypes.COMPLIANCE, proof, publicInputs, FIXTURE_PROVIDER_SET_HASH);
     }
 
@@ -270,13 +271,13 @@ contract IntegrationTest is Test {
         verifier.verifyProof(ProofTypes.RISK_SCORE, pointTwin, publicInputs);
 
         vm.startPrank(FIXTURE_SUBMITTER);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.NonCanonicalProof.selector, 0));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.NonCanonicalProof.selector, 0));
         oracle.submitCompliance(0, ProofTypes.RISK_SCORE, scalarTwin, publicInputs, bytes32(0));
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.NonCanonicalProof.selector, 16));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.NonCanonicalProof.selector, 16));
         oracle.submitCompliance(0, ProofTypes.RISK_SCORE, pointTwin, publicInputs, bytes32(0));
         // The canonical original still lands once, and only once.
         oracle.submitCompliance(0, ProofTypes.RISK_SCORE, proof, publicInputs, bytes32(0));
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.NonCanonicalProof.selector, 0));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.NonCanonicalProof.selector, 0));
         oracle.submitCompliance(0, ProofTypes.RISK_SCORE, scalarTwin, publicInputs, bytes32(0));
         vm.stopPrank();
     }
@@ -347,7 +348,7 @@ contract IntegrationTest is Test {
         // permissive jurisdictions so the PublicInputMismatch check fires before any
         // signed-signals policy check.
         vm.prank(FIXTURE_SUBMITTER);
-        vm.expectRevert(ERC8262Oracle.PublicInputMismatch.selector);
+        vm.expectRevert(IERC8262OracleErrors.PublicInputMismatch.selector);
         oracle.submitCompliance(2, ProofTypes.COMPLIANCE, proof, publicInputs, FIXTURE_PROVIDER_SET_HASH);
     }
 
@@ -391,7 +392,7 @@ contract IntegrationTest is Test {
         vm.warp(later);
         vm.prank(FIXTURE_SUBMITTER);
         vm.expectRevert(
-            abi.encodeWithSelector(ERC8262Oracle.ProofTimestampStale.selector, FIXTURE_PROOF_TIMESTAMP, later)
+            abi.encodeWithSelector(IERC8262OracleErrors.ProofTimestampStale.selector, FIXTURE_PROOF_TIMESTAMP, later)
         );
         oracle.submitCompliance(0, ProofTypes.RISK_SCORE, proof, publicInputs, bytes32(0));
     }
@@ -402,7 +403,9 @@ contract IntegrationTest is Test {
         vm.warp(earlier);
         vm.prank(FIXTURE_SUBMITTER);
         vm.expectRevert(
-            abi.encodeWithSelector(ERC8262Oracle.ProofTimestampInFuture.selector, FIXTURE_PROOF_TIMESTAMP, earlier)
+            abi.encodeWithSelector(
+                IERC8262OracleErrors.ProofTimestampInFuture.selector, FIXTURE_PROOF_TIMESTAMP, earlier
+            )
         );
         oracle.submitCompliance(0, ProofTypes.RISK_SCORE, proof, publicInputs, bytes32(0));
     }
@@ -447,7 +450,7 @@ contract IntegrationTest is Test {
         vm.warp(later);
         vm.prank(FIXTURE_SUBMITTER);
         vm.expectRevert(
-            abi.encodeWithSelector(ERC8262Oracle.ProofTimestampStale.selector, FIXTURE_PROOF_TIMESTAMP, later)
+            abi.encodeWithSelector(IERC8262OracleErrors.ProofTimestampStale.selector, FIXTURE_PROOF_TIMESTAMP, later)
         );
         oracle.submitCompliance(0, ProofTypes.PATTERN, proof, publicInputs, bytes32(0));
     }
@@ -458,7 +461,9 @@ contract IntegrationTest is Test {
         vm.warp(earlier);
         vm.prank(FIXTURE_SUBMITTER);
         vm.expectRevert(
-            abi.encodeWithSelector(ERC8262Oracle.ProofTimestampInFuture.selector, FIXTURE_PROOF_TIMESTAMP, earlier)
+            abi.encodeWithSelector(
+                IERC8262OracleErrors.ProofTimestampInFuture.selector, FIXTURE_PROOF_TIMESTAMP, earlier
+            )
         );
         oracle.submitCompliance(0, ProofTypes.PATTERN, proof, publicInputs, bytes32(0));
     }
@@ -498,7 +503,9 @@ contract IntegrationTest is Test {
         oracle.revokeCredentialRoot(FIXTURE_TIER_MERKLE_ROOT);
 
         vm.prank(FIXTURE_SUBMITTER);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.RevokedCredentialRoot.selector, FIXTURE_TIER_MERKLE_ROOT));
+        vm.expectRevert(
+            abi.encodeWithSelector(IERC8262OracleErrors.RevokedCredentialRoot.selector, FIXTURE_TIER_MERKLE_ROOT)
+        );
         oracle.submitCompliance(0, ProofTypes.ATTESTATION, proof, publicInputs, bytes32(0));
     }
 
@@ -578,7 +585,7 @@ contract IntegrationTest is Test {
         vm.warp(later);
         vm.prank(FIXTURE_SUBMITTER);
         vm.expectRevert(
-            abi.encodeWithSelector(ERC8262Oracle.ProofTimestampStale.selector, FIXTURE_SIGNED_TIMESTAMP, later)
+            abi.encodeWithSelector(IERC8262OracleErrors.ProofTimestampStale.selector, FIXTURE_SIGNED_TIMESTAMP, later)
         );
         oracle.submitCompliance(1, ProofTypes.RISK_SCORE_SIGNED, proof, publicInputs, bytes32(0));
     }
@@ -589,7 +596,7 @@ contract IntegrationTest is Test {
 
         vm.chainId(1);
         vm.prank(FIXTURE_SUBMITTER);
-        vm.expectRevert(ERC8262Oracle.PublicInputMismatch.selector);
+        vm.expectRevert(IERC8262OracleErrors.PublicInputMismatch.selector);
         oracle.submitCompliance(1, ProofTypes.RISK_SCORE_SIGNED, proof, publicInputs, bytes32(0));
     }
 
@@ -604,7 +611,7 @@ contract IntegrationTest is Test {
         vm.stopPrank();
 
         vm.prank(FIXTURE_SUBMITTER);
-        vm.expectRevert(ERC8262Oracle.PublicInputMismatch.selector);
+        vm.expectRevert(IERC8262OracleErrors.PublicInputMismatch.selector);
         other.submitCompliance(1, ProofTypes.RISK_SCORE_SIGNED, proof, publicInputs, bytes32(0));
     }
 
@@ -673,7 +680,10 @@ contract IntegrationTest is Test {
             vm.prank(FIXTURE_SUBMITTER);
             vm.expectRevert(
                 abi.encodeWithSelector(
-                    ERC8262Oracle.MultiProviderRequired.selector, strict[i], ProofTypes.COMPLIANCE_SIGNED, uint8(2)
+                    IERC8262OracleErrors.MultiProviderRequired.selector,
+                    strict[i],
+                    ProofTypes.COMPLIANCE_SIGNED,
+                    uint8(2)
                 )
             );
             oracle.submitCompliance(
@@ -696,7 +706,7 @@ contract IntegrationTest is Test {
         vm.prank(FIXTURE_SUBMITTER);
         vm.expectRevert(
             abi.encodeWithSelector(
-                ERC8262Oracle.InvalidProviderSetHash.selector, FIXTURE_CONFIG_HASH, FIXTURE_PROVIDER_SET_HASH
+                IERC8262OracleErrors.InvalidProviderSetHash.selector, FIXTURE_CONFIG_HASH, FIXTURE_PROVIDER_SET_HASH
             )
         );
         oracle.submitCompliance(0, ProofTypes.COMPLIANCE_SIGNED, proof, publicInputs, FIXTURE_PROVIDER_SET_HASH);
@@ -710,7 +720,7 @@ contract IntegrationTest is Test {
 
         vm.prank(FIXTURE_SUBMITTER);
         vm.expectRevert(
-            abi.encodeWithSelector(ERC8262Oracle.InvalidSignerPubkeyHash.selector, FIXTURE_SIGNER_PUBKEY_HASH)
+            abi.encodeWithSelector(IERC8262OracleErrors.InvalidSignerPubkeyHash.selector, FIXTURE_SIGNER_PUBKEY_HASH)
         );
         oracle.submitCompliance(0, ProofTypes.COMPLIANCE_SIGNED, proof, publicInputs, FIXTURE_PROVIDER_SET_HASH);
     }
@@ -721,7 +731,7 @@ contract IntegrationTest is Test {
 
         vm.chainId(1);
         vm.prank(FIXTURE_SUBMITTER);
-        vm.expectRevert(ERC8262Oracle.PublicInputMismatch.selector);
+        vm.expectRevert(IERC8262OracleErrors.PublicInputMismatch.selector);
         oracle.submitCompliance(0, ProofTypes.COMPLIANCE_SIGNED, proof, publicInputs, FIXTURE_PROVIDER_SET_HASH);
     }
 
@@ -736,7 +746,7 @@ contract IntegrationTest is Test {
         vm.stopPrank();
 
         vm.prank(FIXTURE_SUBMITTER);
-        vm.expectRevert(ERC8262Oracle.PublicInputMismatch.selector);
+        vm.expectRevert(IERC8262OracleErrors.PublicInputMismatch.selector);
         other.submitCompliance(0, ProofTypes.COMPLIANCE_SIGNED, proof, publicInputs, FIXTURE_PROVIDER_SET_HASH);
     }
 
@@ -805,7 +815,7 @@ contract IntegrationTest is Test {
 
         vm.prank(FIXTURE_SUBMITTER);
         vm.expectRevert(
-            abi.encodeWithSelector(ERC8262Oracle.InvalidSignerPubkeyHash.selector, FIXTURE_SIGNER_B_PUBKEY_HASH)
+            abi.encodeWithSelector(IERC8262OracleErrors.InvalidSignerPubkeyHash.selector, FIXTURE_SIGNER_B_PUBKEY_HASH)
         );
         oracle.submitCompliance(1, ProofTypes.COMPLIANCE_MULTI_SIGNED, proof, publicInputs, CANONICAL_PROVIDER_SET_HASH);
     }
@@ -824,7 +834,7 @@ contract IntegrationTest is Test {
         vm.prank(FIXTURE_SUBMITTER);
         vm.expectRevert(
             abi.encodeWithSelector(
-                ERC8262Oracle.InvalidProviderSetHash.selector, FIXTURE_CONFIG_HASH, CANONICAL_PROVIDER_SET_HASH
+                IERC8262OracleErrors.InvalidProviderSetHash.selector, FIXTURE_CONFIG_HASH, CANONICAL_PROVIDER_SET_HASH
             )
         );
         oracle.submitCompliance(1, ProofTypes.COMPLIANCE_MULTI_SIGNED, proof, publicInputs, CANONICAL_PROVIDER_SET_HASH);
@@ -843,7 +853,7 @@ contract IntegrationTest is Test {
 
         vm.prank(FIXTURE_SUBMITTER);
         vm.expectRevert(
-            abi.encodeWithSelector(ERC8262Oracle.SignerProviderNotInConfig.selector, 4, FIXTURE_CONFIG_HASH)
+            abi.encodeWithSelector(IERC8262OracleErrors.SignerProviderNotInConfig.selector, 4, FIXTURE_CONFIG_HASH)
         );
         oracle.submitCompliance(1, ProofTypes.COMPLIANCE_MULTI_SIGNED, proof, publicInputs, CANONICAL_PROVIDER_SET_HASH);
     }
@@ -859,7 +869,7 @@ contract IntegrationTest is Test {
 
         vm.prank(FIXTURE_SUBMITTER);
         vm.expectRevert(
-            abi.encodeWithSelector(ERC8262Oracle.SignerProviderNotInConfig.selector, 4, FIXTURE_CONFIG_HASH)
+            abi.encodeWithSelector(IERC8262OracleErrors.SignerProviderNotInConfig.selector, 4, FIXTURE_CONFIG_HASH)
         );
         oracle.submitCompliance(0, ProofTypes.COMPLIANCE_SIGNED, proof, publicInputs, FIXTURE_PROVIDER_SET_HASH);
     }
@@ -874,7 +884,7 @@ contract IntegrationTest is Test {
         vm.stopPrank();
 
         vm.prank(FIXTURE_SUBMITTER);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.DuplicateSignerProvider.selector, 1));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.DuplicateSignerProvider.selector, 1));
         oracle.submitCompliance(1, ProofTypes.COMPLIANCE_MULTI_SIGNED, proof, publicInputs, CANONICAL_PROVIDER_SET_HASH);
     }
 

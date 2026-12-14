@@ -5,6 +5,7 @@ import {Test, Vm} from "forge-std/Test.sol";
 import {SettlementRegistry} from "../src/SettlementRegistry.sol";
 import {ISettlementRegistry} from "../src/interfaces/ISettlementRegistry.sol";
 import {ERC8262Oracle} from "../src/ERC8262Oracle.sol";
+import {IERC8262OracleErrors} from "../src/interfaces/IERC8262OracleErrors.sol";
 import {ERC8262Verifier} from "../src/ERC8262Verifier.sol";
 import {IERC8262Oracle} from "../src/interfaces/IERC8262Oracle.sol";
 import {IUltraVerifier} from "../src/interfaces/IUltraVerifier.sol";
@@ -1134,7 +1135,7 @@ contract SettlementRegistryTest is Test {
             bytes32(block.timestamp) // timestamp
         );
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC8262Oracle.InvalidAnalysisType.selector, 99));
+        vm.expectRevert(abi.encodeWithSelector(IERC8262OracleErrors.InvalidAnalysisType.selector, 99));
         oracle.submitCompliance(0, ProofTypes.PATTERN, proof, publicInputs, bytes32(0));
     }
 
