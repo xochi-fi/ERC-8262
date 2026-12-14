@@ -26,7 +26,8 @@ anyone's redeploy), so two checks bind the file to this deployment:
             docs/audit/build-manifest.json records at the file's gitCommit.
   ownership eth_call: the router's and the Oracle's owner and pendingOwner are the
             file's roles; a non-zero Timelock is one of them, and a zero Timelock
-            must not hide one (no owner is a Timelock build).
+            must not hide one (no owner is a Timelock build). Limit: only a Timelock
+            built at gitCommit is recognised; one from another build is not.
 gitCommit must be a full 40-hex sha.
 RPC: BASE_SEPOLIA_RPC_URL / SEPOLIA_RPC_URL, else the chain's public endpoint.
 
@@ -510,7 +511,8 @@ def ownership_failures(chain_id: int, deployment: dict, manifest: dict) -> list[
     A non-zero Timelock must be one of them on both contracts, since Deploy starts the
     handoff to it. A zero Timelock must not hide a real one: neither contract may be
     owned or pending-owned by code that is a Timelock build (its runtime hashes to the
-    manifest's Timelock runtimeKeccak; Timelock has no immutables).
+    manifest's Timelock runtimeKeccak; Timelock has no immutables). Limit: only a
+    Timelock built at gitCommit matches; one from another build is not caught.
     """
     c, roles = deployment["contracts"], deployment["roles"]
     timelock = c["Timelock"].lower()

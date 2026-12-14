@@ -24,6 +24,7 @@ jobs:
     outputs:
       run: ${{ steps.plan.outputs.run }}
       chains: ${{ steps.plan.outputs.chains }}
+      foundry: ${{ steps.plan.outputs.foundry }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,6 +39,9 @@ jobs:
           set -euo pipefail
           chains="$(find deployments -maxdepth 1 -name '[0-9]*.json' -printf '%f\n' \
             | sed 's/\.json$//' | sort -n | jq -R 'tonumber' | jq -sc .)"
+          # .tool-versions is the one Foundry pin; ci.yml checks FOUNDRY_VERSION against it.
+          foundry="v$(awk '$1 == "foundry" {print $2}' .tool-versions)"
+          [[ "$foundry" != "v" ]]
           run=true
           if [[ "$EVENT" == "pull_request" ]]; then
             pattern='^(deployments/[0-9]+\.json|scripts/(test-)?verify-deployment\.(py|sh)|\.github/workflows/explorer-verification\.yml)$'
@@ -45,7 +49,7 @@ jobs:
               run=false
             fi
           fi
-          printf 'chains=%s\nrun=%s\n' "$chains" "$run" | tee -a "$GITHUB_OUTPUT"
+          printf 'chains=%s\nrun=%s\nfoundry=%s\n' "$chains" "$run" "$foundry" | tee -a "$GITHUB_OUTPUT"
 
   check:
     name: Check (${{ matrix.chain }})
@@ -65,7 +69,7 @@ jobs:
       - name: Install Foundry (local build of gitCommit for the mask positions)
         uses: foundry-rs/foundry-toolchain@v1
         with:
-          version: v1.5.1
+          version: ${{ needs.plan.outputs.foundry }}
 
       - name: Check Sourcify + Blockscout
         run: python3 scripts/verify-deployment.py ${{ matrix.chain }} --check-only
@@ -75,7 +79,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.run == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30 # one gitCommit build, then ~12 paced explorer runs (10 min seen)
     steps:
       - uses: actions/checkout@v4
         with:
@@ -84,7 +88,7 @@ jobs:
       - name: Install Foundry (local build of gitCommit for the mask positions)
         uses: foundry-rs/foundry-toolchain@v1
         with:
-          version: v1.5.1
+          version: ${{ needs.plan.outputs.foundry }}
 
       - name: Tampered copies of a real address file
         run: scripts/test-verify-deployment.sh

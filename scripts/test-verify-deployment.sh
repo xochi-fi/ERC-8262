@@ -19,7 +19,11 @@ trap cleanup EXIT
 commit="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["gitCommit"])' "$source_file")"
 git worktree add --detach "$build" "$commit" >/dev/null
 git -C "$build" submodule update --init --recursive >/dev/null
-(cd "$build" && "${FORGE:-forge}" build --skip test script >/dev/null)
+# Quiet: forge prints its lint notes for every file; show the log only on failure.
+if ! (cd "$build" && "${FORGE:-forge}" build --skip test script >"$work/build.log" 2>&1); then
+    cat "$work/build.log"
+    exit 1
+fi
 
 failures=0
 

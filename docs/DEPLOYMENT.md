@@ -242,7 +242,8 @@ first (`set -a; source .env; set +a`).
    It proves the build is the deployed code, submits only what does not match
    yet, and fails until every contract and library is verified as itself, wired
    and owned as the address file says (`eth_call`), and built as
-   `build-manifest.json` records at `gitCommit`. Re-run
+   `build-manifest.json` records at `gitCommit`. A `Timelock` of zero is caught
+   hiding only a Timelock built at `gitCommit`, not one from another build. Re-run
    it until it passes. CI's `Explorer verification` re-checks every address file
    on each PR that changes one, and weekly.
 
