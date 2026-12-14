@@ -21,8 +21,13 @@ anyone's redeploy), so two checks bind the file to this deployment:
   wiring    eth_call: the router's verifier for each proof type is the file's, the
             Oracle's verifier is the router, the registry's oracle is the Oracle.
   build     each deployed runtime (Blockscout), with immutables, linked library
-            addresses and a library's self-address zeroed, hashes to the runtimeKeccak
-            that docs/audit/build-manifest.json records at the file's gitCommit.
+            addresses (positions from the local build of gitCommit) and a library's
+            self-address zeroed, hashes to the runtimeKeccak that
+            docs/audit/build-manifest.json records at the file's gitCommit.
+  ownership eth_call: the router's and the Oracle's owner and pendingOwner are the
+            file's roles; a non-zero Timelock is one of them, and a zero Timelock
+            must not hide one (no owner is a Timelock build).
+gitCommit must be a full 40-hex sha.
 RPC: BASE_SEPOLIA_RPC_URL / SEPOLIA_RPC_URL, else the chain's public endpoint.
 
 Modes:
@@ -33,9 +38,11 @@ Modes:
                     runtime equals the local build (its self-address masked), submits
                     every contract that does not pass yet with `forge verify-contract`,
                     then checks.
-  --check-only      No build and no submission: query the explorers and fail on any
-                    contract that does not pass. Libraries come from Blockscout's record
-                    of each verifier. CI runs this for every committed address file.
+  --check-only      No submission: query the explorers and fail on any contract that
+                    does not pass. Libraries come from Blockscout's record of each
+                    verifier. Still builds gitCommit (in a temporary worktree unless
+                    --root is given) for the immutable and link positions the build
+                    check masks. CI runs this for every committed address file.
 
 Exit 1 when any contract fails on any required explorer.
 
@@ -49,13 +56,16 @@ Usage: verify-deployment.py <chainId> [--check-only] [--root DIR] [--deployment 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import functools
 import http.client
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -173,7 +183,9 @@ def contract_targets(deployment: dict) -> list[Target]:
     # explicit zero address (not an absent key) says it was not deployed.
     if c["SettlementRegistry"].lower() == ZERO_ADDRESS:
         raise SystemExit("contracts.SettlementRegistry is the zero address; every recorded deploy has one")
-    targets.append(Target("SettlementRegistry", c["SettlementRegistry"], "src/SettlementRegistry.sol", "SettlementRegistry"))
+    targets.append(
+        Target("SettlementRegistry", c["SettlementRegistry"], "src/SettlementRegistry.sol", "SettlementRegistry")
+    )
     if c["Timelock"].lower() != ZERO_ADDRESS:
         targets.append(Target("Timelock", c["Timelock"], "src/Timelock.sol", "Timelock"))
     unknown = sorted(set(c["proofTypeVerifiers"]) - set(VERIFIER_STEMS))
@@ -239,9 +251,7 @@ def resolve(root: Path, chain_id: int, targets: list[Target]) -> list[Target]:
                 address = "0x" + runtime[start : start + 40]
                 lib_addresses[(source, lib)] = address
                 t.libraries.append(f"{source}:{lib}:{address}")
-                libraries.setdefault(
-                    address, Target(f"{lib} ({Path(source).stem})", address, source, lib)
-                )
+                libraries.setdefault(address, Target(f"{lib} ({Path(source).stem})", address, source, lib))
 
         initcode = link(strip0x(artifact["bytecode"]["object"]), artifact["bytecode"]["linkReferences"], lib_addresses)
         if not creation.startswith(initcode.lower()):
@@ -426,12 +436,30 @@ assert keccak256(b"abc") == "0x4e03657aea45a94fc7d47ba826c8d667c0d1e6e33a64a036e
 SELECTOR_GET_VERIFIER = "adaad467"  # getVerifier(uint8)
 SELECTOR_VERIFIER = "2b7ac3f3"  # verifier()
 SELECTOR_ORACLE = "7dc0d1d0"  # oracle()
+SELECTOR_OWNER = "8da5cb5b"  # owner()
+SELECTOR_PENDING_OWNER = "e30c3978"  # pendingOwner()
+
+
+def eth_get_code(chain_id: int, address: str) -> str:
+    return strip0x(rpc(chain_id, "eth_getCode", [address, "latest"]) or "").lower()
 
 
 def eth_call_address(chain_id: int, to: str, data: str) -> str:
+    try:
+        word = strip0x(rpc(chain_id, "eth_call", [{"to": to, "data": "0x" + data}, "latest"]) or "")
+    except RpcError as e:
+        return f"<revert: {e}>"
+    return "0x" + word[-40:] if len(word) == 64 else f"<result 0x{word[:16]}>"
+
+
+class RpcError(Exception):
+    pass
+
+
+def rpc(chain_id: int, method: str, params: list) -> str | None:
     env, default = RPC[chain_id]
     url = os.environ.get(env) or default
-    payload = {"jsonrpc": "2.0", "id": 1, "method": "eth_call", "params": [{"to": to, "data": "0x" + data}, "latest"]}
+    payload = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
     for attempt in range(HTTP_RETRIES):
         pace(url)
         try:
@@ -443,13 +471,18 @@ def eth_call_address(chain_id: int, to: str, data: str) -> str:
             with urllib.request.urlopen(req, timeout=60) as resp:
                 reply = json.loads(resp.read())
             if "error" in reply:
-                return f"<revert: {reply['error'].get('message')}>"
-            word = strip0x(reply["result"])
-            return "0x" + word[-40:] if len(word) == 64 else f"<result {reply['result'][:20]}>"
-        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException, json.JSONDecodeError) as e:
+                raise RpcError(reply["error"].get("message"))
+            return reply.get("result")
+        except (
+            urllib.error.URLError,
+            TimeoutError,
+            ConnectionError,
+            http.client.HTTPException,
+            json.JSONDecodeError,
+        ) as e:
             log(f"  retry {attempt + 1}/{HTTP_RETRIES} after RPC error on {env}: {e}")
             time.sleep(5 * (attempt + 1))
-    raise RuntimeError(f"eth_call {to}: RPC ({env}) gave up after {HTTP_RETRIES} attempts")
+    raise RuntimeError(f"{method}: RPC ({env}) gave up after {HTTP_RETRIES} attempts")
 
 
 def wiring_failures(chain_id: int, deployment: dict) -> list[str]:
@@ -462,14 +495,61 @@ def wiring_failures(chain_id: int, deployment: dict) -> list[str]:
     for proof_type, name in enumerate(VERIFIER_STEMS, start=1):  # ProofTypes 0x01..0x09, in order
         got = eth_call_address(chain_id, router, SELECTOR_GET_VERIFIER + f"{proof_type:064x}")
         checks.append((f"router {router} getVerifier({proof_type}) ({name})", got, c["proofTypeVerifiers"][name]))
-    return [f"wiring: {what} is {got}, address file says {want}" for what, got, want in checks if got.lower() != want.lower()]
+    return [
+        f"wiring: {what} is {got}, address file says {want}"
+        for what, got, want in checks
+        if got.lower() != want.lower()
+    ]
+
+
+def ownership_failures(chain_id: int, deployment: dict, manifest: dict) -> list[str]:
+    """Bind the Timelock (and the owner) to this deployment.
+
+    The router and the Oracle are the Ownable2Step contracts (the registry is immutable
+    and has no owner or admin). Their owner and pendingOwner must be the file's roles.
+    A non-zero Timelock must be one of them on both contracts, since Deploy starts the
+    handoff to it. A zero Timelock must not hide a real one: neither contract may be
+    owned or pending-owned by code that is a Timelock build (its runtime hashes to the
+    manifest's Timelock runtimeKeccak; Timelock has no immutables).
+    """
+    c, roles = deployment["contracts"], deployment["roles"]
+    timelock = c["Timelock"].lower()
+    failures, holders = [], set()
+    for name in ("ERC8262Verifier", "ERC8262Oracle"):
+        owner = eth_call_address(chain_id, c[name], SELECTOR_OWNER).lower()
+        pending = eth_call_address(chain_id, c[name], SELECTOR_PENDING_OWNER).lower()
+        holders.update(a for a in (owner, pending) if a.startswith("0x") and a != ZERO_ADDRESS)
+        if owner != roles["owner"].lower():
+            failures.append(f"ownership: {name}.owner() is {owner}, address file roles.owner says {roles['owner']}")
+        if pending != roles["pendingOwner"].lower():
+            failures.append(
+                f"ownership: {name}.pendingOwner() is {pending}, "
+                f"address file roles.pendingOwner says {roles['pendingOwner']}"
+            )
+        if timelock != ZERO_ADDRESS and timelock not in (owner, pending):
+            failures.append(f"ownership: Timelock {c['Timelock']} is neither {name}.owner() nor pendingOwner()")
+    if timelock == ZERO_ADDRESS:
+        want = (manifest.get("Timelock") or {}).get("runtimeKeccak", "").lower()
+        for holder in sorted(holders):
+            code = eth_get_code(chain_id, holder)
+            if code and want and keccak256(bytes.fromhex(code)) == want:
+                failures.append(f"ownership: Timelock is zero, but {holder} (a Timelock build) owns this deployment")
+    return failures
+
+
+COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
+
+
+def deployed_commit(deployment: dict) -> str:
+    commit = deployment.get("gitCommit")
+    if not isinstance(commit, str) or not COMMIT_RE.match(commit):
+        raise SystemExit(f"gitCommit must be a full 40-hex commit sha, got {commit!r}")
+    return commit
 
 
 def load_manifest(deployment: dict) -> dict:
-    commit = deployment.get("gitCommit") or ""
-    shown = subprocess.run(
-        ["git", "show", f"{commit}:docs/audit/build-manifest.json"], capture_output=True, text=True
-    )
+    commit = deployed_commit(deployment)
+    shown = subprocess.run(["git", "show", f"{commit}:docs/audit/build-manifest.json"], capture_output=True, text=True)
     if shown.returncode != 0:
         raise SystemExit(
             f"cannot read docs/audit/build-manifest.json at gitCommit {commit!r} (needs full git history): "
@@ -493,7 +573,7 @@ def zero_ranges(runtime: str, ranges: list[tuple[int, int]]) -> str:
     return "".join(chars)
 
 
-def build_failures(chain_id: int, targets: list[Target], manifest: dict) -> list[str]:
+def build_failures(root: Path, chain_id: int, targets: list[Target], manifest: dict) -> list[str]:
     failures = []
     for t in targets:
         entry = manifest_entry(manifest, t)
@@ -501,17 +581,13 @@ def build_failures(chain_id: int, targets: list[Target], manifest: dict) -> list
             failures.append(f"build: {t.label}: no build-manifest entry for {t.source}:{t.name}")
             continue
         runtime = strip0x((blockscout_record(chain_id, t.address) or {}).get("deployed_bytecode") or "").lower()
+        # Mask positions come from the local build of gitCommit, never from the target.
+        code = json.loads((root / "out" / Path(t.source).name / f"{t.name}.json").read_text())["deployedBytecode"]
+        refs = list((code.get("immutableReferences") or {}).values())
+        refs += [locs for libs in (code.get("linkReferences") or {}).values() for locs in libs.values()]
+        ranges = [(loc["start"], loc["length"]) for locs in refs for loc in locs]
         if t.name in ("RelationsLib", "ZKTranscriptLib"):
-            ranges = [(1, 20)]  # the library's own address (call protection)
-        else:
-            # Positions come from Sourcify's recompilation; masking more than the true
-            # immutables cannot help a wrong runtime match, since the manifest code is
-            # zero only at those positions.
-            url = f"{SOURCIFY}/v2/contract/{chain_id}/{t.address}?fields=runtimeBytecode.immutableReferences,runtimeBytecode.linkReferences"
-            code = (http_json(url) or {}).get("runtimeBytecode") or {}
-            refs = list((code.get("immutableReferences") or {}).values())
-            refs += [locs for libs in (code.get("linkReferences") or {}).values() for locs in libs.values()]
-            ranges = [(loc["start"], loc["length"]) for locs in refs for loc in locs]
+            ranges.append((1, 20))  # the library's own address (call protection)
         got = keccak256(bytes.fromhex(zero_ranges(runtime, ranges))) if runtime else "<no code>"
         if got != entry["runtimeKeccak"].lower():
             failures.append(f"build: {t.label} {t.address}: runtime keccak {got} != manifest {entry['runtimeKeccak']}")
@@ -570,7 +646,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("chain_id", type=int, help="a chain with an address file in deployments/")
     parser.add_argument("--check-only", action="store_true", help="query explorers only; no build or submission")
-    parser.add_argument("--root", type=Path, default=Path("."), help="project root (default: .)")
+    parser.add_argument(
+        "--root",
+        type=Path,
+        help="checkout of the file's gitCommit to build (default: . to submit; with --check-only, a temporary "
+        "worktree of gitCommit)",
+    )
     parser.add_argument(
         "--deployment",
         type=Path,
@@ -578,7 +659,6 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    root = args.root.resolve()
     deployment_path = args.deployment or Path("deployments") / f"{args.chain_id}.json"
     if not deployment_path.is_file():
         raise SystemExit(f"no address file {deployment_path}")
@@ -589,21 +669,72 @@ def main() -> int:
         raise SystemExit(f"{deployment_path} is for chain {deployment.get('chainId')}, not {args.chain_id}")
     key = os.environ.get("ETHERSCAN_API_KEY", "")
     explorers = ["sourcify", "blockscout"] + (["etherscan"] if key else [])
-    log(f"chain {args.chain_id}, gitCommit {deployment.get('gitCommit')}, explorers: {', '.join(explorers)}")
+    commit = deployed_commit(deployment)
+    log(f"chain {args.chain_id}, gitCommit {commit}, explorers: {', '.join(explorers)}")
     if not key:
         log("ETHERSCAN_API_KEY unset: Etherscan/Basescan not checked")
 
     targets = contract_targets(deployment)
+    with build_root(args.root, args.check_only, commit) as root:
+        return run(args, root, deployment, targets, explorers, key)
+
+
+@contextlib.contextmanager
+def build_root(given: Path | None, check_only: bool, commit: str):
+    """A checkout of `commit`, built with forge. --check-only without --root makes one."""
+    if given is not None or not check_only:
+        root = (given or Path(".")).resolve()
+        require_checkout_of(root, commit)
+        forge_build(root)
+        yield root
+        return
+    work = Path(tempfile.mkdtemp(prefix="verify-deployment-"))
+    root = work / "src"
+    try:
+        git(Path("."), "worktree", "add", "--detach", str(root), commit)
+        git(root, "submodule", "update", "--init", "--recursive")
+        forge_build(root)
+        yield root
+    finally:
+        subprocess.run(["git", "worktree", "remove", "--force", str(root)], capture_output=True)
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def git(cwd: Path, *argv: str) -> str:
+    result = subprocess.run(["git", "-C", str(cwd), *argv], capture_output=True, text=True)
+    if result.returncode != 0:
+        raise SystemExit(f"git {' '.join(argv)}: {result.stderr.strip()}")
+    return result.stdout
+
+
+def require_checkout_of(root: Path, commit: str) -> None:
+    """The build inputs at `root` (sources, settings, forge-std) must be `commit`'s."""
+    diff = subprocess.run(
+        ["git", "-C", str(root), "diff", "--quiet", commit, "--", "src", "foundry.toml", "lib"], capture_output=True
+    )
+    if diff.returncode != 0:
+        raise SystemExit(f"{root} does not build gitCommit {commit}: src/, foundry.toml or lib/ differ from it")
+
+
+def forge_build(root: Path) -> None:
+    build = subprocess.run(
+        [os.environ.get("FORGE", "forge"), "build", "--skip", "test", "script"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+    if build.returncode != 0:
+        log(build.stdout + build.stderr)
+        raise SystemExit("forge build failed")
+
+
+def run(
+    args: argparse.Namespace, root: Path, deployment: dict, targets: list[Target], explorers: list[str], key: str
+) -> int:
     sourcify_reported: dict[str, str] = {}
     if args.check_only:
         targets += libraries_from_blockscout(args.chain_id, targets)
     else:
-        build = subprocess.run(
-            [os.environ.get("FORGE", "forge"), "build", "--skip", "test", "script"], cwd=root, capture_output=True, text=True
-        )
-        if build.returncode != 0:
-            log(build.stdout + build.stderr)
-            raise SystemExit("forge build failed")
         targets = resolve(root, args.chain_id, targets)
         # Sourcify first: Blockscout imports Sourcify matches on its own, so the
         # Blockscout pass only submits what it has not picked up (and stays under its
@@ -621,8 +752,10 @@ def main() -> int:
                     sourcify_reported[t.address.lower()] = reported
 
     failures = structural_failures(targets, deployment)
+    manifest = load_manifest(deployment)
     failures += wiring_failures(args.chain_id, deployment)
-    failures += build_failures(args.chain_id, targets, load_manifest(deployment))
+    failures += ownership_failures(args.chain_id, deployment, manifest)
+    failures += build_failures(root, args.chain_id, targets, manifest)
     for t in targets:
         result = statuses(args.chain_id, t, explorers, key)
         # A cached lookup can lag a submission that just returned exact_match, so submit

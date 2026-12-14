@@ -241,8 +241,8 @@ first (`set -a; source .env; set +a`).
 
    It proves the build is the deployed code, submits only what does not match
    yet, and fails until every contract and library is verified as itself, wired
-   as the address file says (`eth_call`), and built as `build-manifest.json`
-   records at `gitCommit`. Re-run
+   and owned as the address file says (`eth_call`), and built as
+   `build-manifest.json` records at `gitCommit`. Re-run
    it until it passes. CI's `Explorer verification` re-checks every address file
    on each PR that changes one, and weekly.
 
