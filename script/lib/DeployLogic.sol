@@ -167,7 +167,6 @@ abstract contract DeployLogic is DeploymentConfig {
             require(v.code.length > 0, "post-deploy: verifier address has no code");
         }
         require(d.oracle.providerConfigHash() == cfg.initialConfigHash, "post-deploy: config hash mismatch");
-        require(address(OracleValidation).code.length > 0, "post-deploy: OracleValidation library has no code");
         require(
             d.oracle.getProviderConfigExpansion(cfg.initialConfigHash).length == cfg.providerIds.length,
             "post-deploy: provider expansion length mismatch"

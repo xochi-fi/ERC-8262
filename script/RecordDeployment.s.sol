@@ -19,7 +19,7 @@ contract RecordDeployment is RecordLogic {
     function run() public {
         ChainConfig memory cfg = _loadChainConfig();
         Roles memory roles = _loadRoles();
-        Deployment memory d = _locate(cfg, roles);
+        Deployment memory d = _locate(cfg, roles, true);
         _assertPostConditions(d, cfg, roles, false);
         _writeAddressFile(
             _deploymentPath(cfg.chainId),

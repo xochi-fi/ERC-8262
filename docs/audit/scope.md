@@ -47,9 +47,12 @@ One compiler setting for every contract; there are no per-file profiles. Why not
 | Optimizer | enabled, 50 runs |
 | viaIR | false |
 
-The same settings apply to the linked verifier libraries (`RelationsLib`,
-`ZKTranscriptLib`), which forge deploys as separate contracts. Source
-verification submits these settings for every contract.
+The same settings apply to the linked libraries, which forge deploys as separate
+contracts: the verifiers' `RelationsLib` and `ZKTranscriptLib`, and the Oracle's
+`OracleValidation` (all public-input validation; `src/libraries/OracleValidation.sol`).
+Source verification submits these settings for every contract, the libraries
+included; the address files do not list libraries (`OracleValidation`'s address is in
+the Deploy log and `build-manifest.json` `ERC8262Oracle.linkedLibraries`).
 [`build-manifest.json` at the tag](https://github.com/xochi-fi/ERC-8262/blob/audit-candidate-1/docs/audit/build-manifest.json)
 records the settings for each contract, with its runtime size and keccak and the
 VK_HASH of each verifier. `make manifest` regenerates main's copy.
