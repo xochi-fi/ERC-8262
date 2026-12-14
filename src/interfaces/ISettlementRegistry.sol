@@ -66,7 +66,8 @@ interface ISettlementRegistry {
     /// @notice Emitted when `markBlocked` records that governance blocks closing a trade
     /// @param cause The cause that held (see `TradeAbandonedUnprovable`)
     /// @param blockedSince First observation of the current unbroken block
-    /// @param expiresAt The trade's deadline after the call (possibly extended)
+    /// @param expiresAt The trade's deadline after the call (possibly extended; never by a seal,
+    ///        which is a call with `block.timestamp > expiresAt`)
     event TradeMarkedBlocked(bytes32 indexed tradeId, uint8 cause, uint256 blockedSince, uint256 expiresAt);
 
     // -------------------------------------------------------------------------
@@ -191,8 +192,9 @@ interface ISettlementRegistry {
     ///      including after `expiresAt` and `expireTrade`; so does cause 2 once the jurisdiction's
     ///      `jurisdictionReportingThreshold` is another registered value. Otherwise causes 2 and 3
     ///      can lift, so they count only after `expiresAt`, and only if the block `markBlocked`
-    ///      last recorded (before `expiresAt`) has held since without a break, else
-    ///      `ClosingBlockedTransiently`. `canAbandon` evaluates this.
+    ///      last recorded (before `expiresAt`, and at least 1 day before it) has held since
+    ///      without a break or was sealed, else `ClosingBlockedTransiently`. A sealed trade stays
+    ///      open even once no cause holds, and reports the sealed cause. `canAbandon` evaluates this.
     ///      The proof arguments are ignored, as XIP-1 L2 specifies
     ///      under L7. Sets `abandoned`, never `finalized`, and emits `TradeAbandonedUnprovable`
     ///      with the cause. Abandoning with a closing PATTERN proof when no cause holds
@@ -202,9 +204,10 @@ interface ISettlementRegistry {
     /// @param patternPublicInputs Ignored (XIP-1 L2 closing proof, #39)
     function abandonTrade(bytes32 tradeId, bytes32 patternProofHash, bytes calldata patternPublicInputs) external;
 
-    /// @notice Record that governance blocks closing `tradeId`, and extend it
+    /// @notice Record that governance blocks closing `tradeId`, and extend it (or, past
+    ///         `expiresAt`, seal the abandon)
     /// @dev Permissionless and repeatable. Requires `unprovableCause(tradeId)` != 0
-    ///      (`ClosingNotBlocked`) and the trade neither finalized, abandoned nor past `expiresAt`.
+    ///      (`ClosingNotBlocked`) and the trade neither finalized nor abandoned.
     ///      Starts a new observation unless the Oracle's and router's `resumeCount` are unchanged
     ///      since the last one (then the block has held throughout and the earlier start stays).
     ///      Sets `expiresAt` to at least `now + 7 days`, capped at `createdAt + 14 days`, so a
@@ -212,12 +215,17 @@ interface ISettlementRegistry {
     ///      without a break past `expiresAt` opens `abandonTrade`. Wallets and keepers MUST call
     ///      it whenever they see a cause (`TradeUnprovable`, `unprovableCause` != 0) and again
     ///      after any unpause: an unmarked trade blocked over its deadline cannot be abandoned.
-    ///      Emits `TradeMarkedBlocked`.
+    ///      Past `expiresAt` it only seals: it succeeds iff `canAbandon` is open, extends nothing,
+    ///      and keeps the abandon open whatever resumes later; otherwise `TradeExpiredError`.
+    ///      Keepers MUST seal (or the subject abandon) as soon as `canAbandon` opens: any
+    ///      resume, at the Oracle or router and for any jurisdiction, before that closes it for
+    ///      good. Emits `TradeMarkedBlocked`.
     function markBlocked(bytes32 tradeId) external;
 
     /// @notice Whether `abandonTrade` would close `tradeId` now, and the cause it would report
     /// @return open True if the subject's `abandonTrade` succeeds now
-    /// @return cause `unprovableCause(tradeId)`, or 0 if the trade is finalized or abandoned
+    /// @return cause `unprovableCause(tradeId)` (the sealed cause if none holds), or 0 if the
+    ///         trade is finalized or abandoned
     function canAbandon(bytes32 tradeId) external view returns (bool open, uint8 cause);
 
     /// @notice XIP-1 L7 cause that currently blocks closing `tradeId`, or 0

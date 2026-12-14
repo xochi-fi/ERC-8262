@@ -40,6 +40,12 @@ contract SettlementRegistry is ISettlementRegistry {
     uint8 internal constant CAUSE_THRESHOLD_REVOKED = 2;
     uint8 internal constant CAUSE_PATTERN_REFUSED = 3;
 
+    /// @notice A cause 2 or 3 block counts only if `markBlocked` first saw it at least this long
+    ///         before `expiresAt` (re-review B-2). Below the 14-day cap `expiresAt` is at least
+    ///         one TTL after that observation, so this binds only at the cap, where a short block
+    ///         straddling it would otherwise open the abandon.
+    uint256 internal constant MIN_BLOCK_BEFORE_DEADLINE = 1 days;
+
     /// @notice Largest `reporting_threshold` the v1 pattern circuit accepts
     ///         (`MAX_REPORTING_THRESHOLD`, circuits/pattern/src/main.nr). No PATTERN proof exists
     ///         above it, so a trade copying a larger value could never finalize (XIP-1 O3).
@@ -61,9 +67,14 @@ contract SettlementRegistry is ISettlementRegistry {
     /// @param since First observation of the block; 0 = never marked
     /// @param epoch `_resumeEpoch()` at `since`. While it is unchanged, nothing that can lift a
     ///        cause 2 or 3 has happened, so the block has held without a break since `since`.
+    /// @param sealedCause Non-zero once `markBlocked` after `expiresAt` saw the abandon open
+    ///        (re-review B-1): the cause then holding. That block provably ran past the deadline,
+    ///        and the trade cannot record or finalize after it, so the abandon stays open
+    ///        whatever resumes later.
     struct BlockedMark {
         uint64 since;
-        uint192 epoch;
+        uint184 epoch;
+        uint8 sealedCause;
     }
 
     mapping(bytes32 tradeId => BlockedMark mark) internal _blockedMarks;
@@ -316,7 +327,7 @@ contract SettlementRegistry is ISettlementRegistry {
         // stays unresolved until abandoned (XIP-1 L2, L4).
 
         // XIP-1 L7: governance blocks closing, so the subject closes the trade without a proof.
-        uint8 cause = _unprovableCause(tradeId, settlement);
+        uint8 cause = _abandonCause(tradeId, settlement);
         if (cause == 0) revert ClosingNotBlocked(tradeId);
         if (!_causeCloses(tradeId, settlement, cause)) revert ClosingBlockedTransiently(tradeId, cause);
 
@@ -331,26 +342,34 @@ contract SettlementRegistry is ISettlementRegistry {
         if (settlement.createdAt == 0) revert TradeNotFound(tradeId);
         if (settlement.finalized) revert TradeAlreadyFinalized(tradeId);
         if (settlement.abandoned) revert TradeAlreadyAbandoned(tradeId);
-        if (block.timestamp > settlement.expiresAt) revert TradeExpiredError(tradeId);
+        BlockedMark storage mark = _blockedMarks[tradeId];
+        bool pastDeadline = block.timestamp > settlement.expiresAt;
+        // Past the deadline only a seal is possible: the recorded block must have opened the
+        // abandon (and still be unbroken), else a new observation could prove nothing.
+        if (pastDeadline && !_markCloses(mark, settlement)) revert TradeExpiredError(tradeId);
         uint8 cause = _unprovableCause(tradeId, settlement);
         if (cause == 0) revert ClosingNotBlocked(tradeId);
 
-        // Keep the earlier observation while nothing that can lift a cause has happened since:
-        // the block has held throughout. Otherwise this is a new block.
-        uint256 epoch = _resumeEpoch();
-        BlockedMark storage mark = _blockedMarks[tradeId];
-        if (mark.since == 0 || mark.epoch != epoch) {
-            mark.since = uint64(block.timestamp);
-            mark.epoch = uint192(epoch);
-        }
+        if (pastDeadline) {
+            // Seal (re-review B-1): a later resume anywhere can no longer close the abandon.
+            if (mark.sealedCause == 0) mark.sealedCause = cause;
+        } else {
+            // Keep the earlier observation while nothing that can lift a cause has happened
+            // since: the block has held throughout. Otherwise this is a new block.
+            uint256 epoch = _resumeEpoch();
+            if (mark.since == 0 || mark.epoch != epoch) {
+                mark.since = uint64(block.timestamp);
+                mark.epoch = uint184(epoch);
+            }
 
-        // The trade keeps one TTL after its latest observed block, so it can record and finalize
-        // once the cause lifts; at most createdAt + 2 TTL, inside the pattern circuit's 90-day
-        // window. A block early in the trade extends nothing.
-        uint256 extended = block.timestamp + TRADE_TTL;
-        uint256 cap = settlement.createdAt + 2 * TRADE_TTL;
-        if (extended > cap) extended = cap;
-        if (extended > settlement.expiresAt) settlement.expiresAt = extended;
+            // The trade keeps one TTL after its latest observed block, so it can record and
+            // finalize once the cause lifts; at most createdAt + 2 TTL, inside the pattern
+            // circuit's 90-day window. A block early in the trade extends nothing.
+            uint256 extended = block.timestamp + TRADE_TTL;
+            uint256 cap = settlement.createdAt + 2 * TRADE_TTL;
+            if (extended > cap) extended = cap;
+            if (extended > settlement.expiresAt) settlement.expiresAt = extended;
+        }
 
         emit TradeMarkedBlocked(tradeId, cause, mark.since, settlement.expiresAt);
     }
@@ -360,18 +379,25 @@ contract SettlementRegistry is ISettlementRegistry {
         Settlement storage settlement = _settlements[tradeId];
         if (settlement.createdAt == 0) revert TradeNotFound(tradeId);
         if (settlement.finalized || settlement.abandoned) return (false, 0);
-        cause = _unprovableCause(tradeId, settlement);
+        cause = _abandonCause(tradeId, settlement);
         open = cause != 0 && _causeCloses(tradeId, settlement, cause);
+    }
+
+    /// @dev The cause `abandonTrade` reports: the live one, else the sealed one (0 if neither).
+    function _abandonCause(bytes32 tradeId, Settlement storage settlement) internal view returns (uint8 cause) {
+        cause = _unprovableCause(tradeId, settlement);
+        if (cause == 0) cause = _blockedMarks[tradeId].sealedCause;
     }
 
     /// @dev Whether `cause` (non-zero) lets the subject abandon without a proof (XIP-1 L7).
     ///      A revoked leg is permanent. So is a revoked copied threshold once the jurisdiction
     ///      has moved to another registered value (a completed rotation). Causes 2 and 3 can
     ///      otherwise lift (a one-block pause, a revoke-first rotation), so they count only once
-    ///      the trade is past `expiresAt` and the block `markBlocked` last recorded before then
-    ///      has held without a break (no `resumeCount` change at the Oracle or router): one
-    ///      block has run past the deadline, extension included, and the trade could not have
-    ///      closed in it. Two separate blocks never combine (re-review A-1).
+    ///      the trade is past `expiresAt` and the block `markBlocked` last recorded, first seen
+    ///      at least `MIN_BLOCK_BEFORE_DEADLINE` before it, has held without a break (no
+    ///      `resumeCount` change at the Oracle or router): one block has run past the deadline,
+    ///      extension included, and the trade could not have closed in it. Two separate blocks
+    ///      never combine (re-review A-1). A seal keeps this true after a later resume (B-1).
     function _causeCloses(bytes32 tradeId, Settlement storage settlement, uint8 cause) internal view returns (bool) {
         if (cause == CAUSE_REVOKED_LEG) return true;
         if (cause == CAUSE_THRESHOLD_REVOKED) {
@@ -380,8 +406,14 @@ contract SettlementRegistry is ISettlementRegistry {
                 return true;
             }
         }
-        BlockedMark storage mark = _blockedMarks[tradeId];
-        return mark.since != 0 && block.timestamp > settlement.expiresAt && mark.epoch == _resumeEpoch();
+        return _markCloses(_blockedMarks[tradeId], settlement);
+    }
+
+    /// @dev Whether the recorded block opens the abandon for causes 2 and 3 (see `_causeCloses`).
+    function _markCloses(BlockedMark storage mark, Settlement storage settlement) internal view returns (bool) {
+        if (mark.sealedCause != 0) return true;
+        return mark.since != 0 && block.timestamp > settlement.expiresAt
+            && mark.since + MIN_BLOCK_BEFORE_DEADLINE <= settlement.expiresAt && mark.epoch == _resumeEpoch();
     }
 
     /// @dev Sum of the Oracle's and the router's `resumeCount`: it moves whenever a cause 2 or 3
