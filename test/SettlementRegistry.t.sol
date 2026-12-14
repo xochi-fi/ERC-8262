@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC0-1.0
 pragma solidity ^0.8.28;
 
-import {Test} from "forge-std/Test.sol";
+import {Test, Vm} from "forge-std/Test.sol";
 import {SettlementRegistry} from "../src/SettlementRegistry.sol";
 import {ISettlementRegistry} from "../src/interfaces/ISettlementRegistry.sol";
 import {ERC8262Oracle} from "../src/ERC8262Oracle.sol";
@@ -2417,12 +2417,20 @@ contract SettlementRegistryTest is Test {
     ///         pauses, resumes, revocations, rotations, marks and warps, past `expiresAt`
     ///         `markBlocked` succeeds iff `canAbandon` is open (C-2) and extends nothing,
     ///         `canAbandon` always agrees with `abandonTrade`, and a seal never closes again.
+    ///         Re-review 5 (D-3): `expiresAt` never passes `createdAt + MAX_TRADE_LIFETIME`, a
+    ///         pre-deadline mark leaves `expiresAt >= since + 1 day`, and (ghost of the true block
+    ///         history, re-review 4) an open abandon with no seal and no revoked leg means one
+    ///         real block started at least a day before `expiresAt` and still holds past it.
     function testFuzz_markBlocked_sealIffCanAbandon(uint256 seed) public {
         (bytes32 tradeId, bytes32 p1,) = _registerTwoLegTrade("seal-iff");
+        uint256 createdAt = registry.getSettlement(tradeId).createdAt;
         bool wasSealed;
+        bool revoked; // cause 1 opens the abandon without a block; so does a completed rotation
+        uint256 gSince; // start of the current real (live-cause) block, 0 if none
         for (uint256 step; step < 12; step++) {
             uint256 r = uint256(keccak256(abi.encode(seed, step)));
-            vm.warp(block.timestamp + ((r >> 8) % 3 days));
+            // Mostly short steps; one in four is long, so the trade often runs past the 14-day cap.
+            vm.warp(block.timestamp + ((r >> 8) % ((r >> 200) % 4 == 0 ? 12 days : 3 days)));
             uint256 op = r % 10;
             vm.startPrank(owner);
             if (op == 0) {
@@ -2442,31 +2450,61 @@ contract SettlementRegistryTest is Test {
             } else if (op == 7) {
                 try oracle.unpause() {} catch {}
             } else if (op == 8 && (r >> 60) % 4 == 0) {
-                try oracle.invalidateAttestation(p1) {} catch {}
+                try oracle.invalidateAttestation(p1) {
+                    revoked = true;
+                } catch {}
             }
             vm.stopPrank();
+            if (registry.unprovableCause(tradeId) == 0) gSince = 0;
+            else if (gSince == 0) gSince = block.timestamp;
             if (op == 9 || (r >> 100) % 2 == 0) {
                 uint256 expiresAt = registry.getSettlement(tradeId).expiresAt;
                 (bool openBefore,) = registry.canAbandon(tradeId);
                 bool past = block.timestamp > expiresAt;
+                vm.recordLogs();
                 try registry.markBlocked(tradeId) {
+                    uint256 newExpiresAt = registry.getSettlement(tradeId).expiresAt;
                     if (past) {
                         assertTrue(openBefore, "sealed a closed abandon");
-                        assertEq(registry.getSettlement(tradeId).expiresAt, expiresAt, "seal extended");
+                        assertEq(newExpiresAt, expiresAt, "seal extended");
+                        if (!wasSealed && !revoked && !_completedRotation(tradeId)) {
+                            assertTrue(gSince != 0 && gSince + 1 days <= expiresAt, "sealed without a real block");
+                        }
                         wasSealed = true;
+                    } else {
+                        Vm.Log[] memory logs = vm.getRecordedLogs();
+                        (, uint256 since,) = abi.decode(logs[logs.length - 1].data, (uint8, uint256, uint256));
+                        if (newExpiresAt < createdAt + 90 days) {
+                            assertGe(newExpiresAt, since + 1 days, "pre-deadline mark left < 1 day");
+                        }
                     }
                 } catch {
                     if (past) assertFalse(openBefore, "seal refused an open abandon");
                 }
             }
+            assertLe(registry.getSettlement(tradeId).expiresAt, createdAt + 90 days, "expiresAt past 90 days");
             (bool open,) = registry.canAbandon(tradeId);
             if (wasSealed) assertTrue(open, "sealed trade closed");
+            if (open && !wasSealed && !revoked && !_completedRotation(tradeId)) {
+                uint256 exp = registry.getSettlement(tradeId).expiresAt;
+                assertGt(block.timestamp, exp, "open before deadline");
+                assertTrue(gSince != 0 && gSince + 1 days <= exp, "open without a real spanning block");
+            }
             uint256 snap = vm.snapshotState();
             vm.prank(alice);
             (bool ok,) = address(registry).call(abi.encodeCall(registry.abandonTrade, (tradeId, bytes32(0), "")));
             vm.revertToState(snap);
             assertEq(open, ok, "canAbandon != abandonTrade");
         }
+    }
+
+    /// @dev Cause 2 with the jurisdiction moved to another registered threshold: permanent, so
+    ///      `canAbandon` opens without a block (`_causeCloses`).
+    function _completedRotation(bytes32 tradeId) internal view returns (bool) {
+        if (registry.unprovableCause(tradeId) != 2) return false;
+        ISettlementRegistry.Settlement memory s = registry.getSettlement(tradeId);
+        bytes32 current = oracle.jurisdictionReportingThreshold(s.jurisdictionId);
+        return uint256(current) != s.reportingThreshold && oracle.isValidReportingThreshold(current);
     }
 
     function _unrelatedRouterResumeAsOwner() internal {

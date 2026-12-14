@@ -212,7 +212,11 @@ interface ISettlementRegistry {
     ///      since the last one (then the block has held throughout and the earlier start stays).
     ///      Sets `expiresAt` to at least `now + 7 days`, capped at `createdAt + 14 days`, and to
     ///      at least a day after the observation, capped at `createdAt + 90 days`, so a trade can
-    ///      record and finalize after the cause lifts. A cause 2 or 3 that then holds
+    ///      record and finalize after the cause lifts. Past the 14-day cap each mark leaves the
+    ///      block exactly its day, so the abandon opens once a resume-free day passes after a
+    ///      mark; a block that sees a governance resume at least every 24 hours (each one
+    ///      re-marked) from about day 13 to day 89 reaches the 90-day ceiling with less than
+    ///      a day and cannot be abandoned. A cause 2 or 3 that then holds
     ///      without a break past `expiresAt` opens `abandonTrade`. Wallets and keepers MUST call
     ///      it whenever they see a cause (`TradeUnprovable`, `unprovableCause` != 0) and again
     ///      after any unpause: an unmarked trade blocked over its deadline cannot be abandoned.
