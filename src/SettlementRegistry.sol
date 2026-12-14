@@ -41,10 +41,14 @@ contract SettlementRegistry is ISettlementRegistry {
     uint8 internal constant CAUSE_PATTERN_REFUSED = 3;
 
     /// @notice A cause 2 or 3 block counts only if `markBlocked` first saw it at least this long
-    ///         before `expiresAt` (re-review B-2). Below the 14-day cap `expiresAt` is at least
-    ///         one TTL after that observation, so this binds only at the cap, where a short block
-    ///         straddling it would otherwise open the abandon.
+    ///         before `expiresAt` (re-review B-2), so a short block straddling the deadline never
+    ///         opens the abandon. `markBlocked` keeps `expiresAt` at least this long after the
+    ///         observation (re-review C-1), so it binds only at `MAX_TRADE_LIFETIME`.
     uint256 internal constant MIN_BLOCK_BEFORE_DEADLINE = 1 days;
+
+    /// @notice Hard ceiling on `expiresAt - createdAt`: the Oracle's `MAX_TIME_WINDOW`, so the
+    ///         pattern proof's window can always reach back to registration.
+    uint256 internal constant MAX_TRADE_LIFETIME = 90 days;
 
     /// @notice Largest `reporting_threshold` the v1 pattern circuit accepts
     ///         (`MAX_REPORTING_THRESHOLD`, circuits/pattern/src/main.nr). No PATTERN proof exists
@@ -343,17 +347,17 @@ contract SettlementRegistry is ISettlementRegistry {
         if (settlement.finalized) revert TradeAlreadyFinalized(tradeId);
         if (settlement.abandoned) revert TradeAlreadyAbandoned(tradeId);
         BlockedMark storage mark = _blockedMarks[tradeId];
-        bool pastDeadline = block.timestamp > settlement.expiresAt;
-        // Past the deadline only a seal is possible: the recorded block must have opened the
-        // abandon (and still be unbroken), else a new observation could prove nothing.
-        if (pastDeadline && !_markCloses(mark, settlement)) revert TradeExpiredError(tradeId);
-        uint8 cause = _unprovableCause(tradeId, settlement);
-        if (cause == 0) revert ClosingNotBlocked(tradeId);
-
-        if (pastDeadline) {
-            // Seal (re-review B-1): a later resume anywhere can no longer close the abandon.
+        uint8 cause;
+        if (block.timestamp > settlement.expiresAt) {
+            // Past the deadline only a seal (re-review B-1), and exactly when `canAbandon` is
+            // open (C-2): a later resume anywhere can then no longer close the abandon. The
+            // trade cannot record or finalize any more, so keeping it open only helps.
+            cause = _abandonCause(tradeId, settlement);
+            if (cause == 0 || !_causeCloses(tradeId, settlement, cause)) revert TradeExpiredError(tradeId);
             if (mark.sealedCause == 0) mark.sealedCause = cause;
         } else {
+            cause = _unprovableCause(tradeId, settlement);
+            if (cause == 0) revert ClosingNotBlocked(tradeId);
             // Keep the earlier observation while nothing that can lift a cause has happened
             // since: the block has held throughout. Otherwise this is a new block.
             uint256 epoch = _resumeEpoch();
@@ -363,10 +367,17 @@ contract SettlementRegistry is ISettlementRegistry {
             }
 
             // The trade keeps one TTL after its latest observed block, so it can record and
-            // finalize once the cause lifts; at most createdAt + 2 TTL, inside the pattern
-            // circuit's 90-day window. A block early in the trade extends nothing.
+            // finalize once the cause lifts; at most createdAt + 2 TTL. A block early in the
+            // trade extends nothing. A block first seen in the last day before that cap still
+            // gets the day `_markCloses` asks for (re-review C-1): only a governance resume
+            // moves `since`, so this adds at most a day per resume, and never passes
+            // MAX_TRADE_LIFETIME.
             uint256 extended = block.timestamp + TRADE_TTL;
             uint256 cap = settlement.createdAt + 2 * TRADE_TTL;
+            if (extended > cap) extended = cap;
+            uint256 heldDay = mark.since + MIN_BLOCK_BEFORE_DEADLINE;
+            if (extended < heldDay) extended = heldDay;
+            cap = settlement.createdAt + MAX_TRADE_LIFETIME;
             if (extended > cap) extended = cap;
             if (extended > settlement.expiresAt) settlement.expiresAt = extended;
         }

@@ -2136,8 +2136,7 @@ contract SettlementRegistryTest is Test {
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeExpiredError.selector, tradeId));
         registry.recordSubSettlement(tradeId, 1, p);
-        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.ClosingNotBlocked.selector, tradeId));
-        registry.markBlocked(tradeId);
+        _seal(tradeId, expiresAt, expiresAt - 7 days); // re-sealing succeeds: canAbandon is open (C-2)
         registry.expireTrade(tradeId);
         vm.prank(alice);
         vm.expectEmit(true, false, false, true);
@@ -2181,7 +2180,7 @@ contract SettlementRegistryTest is Test {
 
     /// @dev A 16-leg trade: a marked one-hour PATTERN blip at day 7 - 1h (expiresAt -> 14d - 1h),
     ///      the other 15 legs every 8 h, then a second pause at `secondAt`, marked (expiresAt ->
-    ///      the 14-day cap), and a warp just past the cap.
+    ///      the 14-day cap, or a day after `secondAt` if that is later), and a warp just past it.
     function _capTrade(bytes32 ref, uint256 secondAfterCreate) internal returns (bytes32 tradeId) {
         vm.prank(alice);
         tradeId = registry.registerTrade(ref, 0, 16);
@@ -2202,27 +2201,32 @@ contract SettlementRegistryTest is Test {
         vm.warp(c + secondAfterCreate);
         _blip(true);
         registry.markBlocked(tradeId);
-        assertEq(registry.getSettlement(tradeId).expiresAt, c + 14 days);
-        vm.warp(c + 14 days + 1);
+        uint256 expected = secondAfterCreate + 1 days > 14 days ? secondAfterCreate + 1 days : 14 days;
+        assertEq(registry.getSettlement(tradeId).expiresAt, c + expected);
+        vm.warp(c + expected + 1);
     }
 
-    /// @notice Re-review 3 B-2 (`test_f3_capStraddle`): at the 14-day cap a block first seen
-    ///         less than a day before the deadline opens nothing, and cannot be sealed.
+    /// @notice Re-review 3 B-2 (`test_f3_capStraddle`): a block first seen in the last day before
+    ///         the 14-day cap moves the deadline to a day after it. Lifted inside that day, it
+    ///         opens nothing (the trade could finalize meanwhile), and cannot be sealed.
     function test_abandonTrade_capStraddle_refused() public {
         uint256[2] memory secondAt = [uint256(14 days - 2 hours), 13 days + 1];
         for (uint256 k; k < 2; k++) {
+            uint256 c = block.timestamp;
             bytes32 tradeId = _capTrade(keccak256(abi.encode("cap-straddle", k)), secondAt[k]);
+            uint256 expiresAt = registry.getSettlement(tradeId).expiresAt;
+            vm.warp(c + 14 days + 1); // past the old cap, inside the day
             (bool open,) = registry.canAbandon(tradeId);
+            assertFalse(open);
+            _blip(false); // the short block lifts; the trade is still live and may finalize
+            vm.warp(expiresAt + 1);
+            (open,) = registry.canAbandon(tradeId);
             assertFalse(open);
             vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeExpiredError.selector, tradeId));
             registry.markBlocked(tradeId);
             vm.prank(alice);
-            vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.ClosingBlockedTransiently.selector, tradeId, 3));
+            vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.ClosingNotBlocked.selector, tradeId));
             registry.abandonTrade(tradeId, bytes32(0), "");
-            vm.warp(block.timestamp + 30 days); // however long it then holds
-            (open,) = registry.canAbandon(tradeId);
-            assertFalse(open);
-            _blip(false);
         }
     }
 
@@ -2235,6 +2239,123 @@ contract SettlementRegistryTest is Test {
         vm.prank(alice);
         registry.abandonTrade(tradeId, bytes32(0), "");
         assertTrue(registry.getSettlement(tradeId).abandoned);
+    }
+
+    /// @notice So does one first seen inside the last day, once it has held that day.
+    function test_abandonTrade_capStraddle_heldADay_opens() public {
+        bytes32 tradeId = _capTrade(keccak256("cap-straddle-held"), 14 days - 2 hours);
+        (bool open, uint8 cause) = registry.canAbandon(tradeId);
+        assertTrue(open);
+        assertEq(cause, 3);
+    }
+
+    /// @dev Re-review 4 C-1: one router pause/unpause, unrelated to the trade.
+    function _unrelatedRouterResume() internal {
+        vm.startPrank(owner);
+        verifier.pause();
+        verifier.unpause();
+        vm.stopPrank();
+    }
+
+    /// @notice Re-review 4 C-1 (`test_f4_lastDayUnrelatedResumeStrands`): an unrelated resume in
+    ///         the last day before the cap, during a long PATTERN outage, restarts the observation;
+    ///         the keeper's re-mark gives it its day, and the abandon opens once that day has held.
+    function test_markBlocked_lastDayUnrelatedResume_opensADayLater() public {
+        (bytes32 tradeId,,) = _registerTwoLegTrade(keccak256("last-day-resume"));
+        uint256 c = registry.getSettlement(tradeId).createdAt;
+        vm.warp(c + 5 days);
+        _blip(true); // the real outage; it never lifts
+        registry.markBlocked(tradeId); // expiresAt -> 12d
+        vm.warp(c + 11 days);
+        registry.markBlocked(tradeId); // expiresAt -> cap 14d
+        assertEq(registry.getSettlement(tradeId).expiresAt, c + 14 days);
+        vm.warp(c + 13 days + 12 hours);
+        _unrelatedRouterResume();
+        vm.expectEmit(true, false, false, true);
+        emit ISettlementRegistry.TradeMarkedBlocked(tradeId, 3, c + 13 days + 12 hours, c + 14 days + 12 hours);
+        registry.markBlocked(tradeId);
+        vm.warp(c + 14 days + 1);
+        (bool open, uint8 cause) = registry.canAbandon(tradeId);
+        assertFalse(open, "not past the extended deadline");
+        assertEq(cause, 3);
+        vm.warp(c + 14 days + 12 hours + 1);
+        (open, cause) = registry.canAbandon(tradeId);
+        assertTrue(open, "held a day past its observation");
+        _seal(tradeId, c + 14 days + 12 hours, c + 13 days + 12 hours);
+        vm.warp(c + 60 days);
+        vm.prank(alice);
+        registry.abandonTrade(tradeId, bytes32(0), "");
+        assertTrue(registry.getSettlement(tradeId).abandoned);
+    }
+
+    /// @notice Re-review 4 C-1 bound: only a governance resume moves the observation, so a
+    ///         third party's repeated marks extend nothing past the day; and however many resumes
+    ///         chain, `expiresAt` never passes `createdAt + 90 days` (the pattern window). There
+    ///         the 1-day rule still binds.
+    function test_markBlocked_resumeChain_boundedByPatternWindow() public {
+        (bytes32 tradeId,,) = _registerTwoLegTrade(keccak256("resume-chain"));
+        uint256 c = registry.getSettlement(tradeId).createdAt;
+        assertEq(oracle.MAX_TIME_WINDOW(), 90 days);
+        vm.warp(c + 6 days);
+        _blip(true);
+        registry.markBlocked(tradeId);
+        vm.warp(c + 12 days);
+        registry.markBlocked(tradeId);
+        vm.warp(c + 13 days + 12 hours);
+        _unrelatedRouterResume();
+        registry.markBlocked(tradeId);
+        for (uint256 i; i < 4; i++) {
+            vm.warp(block.timestamp + 1 hours);
+            registry.markBlocked(tradeId);
+        }
+        assertEq(registry.getSettlement(tradeId).expiresAt, c + 14 days + 12 hours, "marks alone add nothing");
+        while (block.timestamp + 20 hours <= registry.getSettlement(tradeId).expiresAt) {
+            vm.warp(block.timestamp + 20 hours);
+            _unrelatedRouterResume();
+            registry.markBlocked(tradeId);
+            assertLe(registry.getSettlement(tradeId).expiresAt, c + 90 days);
+        }
+        uint256 expiresAt = registry.getSettlement(tradeId).expiresAt;
+        assertEq(expiresAt, c + 90 days);
+        vm.warp(expiresAt + 1);
+        (bool open,) = registry.canAbandon(tradeId);
+        assertFalse(open, "observed less than a day before the ceiling");
+    }
+
+    /// @notice Re-review 4 C-2 (`test_f4_sealNotIff_cause1`): past `expiresAt`, `markBlocked`
+    ///         succeeds iff `canAbandon` is open, cause 1 included, and seals that cause.
+    function test_markBlocked_seal_cause1() public {
+        (bytes32 tradeId, bytes32 p1,) = _registerTwoLegTrade(keccak256("seal-cause1"));
+        vm.prank(owner);
+        oracle.invalidateAttestation(p1);
+        uint256 expiresAt = registry.getSettlement(tradeId).expiresAt;
+        vm.warp(expiresAt + 1);
+        (bool open, uint8 cause) = registry.canAbandon(tradeId);
+        assertTrue(open);
+        assertEq(cause, 1);
+        vm.expectEmit(true, false, false, true);
+        emit ISettlementRegistry.TradeMarkedBlocked(tradeId, 1, 0, expiresAt);
+        registry.markBlocked(tradeId);
+        assertEq(registry.getSettlement(tradeId).expiresAt, expiresAt);
+    }
+
+    /// @notice C-2: a completed threshold rotation seals too, and stays open if the old value
+    ///         is later restored as the jurisdiction's threshold.
+    function test_markBlocked_seal_rotation_survivesRestore() public {
+        (bytes32 tradeId,,) = _registerTwoLegTrade(keccak256("seal-rotation"));
+        vm.prank(owner);
+        oracle.revokeReportingThreshold(bytes32(uint256(THRESHOLD)));
+        _setJurisdictionThreshold(0, 23456);
+        vm.warp(registry.getSettlement(tradeId).expiresAt + 1);
+        (bool open, uint8 cause) = registry.canAbandon(tradeId);
+        assertTrue(open);
+        assertEq(cause, 2);
+        registry.markBlocked(tradeId);
+        _setJurisdictionThreshold(0, THRESHOLD);
+        assertEq(registry.unprovableCause(tradeId), 0);
+        (open, cause) = registry.canAbandon(tradeId);
+        assertTrue(open, "sealed");
+        assertEq(cause, 2);
     }
 
     /// @notice Re-review 3 (`test_f3_secondBlipBeforeExpiry_unmarked_refused`): an unmarked
@@ -2290,6 +2411,67 @@ contract SettlementRegistryTest is Test {
         vm.prank(alice);
         (bool ok,) = address(registry).call(abi.encodeCall(registry.abandonTrade, (tradeId, bytes32(0), "")));
         assertEq(open, ok);
+    }
+
+    /// @notice Re-review 4 (`testFuzz_f4_sealStateful`, plus cause 1 and rotations): over random
+    ///         pauses, resumes, revocations, rotations, marks and warps, past `expiresAt`
+    ///         `markBlocked` succeeds iff `canAbandon` is open (C-2) and extends nothing,
+    ///         `canAbandon` always agrees with `abandonTrade`, and a seal never closes again.
+    function testFuzz_markBlocked_sealIffCanAbandon(uint256 seed) public {
+        (bytes32 tradeId, bytes32 p1,) = _registerTwoLegTrade("seal-iff");
+        bool wasSealed;
+        for (uint256 step; step < 12; step++) {
+            uint256 r = uint256(keccak256(abi.encode(seed, step)));
+            vm.warp(block.timestamp + ((r >> 8) % 3 days));
+            uint256 op = r % 10;
+            vm.startPrank(owner);
+            if (op == 0) {
+                try oracle.pauseProofType(ProofTypes.PATTERN) {} catch {}
+            } else if (op == 1) {
+                try oracle.unpauseProofType(ProofTypes.PATTERN) {} catch {}
+            } else if (op == 2) {
+                _unrelatedRouterResumeAsOwner();
+            } else if (op == 3) {
+                try oracle.registerReportingThreshold(1, bytes32((r >> 40) % 1000 + 1)) {} catch {}
+            } else if (op == 4) {
+                try oracle.revokeReportingThreshold(bytes32(uint256(THRESHOLD))) {} catch {}
+            } else if (op == 5) {
+                try oracle.registerReportingThreshold(0, bytes32((r >> 40) % 3 + THRESHOLD)) {} catch {}
+            } else if (op == 6) {
+                try oracle.pause() {} catch {}
+            } else if (op == 7) {
+                try oracle.unpause() {} catch {}
+            } else if (op == 8 && (r >> 60) % 4 == 0) {
+                try oracle.invalidateAttestation(p1) {} catch {}
+            }
+            vm.stopPrank();
+            if (op == 9 || (r >> 100) % 2 == 0) {
+                uint256 expiresAt = registry.getSettlement(tradeId).expiresAt;
+                (bool openBefore,) = registry.canAbandon(tradeId);
+                bool past = block.timestamp > expiresAt;
+                try registry.markBlocked(tradeId) {
+                    if (past) {
+                        assertTrue(openBefore, "sealed a closed abandon");
+                        assertEq(registry.getSettlement(tradeId).expiresAt, expiresAt, "seal extended");
+                        wasSealed = true;
+                    }
+                } catch {
+                    if (past) assertFalse(openBefore, "seal refused an open abandon");
+                }
+            }
+            (bool open,) = registry.canAbandon(tradeId);
+            if (wasSealed) assertTrue(open, "sealed trade closed");
+            uint256 snap = vm.snapshotState();
+            vm.prank(alice);
+            (bool ok,) = address(registry).call(abi.encodeCall(registry.abandonTrade, (tradeId, bytes32(0), "")));
+            vm.revertToState(snap);
+            assertEq(open, ok, "canAbandon != abandonTrade");
+        }
+    }
+
+    function _unrelatedRouterResumeAsOwner() internal {
+        verifier.pause();
+        verifier.unpause();
     }
 
     // -------------------------------------------------------------------------

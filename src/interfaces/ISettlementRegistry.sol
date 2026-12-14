@@ -20,7 +20,7 @@ interface ISettlementRegistry {
         uint8 subTradeCount; // total sub-trades expected
         uint8 settledCount; // sub-trades settled so far
         uint256 createdAt;
-        uint256 expiresAt; // createdAt + 7 days; `markBlocked` moves it to <= createdAt + 14 days
+        uint256 expiresAt; // createdAt + 7 days; `markBlocked` moves it later (see there)
         bool finalized; // true only after a successful finalizeTrade
         bool expired; // true only after expireTrade closed the trade unfinalized
         uint64 lastSettledAt; // block.timestamp of the latest recordSubSettlement (0 before any)
@@ -192,7 +192,7 @@ interface ISettlementRegistry {
     ///      including after `expiresAt` and `expireTrade`; so does cause 2 once the jurisdiction's
     ///      `jurisdictionReportingThreshold` is another registered value. Otherwise causes 2 and 3
     ///      can lift, so they count only after `expiresAt`, and only if the block `markBlocked`
-    ///      last recorded (before `expiresAt`, and at least 1 day before it) has held since
+    ///      last recorded (at least 1 day before `expiresAt`) has held since
     ///      without a break or was sealed, else `ClosingBlockedTransiently`. A sealed trade stays
     ///      open even once no cause holds, and reports the sealed cause. `canAbandon` evaluates this.
     ///      The proof arguments are ignored, as XIP-1 L2 specifies
@@ -206,12 +206,13 @@ interface ISettlementRegistry {
 
     /// @notice Record that governance blocks closing `tradeId`, and extend it (or, past
     ///         `expiresAt`, seal the abandon)
-    /// @dev Permissionless and repeatable. Requires `unprovableCause(tradeId)` != 0
-    ///      (`ClosingNotBlocked`) and the trade neither finalized nor abandoned.
+    /// @dev Permissionless and repeatable, while the trade is neither finalized nor abandoned.
+    ///      Up to `expiresAt` it requires `unprovableCause(tradeId)` != 0 (`ClosingNotBlocked`).
     ///      Starts a new observation unless the Oracle's and router's `resumeCount` are unchanged
     ///      since the last one (then the block has held throughout and the earlier start stays).
-    ///      Sets `expiresAt` to at least `now + 7 days`, capped at `createdAt + 14 days`, so a
-    ///      trade can record and finalize after the cause lifts. A cause 2 or 3 that then holds
+    ///      Sets `expiresAt` to at least `now + 7 days`, capped at `createdAt + 14 days`, and to
+    ///      at least a day after the observation, capped at `createdAt + 90 days`, so a trade can
+    ///      record and finalize after the cause lifts. A cause 2 or 3 that then holds
     ///      without a break past `expiresAt` opens `abandonTrade`. Wallets and keepers MUST call
     ///      it whenever they see a cause (`TradeUnprovable`, `unprovableCause` != 0) and again
     ///      after any unpause: an unmarked trade blocked over its deadline cannot be abandoned.
