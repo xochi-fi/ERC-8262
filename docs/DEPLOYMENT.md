@@ -746,15 +746,18 @@ live roots; an unrevoked root otherwise stays provable for its 48 h TTL.
 
 #### v4: OFAC sanctions root
 
-Registered 2026-12-08 on both chains, and the only live 0x06 root there; the
-demo root `0x0d1b...4192` is revoked. Transactions and blocks are in
+Registered 2026-12-08 on both chains and refreshed from OFAC's 2026-12-10
+publication on 2026-12-14. The address set and root did not change, so both
+refresh rotations sent no transaction. It remains the only live 0x06 root;
+the demo root `0x0d1b...4192` is revoked. Transactions, explicit no-sends,
+frozen heads and checks are in
 [`sanctions-registrations.json`](../deployments/config/sanctions-registrations.json).
 
-[`deployments/config/sanctions-ofac-sdn-2026-12-08-cd4d46bc.json`](../deployments/config/sanctions-ofac-sdn-2026-12-08-cd4d46bc.json)
+[`deployments/config/sanctions-ofac-sdn-2026-12-10-741826d2.json`](../deployments/config/sanctions-ofac-sdn-2026-12-10-741826d2.json)
 holds 127 addresses: the 137 SDN entries whose idNumber is an EVM `0x` address,
 under any "Digital Currency Address" tag (ETH 124, USDT 8, USDC 2, ETC, ARB and
 BSC 1 each), checksummed, deduplicated and sorted. Source: `sdn.xml` published
-2026-12-08, sha256 `cd4d46bc...5ac3c8` (ETag and S3 object in the file). The
+2026-12-10, sha256 `741826d2...64682` (ETag and S3 object in the file). The
 other 945 digital currency entries (Bitcoin, TRON, Monero, ...) are out, TRON
 addresses included even where their 20-byte body is the same key's EVM address:
 OFAC lists those for TRON, and lists the `0x` form itself where it means it (one
@@ -796,6 +799,25 @@ nothing) refuses unless the list's root is the only live root. It then calls
 `invalidateAttestation` on every live 0x06 attestation, in jurisdictions 0-4, of
 each address the list adds to the one rotated out before it (from the
 registrations log; the demo list the first time). It is idempotent.
+
+The 2026-12-14 refresh rebuilt the root from a fresh canonical Treasury
+download and matched its sidecar and archived source at sha256
+`741826d2ddc3ec608c71eaa76b39031020dfd82808036b88aaff607ade464682`.
+The lowercase address-set difference from the 2026-12-08 OFAC list was empty,
+so jurisdictions 0 through 4 had no affected subject to scan and GUARDIAN sent
+no invalidation transaction on either chain. REGISTRAR and GUARDIAN roles and
+fresh root reads passed at frozen heads Base Sepolia 71802122 and Sepolia
+12338373; the OFAC root read live and the demo root read revoked on both.
+
+Fail-closed note: for an unchanged root, `invalidate`'s previous-list lookup
+excludes the prior same-root registration and falls back to the demo list. On
+Base Sepolia the operator stopped PID 14198 before any broadcast when that
+fallback began scanning the wrong set; no `AttestationInvalidated` event was
+present in blocks 71799650 through 71801650, or in the final 2,000-block read
+through frozen head 71802122. The Sepolia invalidation script was not run after
+the fallback was identified, and its final 2,000-block event read was also
+empty. Until the helper is fixed separately, unchanged-root refreshes must
+derive the lowercase difference explicitly and must not scan the demo fallback.
 
 Both need Node 23.6+, `jq` and `cast`, the keystores in `REGISTRAR_KEYSTORE` /
 `REGISTRAR_PASSWORD_FILE` and `GUARDIAN_KEYSTORE` / `GUARDIAN_PASSWORD_FILE`, and

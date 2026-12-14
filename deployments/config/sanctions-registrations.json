@@ -38,5 +38,91 @@
     "live": [
       "0x121fcd229bbc97c8e16f7024c2bafd136d69f8e1758895611b38288e836ec72c"
     ]
+  },
+  {
+    "date": "2026-12-14T21:05:26Z",
+    "chainId": 84532,
+    "oracle": "0x8d4C0fE05503Fb2e693bC315fe617BB675A10557",
+    "root": "0x121fcd229bbc97c8e16f7024c2bafd136d69f8e1758895611b38288e836ec72c",
+    "list": "deployments/config/sanctions-ofac-sdn-2026-12-10-741826d2.json",
+    "publishDate": "12/10/2026",
+    "sha256": "741826d2ddc3ec608c71eaa76b39031020dfd82808036b88aaff607ade464682",
+    "registerTx": null,
+    "revoked": [],
+    "invalidationTxs": [],
+    "affectedSubjects": [],
+    "block": 71802122,
+    "live": [
+      "0x121fcd229bbc97c8e16f7024c2bafd136d69f8e1758895611b38288e836ec72c"
+    ],
+    "checks": {
+      "sourceArchive": "sdn-2026-12-10-741826d2ddc3ec608c71eaa76b39031020dfd82808036b88aaff607ade464682.xml",
+      "sourceDownloadedAt": "2026-12-14T20:53:22Z",
+      "sourceSha256": true,
+      "rootRebuilt": true,
+      "publishedByteForByte": true,
+      "priorList": "deployments/config/sanctions-ofac-sdn-2026-12-08-cd4d46bc.json",
+      "lowercaseSetDifference": 0,
+      "jurisdictions": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "registrarRole": true,
+      "guardianRole": true,
+      "rootLiveAtFrozenHead": true,
+      "demoRootLiveAtFrozenHead": false,
+      "recentInvalidationEventScan": {
+        "fromBlock": 71800122,
+        "toBlock": 71802122,
+        "events": 0
+      },
+      "invalidationScript": "fail-closed: stopped pid 14198 before broadcast after same-root lookup selected demo fallback"
+    }
+  },
+  {
+    "date": "2026-12-14T21:05:26Z",
+    "chainId": 11155111,
+    "oracle": "0x8d4C0fE05503Fb2e693bC315fe617BB675A10557",
+    "root": "0x121fcd229bbc97c8e16f7024c2bafd136d69f8e1758895611b38288e836ec72c",
+    "list": "deployments/config/sanctions-ofac-sdn-2026-12-10-741826d2.json",
+    "publishDate": "12/10/2026",
+    "sha256": "741826d2ddc3ec608c71eaa76b39031020dfd82808036b88aaff607ade464682",
+    "registerTx": null,
+    "revoked": [],
+    "invalidationTxs": [],
+    "affectedSubjects": [],
+    "block": 12338373,
+    "live": [
+      "0x121fcd229bbc97c8e16f7024c2bafd136d69f8e1758895611b38288e836ec72c"
+    ],
+    "checks": {
+      "sourceArchive": "sdn-2026-12-10-741826d2ddc3ec608c71eaa76b39031020dfd82808036b88aaff607ade464682.xml",
+      "sourceDownloadedAt": "2026-12-14T20:53:22Z",
+      "sourceSha256": true,
+      "rootRebuilt": true,
+      "publishedByteForByte": true,
+      "priorList": "deployments/config/sanctions-ofac-sdn-2026-12-08-cd4d46bc.json",
+      "lowercaseSetDifference": 0,
+      "jurisdictions": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "registrarRole": true,
+      "guardianRole": true,
+      "rootLiveAtFrozenHead": true,
+      "demoRootLiveAtFrozenHead": false,
+      "recentInvalidationEventScan": {
+        "fromBlock": 12336373,
+        "toBlock": 12338373,
+        "events": 0
+      },
+      "invalidationScript": "fail-closed: not run after same-root demo fallback was detected on chain 84532"
+    }
   }
 ]
