@@ -159,19 +159,30 @@ abstract contract BootstrapLogic is DeploymentConfig {
         }
     }
 
-    /// @dev `thresholds[j]` is jurisdiction `j`'s split-trade reporting threshold (XIP-1);
-    ///      `registerReportingThreshold` also adds it to the PATTERN set.
+    /// @dev `thresholds[j]` is jurisdiction `j`'s split-trade reporting threshold (XIP-1), 0 to
+    ///      leave `j` unset; `registerReportingThreshold` also adds it to the PATTERN set.
+    ///      Needs an Oracle with `jurisdictionReportingThreshold` (ERC-8262 #73 or later).
     function _registerReportingThresholds(ERC8262Oracle oracle, uint256[] memory thresholds, bool mayWrite, bool write)
         internal
     {
         for (uint256 j; j < thresholds.length; j++) {
+            if (thresholds[j] == 0) continue;
             bytes32 threshold = bytes32(thresholds[j]);
+            // DeploymentConfig caps the array at 5 entries (jurisdictions 0-4).
+            // forge-lint: disable-next-line(unsafe-typecast)
             uint8 jurisdictionId = uint8(j);
             if (
                 oracle.jurisdictionReportingThreshold(jurisdictionId) != threshold
                     || !oracle.isValidReportingThreshold(threshold)
             ) {
-                require(mayWrite, "reporting threshold is not registered (revoked?); not restoring");
+                require(
+                    mayWrite,
+                    string.concat(
+                        "jurisdiction ",
+                        vm.toString(j),
+                        " threshold differs from config (revoked or rotated); not restoring"
+                    )
+                );
                 if (write) oracle.registerReportingThreshold(jurisdictionId, threshold);
             }
             if (write) console.log("Reporting threshold, jurisdiction", j, thresholds[j]);
@@ -214,6 +225,7 @@ abstract contract BootstrapLogic is DeploymentConfig {
             );
         }
         for (uint256 j; j < cfg.reportingThresholds.length; j++) {
+            if (cfg.reportingThresholds[j] == 0) continue;
             bytes32 threshold = bytes32(cfg.reportingThresholds[j]);
             require(
                 oracle.isValidReportingThreshold(threshold)

@@ -60,6 +60,10 @@ abstract contract DeploymentConfig is Script {
     ///      (config hash, provider set hash, signer pubkey hash, merkle / credential root,
     ///      threshold) is a
     ///      field element; a registry entry >= r could never be matched by a proof.
+    /// @dev circuits/pattern/src/main.nr MAX_REPORTING_THRESHOLD (XIP-1 O3); scripts/parity-check.py
+    ///      pins it to the circuit and to SettlementRegistry.
+    uint256 internal constant PATTERN_MAX_REPORTING_THRESHOLD = 204962515653461695;
+
     uint256 internal constant FR_MODULUS =
         21888242871839275222246405745257275088548364400416034343698204186575808495617;
 
@@ -166,8 +170,13 @@ abstract contract DeploymentConfig is Script {
 
         require(cfg.initialConfigHash != bytes32(0), "initialConfigHash must be non-zero");
         _requireField(cfg.initialConfigHash, "initialConfigHash");
+        // reportingThresholds[j] is jurisdiction j's (0 = EU .. 4 = UAE); 0 leaves j unset.
+        require(cfg.reportingThresholds.length <= 5, "reportingThresholds: at most 5 jurisdictions (0-4)");
         for (uint256 i; i < cfg.reportingThresholds.length; i++) {
-            _requireField(bytes32(cfg.reportingThresholds[i]), "reportingThresholds");
+            require(
+                cfg.reportingThresholds[i] <= PATTERN_MAX_REPORTING_THRESHOLD,
+                "reportingThresholds: above the pattern circuit's MAX_REPORTING_THRESHOLD"
+            );
         }
         require(cfg.providerSetHashes.length > 0, "providerSetHashes must be non-empty");
         for (uint256 i; i < cfg.providerSetHashes.length; i++) {

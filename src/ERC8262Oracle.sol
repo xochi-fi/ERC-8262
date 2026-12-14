@@ -1047,7 +1047,8 @@ contract ERC8262Oracle is IERC8262Oracle, IERC165, AccessControl, Pausable {
     /// @dev Idempotent for the shared set: several jurisdictions may use one value, and
     ///      re-registering a value only moves the jurisdiction to it. Not in the Timelock's LOW
     ///      tier: raising a jurisdiction's value weakens anti-structuring for its new trades,
-    ///      so it takes the 24h default, like signer keys. Trades registered earlier keep the
+    ///      so it takes the 24h default, like signer keys (binding only where the Timelock alone
+    ///      holds REGISTRAR). Trades registered earlier keep the
     ///      value copied at registration.
     /// @param jurisdictionId The jurisdiction whose split trades use this threshold
     /// @param threshold The threshold value (as bytes32-encoded u64)

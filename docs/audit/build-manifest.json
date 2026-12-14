@@ -18,7 +18,7 @@
         "viaIR": false
       },
       "runtimeSize": 24480,
-      "runtimeKeccak": "0xcfd3a00b9de1a2d7c0547cf0664a730d9eab012447e2f19aa44363716ec1fe4f"
+      "runtimeKeccak": "0x22ec85e43df7453ea4de7340eec39fd45d197dd8c900e6e3b1bbc8b23c475799"
     },
     "ERC8262Verifier": {
       "source": "src/ERC8262Verifier.sol",
@@ -41,8 +41,8 @@
         "optimizerRuns": 50,
         "viaIR": false
       },
-      "runtimeSize": 8234,
-      "runtimeKeccak": "0x79514e4f7b734cd917c8f5094c093448deffb9a0acd88b80b61b4a400e0e785c"
+      "runtimeSize": 9215,
+      "runtimeKeccak": "0xce13bd83ff4e265945461803495dee4574bdcc0925514852250e12d38ba18dbd"
     },
     "Timelock": {
       "source": "src/Timelock.sol",
