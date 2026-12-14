@@ -71,9 +71,20 @@ expect swapped fail \
     "src/generated/pattern_verifier.sol:PatternVerifier" \
     "src/generated/compliance_verifier.sol:ComplianceVerifier"
 
-# An explicit zero address is a deliberate "not deployed": skipped, and the count drops.
+# Every recorded deploy has a registry: a zero address must not drop it with a green result.
 tamper zero_registry 'c["SettlementRegistry"] = "0x" + "00" * 20'
-expect zero_registry 0 "all 29 contracts verified"
+expect zero_registry fail "contracts.SettlementRegistry is the zero address"
+
+# The v3 router is verified as src/ERC8262Verifier.sol:ERC8262Verifier and has the v4
+# router's runtime, so name, path and build all match; only the wiring tells them apart.
+tamper v3_router 'c["ERC8262Verifier"] = "0x00c098BF41A6772a9F86D90c739015041E95AEeC"'
+expect v3_router fail \
+    "wiring: ERC8262Oracle.verifier()" \
+    "wiring: router 0x00c098BF41A6772a9F86D90c739015041E95AEeC getVerifier(1) (COMPLIANCE)"
+
+# A gitCommit whose build manifest records another Oracle build: the build check fails.
+tamper old_build 'd["gitCommit"] = "ec32095ce69579208a7862f791b95ad1c34ad95a"'
+expect old_build fail "build: ERC8262Oracle 0x8d4C0fE05503Fb2e693bC315fe617BB675A10557: runtime keccak"
 
 # A verifier address replaced by another verified contract of a different name.
 tamper wrong_contract 'v["ATTESTATION"] = c["ERC8262Oracle"]'

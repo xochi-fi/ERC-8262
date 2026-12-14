@@ -33,7 +33,7 @@ make size-gate                 # fail if a deployed contract or linked library i
 make manifest                  # write docs/audit/build-manifest.json (compiler settings, runtime keccak, VK_HASH, toolchain)
 make snapshot                  # capture gas baseline
 make deploy-dry-run            # simulate Deploy -> Bootstrap -> credential root on Base Sepolia + Sepolia forks
-make verify-deployment CHAIN=<id> ROOT=<dir>  # source-verify deployments/<id>.json (ROOT: checkout of gitCommit)
+make verify-deployment CHAIN=<id> DEPLOY_ROOT=<dir>  # source-verify deployments/<id>.json (dir: checkout of gitCommit)
 make check-verified            # fail unless each recorded contract is verified as itself (CI-gated)
 make help                      # list all targets
 

@@ -13,8 +13,17 @@ when the explorer returns its source. On every explorer the verified contract mu
 be the one the address file names: the explorer's contract name and source path must
 equal the expected ones, so a swapped or mistyped address fails even when the contract
 at it is verified. No address may appear twice, and the target count is fixed (the
-router, the Oracle, the nine verifiers, the registry and Timelock unless the file sets
-them to the zero address, and 18 linked libraries).
+router, the Oracle, the nine verifiers, the registry, the Timelock unless the file sets
+it to the zero address, and 18 linked libraries).
+
+Name and path alone would accept any build of the same source (an older deployment, or
+anyone's redeploy), so two checks bind the file to this deployment:
+  wiring    eth_call: the router's verifier for each proof type is the file's, the
+            Oracle's verifier is the router, the registry's oracle is the Oracle.
+  build     each deployed runtime (Blockscout), with immutables, linked library
+            addresses and a library's self-address zeroed, hashes to the runtimeKeccak
+            that docs/audit/build-manifest.json records at the file's gitCommit.
+RPC: BASE_SEPOLIA_RPC_URL / SEPOLIA_RPC_URL, else the chain's public endpoint.
 
 Modes:
   submit (default)  --root is a checkout of the address file's `gitCommit`. Builds there
@@ -58,6 +67,12 @@ BLOCKSCOUT = {
     84532: "https://base-sepolia.blockscout.com",
     11155111: "https://eth-sepolia.blockscout.com",
 }
+# chain -> (env var, public default), the same variables foundry.toml reads.
+RPC = {
+    84532: ("BASE_SEPOLIA_RPC_URL", "https://sepolia.base.org"),
+    11155111: ("SEPOLIA_RPC_URL", "https://ethereum-sepolia-rpc.publicnode.com"),
+}
+MAX_RETRY_AFTER = 60  # seconds; cap on a server's Retry-After
 SOURCIFY = "https://sourcify.dev/server"
 ETHERSCAN_V2 = "https://api.etherscan.io/v2/api"
 SOLC = "0.8.28"
@@ -125,7 +140,7 @@ def http_json(url: str, redact: str = "") -> dict | None:
                 raise RuntimeError(f"GET {shown}: HTTP {e.code}") from e
             if e.code == 429:
                 retry_after = e.headers.get("Retry-After", "")
-                delay = int(retry_after) if retry_after.isdigit() else 15 * (attempt + 1)
+                delay = min(int(retry_after), MAX_RETRY_AFTER) if retry_after.isdigit() else 15 * (attempt + 1)
             err: Exception = e
         except (
             urllib.error.URLError,
@@ -152,11 +167,15 @@ def contract_targets(deployment: dict) -> list[Target]:
         Target("ERC8262Oracle", c["ERC8262Oracle"], "src/ERC8262Oracle.sol", "ERC8262Oracle"),
     ]
     for name in ("SettlementRegistry", "Timelock"):
-        if name not in c:  # only an explicit zero address skips; an absent key is an error
-            raise SystemExit(f"address file has no contracts.{name}; set it to the zero address if not deployed")
-        address = c[name]
-        if address.lower() != ZERO_ADDRESS:
-            targets.append(Target(name, address, f"src/{name}.sol", name))
+        if name not in c:
+            raise SystemExit(f"address file has no contracts.{name}")
+    # Every recorded deploy has a registry; only the Timelock is optional, and only an
+    # explicit zero address (not an absent key) says it was not deployed.
+    if c["SettlementRegistry"].lower() == ZERO_ADDRESS:
+        raise SystemExit("contracts.SettlementRegistry is the zero address; every recorded deploy has one")
+    targets.append(Target("SettlementRegistry", c["SettlementRegistry"], "src/SettlementRegistry.sol", "SettlementRegistry"))
+    if c["Timelock"].lower() != ZERO_ADDRESS:
+        targets.append(Target("Timelock", c["Timelock"], "src/Timelock.sol", "Timelock"))
     unknown = sorted(set(c["proofTypeVerifiers"]) - set(VERIFIER_STEMS))
     if unknown:
         raise SystemExit(f"unknown proof types in the address file: {unknown}")
@@ -342,15 +361,160 @@ def structural_failures(targets: list[Target], deployment: dict) -> list[str]:
         other = seen.setdefault(t.address.lower(), t.label)
         if other != t.label:
             failures.append(f"{t.address} appears twice: {other} and {t.label}")
-    optional = sum(
-        1 for name in ("SettlementRegistry", "Timelock") if deployment["contracts"][name].lower() != ZERO_ADDRESS
-    )
-    expected = 2 + len(VERIFIER_STEMS) + optional + LIBRARY_COUNT
+    timelock = deployment["contracts"]["Timelock"].lower() != ZERO_ADDRESS
+    expected = 3 + len(VERIFIER_STEMS) + int(timelock) + LIBRARY_COUNT
     libraries = sum(1 for t in targets if t.name in ("RelationsLib", "ZKTranscriptLib"))
     if libraries != LIBRARY_COUNT:
         failures.append(f"found {libraries} linked libraries, expected {LIBRARY_COUNT}")
     if len(targets) != expected:
         failures.append(f"found {len(targets)} targets, expected {expected}")
+    return failures
+
+
+# --- keccak-256 (Ethereum's, not hashlib's sha3_256), stdlib only -------------------
+
+_KECCAK_RC = [
+    0x0000000000000001, 0x0000000000008082, 0x800000000000808A, 0x8000000080008000,
+    0x000000000000808B, 0x0000000080000001, 0x8000000080008081, 0x8000000000008009,
+    0x000000000000008A, 0x0000000000000088, 0x0000000080008009, 0x000000008000000A,
+    0x000000008000808B, 0x800000000000008B, 0x8000000000008089, 0x8000000000008003,
+    0x8000000000008002, 0x8000000000000080, 0x000000000000800A, 0x800000008000000A,
+    0x8000000080008081, 0x8000000000008080, 0x0000000080000001, 0x8000000080008008,
+]  # fmt: skip
+_KECCAK_ROT = [
+    [0, 36, 3, 41, 18], [1, 44, 10, 45, 2], [62, 6, 43, 15, 61], [28, 55, 25, 21, 56], [27, 20, 39, 8, 14],
+]  # fmt: skip
+_MASK64 = (1 << 64) - 1
+
+
+def _keccak_f(a: list[list[int]]) -> None:
+    for rc in _KECCAK_RC:
+        c = [a[x][0] ^ a[x][1] ^ a[x][2] ^ a[x][3] ^ a[x][4] for x in range(5)]
+        d = [c[(x - 1) % 5] ^ (((c[(x + 1) % 5] << 1) | (c[(x + 1) % 5] >> 63)) & _MASK64) for x in range(5)]
+        a[:] = [[a[x][y] ^ d[x] for y in range(5)] for x in range(5)]
+        b = [[0] * 5 for _ in range(5)]
+        for x in range(5):
+            for y in range(5):
+                r = _KECCAK_ROT[x][y]
+                b[y][(2 * x + 3 * y) % 5] = ((a[x][y] << r) | (a[x][y] >> (64 - r))) & _MASK64 if r else a[x][y]
+        a[:] = [[b[x][y] ^ (~b[(x + 1) % 5][y] & b[(x + 2) % 5][y]) for y in range(5)] for x in range(5)]
+        a[0][0] ^= rc
+
+
+def keccak256(data: bytes) -> str:
+    rate = 136
+    if len(data) % rate == rate - 1:  # one byte left: the 0x01 and 0x80 pad bits share it
+        padded = bytearray(data) + b"\x81"
+    else:
+        padded = bytearray(data) + b"\x01" + b"\x00" * ((-len(data) - 2) % rate) + b"\x80"
+    state = [[0] * 5 for _ in range(5)]
+    for block in range(0, len(padded), rate):
+        for i in range(rate // 8):
+            lane = int.from_bytes(padded[block + 8 * i : block + 8 * i + 8], "little")
+            state[i % 5][i // 5] ^= lane
+        _keccak_f(state)
+    out = b"".join(state[i % 5][i // 5].to_bytes(8, "little") for i in range(4))
+    return "0x" + out.hex()
+
+
+assert keccak256(b"") == "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"
+assert keccak256(b"abc") == "0x4e03657aea45a94fc7d47ba826c8d667c0d1e6e33a64a036ec44f58fa12d6c45"
+
+
+# --- binding to this deployment ---------------------------------------------------
+
+SELECTOR_GET_VERIFIER = "adaad467"  # getVerifier(uint8)
+SELECTOR_VERIFIER = "2b7ac3f3"  # verifier()
+SELECTOR_ORACLE = "7dc0d1d0"  # oracle()
+
+
+def eth_call_address(chain_id: int, to: str, data: str) -> str:
+    env, default = RPC[chain_id]
+    url = os.environ.get(env) or default
+    payload = {"jsonrpc": "2.0", "id": 1, "method": "eth_call", "params": [{"to": to, "data": "0x" + data}, "latest"]}
+    for attempt in range(HTTP_RETRIES):
+        pace(url)
+        try:
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode(),
+                headers={"Content-Type": "application/json", "User-Agent": "erc8262-verify-deployment"},
+            )
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                reply = json.loads(resp.read())
+            if "error" in reply:
+                return f"<revert: {reply['error'].get('message')}>"
+            word = strip0x(reply["result"])
+            return "0x" + word[-40:] if len(word) == 64 else f"<result {reply['result'][:20]}>"
+        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException, json.JSONDecodeError) as e:
+            log(f"  retry {attempt + 1}/{HTTP_RETRIES} after RPC error on {env}: {e}")
+            time.sleep(5 * (attempt + 1))
+    raise RuntimeError(f"eth_call {to}: RPC ({env}) gave up after {HTTP_RETRIES} attempts")
+
+
+def wiring_failures(chain_id: int, deployment: dict) -> list[str]:
+    c = deployment["contracts"]
+    router, oracle, registry = c["ERC8262Verifier"], c["ERC8262Oracle"], c["SettlementRegistry"]
+    checks = [
+        (f"ERC8262Oracle.verifier() at {oracle}", eth_call_address(chain_id, oracle, SELECTOR_VERIFIER), router),
+        (f"SettlementRegistry.oracle() at {registry}", eth_call_address(chain_id, registry, SELECTOR_ORACLE), oracle),
+    ]
+    for proof_type, name in enumerate(VERIFIER_STEMS, start=1):  # ProofTypes 0x01..0x09, in order
+        got = eth_call_address(chain_id, router, SELECTOR_GET_VERIFIER + f"{proof_type:064x}")
+        checks.append((f"router {router} getVerifier({proof_type}) ({name})", got, c["proofTypeVerifiers"][name]))
+    return [f"wiring: {what} is {got}, address file says {want}" for what, got, want in checks if got.lower() != want.lower()]
+
+
+def load_manifest(deployment: dict) -> dict:
+    commit = deployment.get("gitCommit") or ""
+    shown = subprocess.run(
+        ["git", "show", f"{commit}:docs/audit/build-manifest.json"], capture_output=True, text=True
+    )
+    if shown.returncode != 0:
+        raise SystemExit(
+            f"cannot read docs/audit/build-manifest.json at gitCommit {commit!r} (needs full git history): "
+            + shown.stderr.strip()
+        )
+    return json.loads(shown.stdout)["contracts"]
+
+
+def manifest_entry(manifest: dict, t: Target) -> dict | None:
+    if t.name in ("RelationsLib", "ZKTranscriptLib"):
+        stem = Path(t.source).stem.removesuffix("_verifier")
+        return (manifest.get(f"{camel(stem)}Verifier") or {}).get("linkedLibraries", {}).get(t.name)
+    entry = manifest.get(t.name)
+    return entry if entry and entry.get("source") == t.source else None
+
+
+def zero_ranges(runtime: str, ranges: list[tuple[int, int]]) -> str:
+    chars = list(runtime)
+    for start, length in ranges:
+        chars[2 * start : 2 * (start + length)] = "0" * (2 * length)
+    return "".join(chars)
+
+
+def build_failures(chain_id: int, targets: list[Target], manifest: dict) -> list[str]:
+    failures = []
+    for t in targets:
+        entry = manifest_entry(manifest, t)
+        if not entry:
+            failures.append(f"build: {t.label}: no build-manifest entry for {t.source}:{t.name}")
+            continue
+        runtime = strip0x((blockscout_record(chain_id, t.address) or {}).get("deployed_bytecode") or "").lower()
+        if t.name in ("RelationsLib", "ZKTranscriptLib"):
+            ranges = [(1, 20)]  # the library's own address (call protection)
+        else:
+            # Positions come from Sourcify's recompilation; masking more than the true
+            # immutables cannot help a wrong runtime match, since the manifest code is
+            # zero only at those positions.
+            url = f"{SOURCIFY}/v2/contract/{chain_id}/{t.address}?fields=runtimeBytecode.immutableReferences,runtimeBytecode.linkReferences"
+            code = (http_json(url) or {}).get("runtimeBytecode") or {}
+            refs = list((code.get("immutableReferences") or {}).values())
+            refs += [locs for libs in (code.get("linkReferences") or {}).values() for locs in libs.values()]
+            ranges = [(loc["start"], loc["length"]) for locs in refs for loc in locs]
+        got = keccak256(bytes.fromhex(zero_ranges(runtime, ranges))) if runtime else "<no code>"
+        if got != entry["runtimeKeccak"].lower():
+            failures.append(f"build: {t.label} {t.address}: runtime keccak {got} != manifest {entry['runtimeKeccak']}")
     return failures
 
 
@@ -418,8 +582,8 @@ def main() -> int:
     deployment_path = args.deployment or Path("deployments") / f"{args.chain_id}.json"
     if not deployment_path.is_file():
         raise SystemExit(f"no address file {deployment_path}")
-    if args.chain_id not in BLOCKSCOUT:
-        raise SystemExit(f"chain {args.chain_id}: no Blockscout instance known; add it to BLOCKSCOUT")
+    if args.chain_id not in BLOCKSCOUT or args.chain_id not in RPC:
+        raise SystemExit(f"chain {args.chain_id}: no Blockscout instance or RPC known; add it to BLOCKSCOUT and RPC")
     deployment = json.loads(deployment_path.read_text())
     if deployment.get("chainId") != args.chain_id:
         raise SystemExit(f"{deployment_path} is for chain {deployment.get('chainId')}, not {args.chain_id}")
@@ -457,6 +621,8 @@ def main() -> int:
                     sourcify_reported[t.address.lower()] = reported
 
     failures = structural_failures(targets, deployment)
+    failures += wiring_failures(args.chain_id, deployment)
+    failures += build_failures(args.chain_id, targets, load_manifest(deployment))
     for t in targets:
         result = statuses(args.chain_id, t, explorers, key)
         # A cached lookup can lag a submission that just returned exact_match, so submit

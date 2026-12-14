@@ -59,6 +59,8 @@ jobs:
         chain: ${{ fromJSON(needs.plan.outputs.chains) }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the build check reads build-manifest.json at the file's gitCommit
 
       - name: Check Sourcify + Blockscout
         run: python3 scripts/verify-deployment.py ${{ matrix.chain }} --check-only
@@ -71,6 +73,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Tampered copies of a real address file
         run: scripts/test-verify-deployment.sh

@@ -114,11 +114,12 @@ deploy-dry-run: ## Simulate Deploy -> Bootstrap -> credential root on Base Sepol
 	$(FORGE) script script/DryRun.s.sol --fork-url $(BASE_SEPOLIA_RPC_URL)
 	$(FORGE) script script/DryRun.s.sol --fork-url $(SEPOLIA_RPC_URL)
 
-ROOT ?= .
+# Set only on the command line (DEPLOY_ROOT=<dir>); an environment variable is ignored.
+VERIFY_ROOT := $(if $(filter command line,$(origin DEPLOY_ROOT)),$(DEPLOY_ROOT),.)
 
-verify-deployment: ## Source-verify deployments/$(CHAIN).json; ROOT = checkout of its gitCommit (default .)
-	@test -n "$(CHAIN)" || (printf 'usage: make verify-deployment CHAIN=<id> [ROOT=<dir>]\n' >&2; exit 2)
-	FORGE=$(FORGE) python3 scripts/verify-deployment.py $(CHAIN) --root $(ROOT)
+verify-deployment: ## Source-verify deployments/$(CHAIN).json; DEPLOY_ROOT = checkout of its gitCommit (default .)
+	@test -n "$(CHAIN)" || (printf 'usage: make verify-deployment CHAIN=<id> [DEPLOY_ROOT=<dir>]\n' >&2; exit 2)
+	FORGE=$(FORGE) python3 scripts/verify-deployment.py $(CHAIN) --root $(VERIFY_ROOT)
 
 check-verified: ## Fail unless every address file's contracts are verified as themselves
 	@for f in deployments/[0-9]*.json; do \

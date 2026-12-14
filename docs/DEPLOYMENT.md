@@ -236,11 +236,13 @@ first (`set -a; source .env; set +a`).
    one) read it; `--verify` above covers only Etherscan / Basescan. From main:
 
    ```bash
-   make verify-deployment CHAIN=<chainId> ROOT=<checkout of the deployed commit>
+   make verify-deployment CHAIN=<chainId> DEPLOY_ROOT=<checkout of the deployed commit>
    ```
 
    It proves the build is the deployed code, submits only what does not match
-   yet, and fails until every contract and library is verified as itself. Re-run
+   yet, and fails until every contract and library is verified as itself, wired
+   as the address file says (`eth_call`), and built as `build-manifest.json`
+   records at `gitCommit`. Re-run
    it until it passes. CI's `Explorer verification` re-checks every address file
    on each PR that changes one, and weekly.
 
