@@ -17,8 +17,8 @@
         "optimizerRuns": 50,
         "viaIR": false
       },
-      "runtimeSize": 20038,
-      "runtimeKeccak": "0x1da77ad62083e0adb8069196122179f42c2e8c5721f82ce333940a0b16308fe5",
+      "runtimeSize": 20116,
+      "runtimeKeccak": "0x60bad3cfa5b54c5429aaaf6b52d56abc524e748a51f6b0fc386f026883c810e4",
       "linkedLibraries": {
         "OracleValidation": {
           "source": "src/libraries/OracleValidation.sol",
@@ -30,7 +30,7 @@
             "viaIR": false
           },
           "runtimeSize": 5285,
-          "runtimeKeccak": "0x21b9b2a79e5dd860364e5366ac105f3a6426f7c09a0021e01d577f7c5feb8fc6"
+          "runtimeKeccak": "0x53f424865e9fbdbc90022313eac7cc0f6b09194ebe46d7a3b5d5930d6c4aa43c"
         }
       }
     },
@@ -55,8 +55,8 @@
         "optimizerRuns": 50,
         "viaIR": false
       },
-      "runtimeSize": 8234,
-      "runtimeKeccak": "0xb9483ab5b45317ac2517bcbcb86760d5b3971354cb822a063c1f41fe39c869b8"
+      "runtimeSize": 9215,
+      "runtimeKeccak": "0xf981798058c85cc262ef1b994c49ecb4cc0a0bf6fde2278b76a73a8381f39f96"
     },
     "Timelock": {
       "source": "src/Timelock.sol",
