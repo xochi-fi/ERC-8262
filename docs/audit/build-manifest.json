@@ -41,8 +41,8 @@
         "optimizerRuns": 50,
         "viaIR": false
       },
-      "runtimeSize": 9215,
-      "runtimeKeccak": "0xce13bd83ff4e265945461803495dee4574bdcc0925514852250e12d38ba18dbd"
+      "runtimeSize": 9744,
+      "runtimeKeccak": "0x6e6b21e7a08133f931651a7d225d4cec5002586ecb737468afb1bde51982db16"
     },
     "Timelock": {
       "source": "src/Timelock.sol",

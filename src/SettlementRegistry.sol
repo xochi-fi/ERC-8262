@@ -304,10 +304,42 @@ contract SettlementRegistry is ISettlementRegistry {
         // XIP-1 L7: governance blocks closing, so the subject closes the trade without a proof.
         uint8 cause = _unprovableCause(tradeId, settlement);
         if (cause == 0) revert ClosingNotBlocked(tradeId);
+        // A revoked leg is permanent. Causes 2 and 3 can lift (a one-block pause, a revoke-first
+        // threshold rotation), so they count only on a trade `markBlocked` saw blocked by its
+        // original deadline, once that deadline has passed and within the extension: one pause
+        // can no longer close a trade that could still have been finalized.
+        if (cause != CAUSE_REVOKED_LEG) {
+            uint256 deadline = settlement.createdAt + TRADE_TTL;
+            if (
+                settlement.expiresAt == deadline || block.timestamp <= deadline
+                    || block.timestamp > settlement.expiresAt
+            ) {
+                revert ClosingBlockedTransiently(tradeId, cause);
+            }
+        }
 
         settlement.abandoned = true;
 
         emit TradeAbandonedUnprovable(tradeId, settlement.settledCount, cause);
+    }
+
+    /// @inheritdoc ISettlementRegistry
+    function markBlocked(bytes32 tradeId) external {
+        Settlement storage settlement = _settlements[tradeId];
+        if (settlement.createdAt == 0) revert TradeNotFound(tradeId);
+        if (settlement.finalized) revert TradeAlreadyFinalized(tradeId);
+        if (settlement.abandoned) revert TradeAlreadyAbandoned(tradeId);
+        if (settlement.expiresAt != settlement.createdAt + TRADE_TTL) revert TradeAlreadyMarked(tradeId);
+        if (block.timestamp > settlement.expiresAt) revert TradeExpiredError(tradeId);
+        uint8 cause = _unprovableCause(tradeId, settlement);
+        if (cause == 0) revert ClosingNotBlocked(tradeId);
+
+        // The trade lost closing time to governance: give it one more TTL to record and finalize
+        // once the cause lifts, or to abandon (causes 2, 3) if it still holds after the original
+        // deadline.
+        settlement.expiresAt += TRADE_TTL;
+
+        emit TradeMarkedBlocked(tradeId, cause, settlement.expiresAt);
     }
 
     /// @inheritdoc ISettlementRegistry

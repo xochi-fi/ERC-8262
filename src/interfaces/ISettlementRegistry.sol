@@ -20,7 +20,7 @@ interface ISettlementRegistry {
         uint8 subTradeCount; // total sub-trades expected
         uint8 settledCount; // sub-trades settled so far
         uint256 createdAt;
-        uint256 expiresAt;
+        uint256 expiresAt; // createdAt + 7 days, plus 7 days once `markBlocked`
         bool finalized; // true only after a successful finalizeTrade
         bool expired; // true only after expireTrade closed the trade unfinalized
         uint64 lastSettledAt; // block.timestamp of the latest recordSubSettlement (0 before any)
@@ -62,6 +62,11 @@ interface ISettlementRegistry {
     ///        Oracle refuses PATTERN proofs (Oracle or router paused, PATTERN paused at either, or
     ///        no PATTERN verifier)
     event TradeAbandonedUnprovable(bytes32 indexed tradeId, uint8 settledCount, uint8 cause);
+
+    /// @notice Emitted when `markBlocked` extends a trade that governance blocks from closing
+    /// @param cause The cause that held (see `TradeAbandonedUnprovable`)
+    /// @param expiresAt The extended deadline
+    event TradeMarkedBlocked(bytes32 indexed tradeId, uint8 cause, uint256 expiresAt);
 
     // -------------------------------------------------------------------------
     // Errors
@@ -124,6 +129,11 @@ interface ISettlementRegistry {
     /// @notice No leg may be recorded while an XIP-1 L7 cause holds: the trade can then be
     ///         abandoned without a PATTERN proof, so the leg would never be analysed.
     error TradeUnprovable(bytes32 tradeId, uint8 cause);
+    /// @notice Cause 2 or 3 holds, but opens `abandonTrade` only on a `markBlocked` trade past
+    ///         its original deadline (`createdAt + 7 days`) and not past `expiresAt`.
+    error ClosingBlockedTransiently(bytes32 tradeId, uint8 cause);
+    /// @notice `markBlocked` extends a trade once.
+    error TradeAlreadyMarked(bytes32 tradeId);
 
     // -------------------------------------------------------------------------
     // Functions
@@ -177,9 +187,12 @@ interface ISettlementRegistry {
     function expireTrade(bytes32 tradeId) external;
 
     /// @notice Close a trade that governance blocks from finalizing (XIP-1 L7)
-    /// @dev Subject-only, before or after `expiresAt` and after `expireTrade`, while the trade
-    ///      is not finalized or abandoned. Requires `unprovableCause(tradeId)` != 0, else
-    ///      `ClosingNotBlocked`; the proof arguments are then ignored, as XIP-1 L2 specifies
+    /// @dev Subject-only, while the trade is not finalized or abandoned. Requires
+    ///      `unprovableCause(tradeId)` != 0, else `ClosingNotBlocked`. Cause 1 counts at any time,
+    ///      including after `expiresAt` and `expireTrade`. Causes 2 and 3 can lift, so they count
+    ///      only on a trade `markBlocked` extended, after its original deadline
+    ///      (`createdAt + 7 days`) and up to `expiresAt`, else `ClosingBlockedTransiently`.
+    ///      The proof arguments are ignored, as XIP-1 L2 specifies
     ///      under L7. Sets `abandoned`, never `finalized`, and emits `TradeAbandonedUnprovable`
     ///      with the cause. Abandoning with a closing PATTERN proof when no cause holds
     ///      (XIP-1 L2) is ERC-8262 #39 and reverts `ClosingNotBlocked` here.
@@ -187,6 +200,14 @@ interface ISettlementRegistry {
     /// @param patternProofHash Ignored (XIP-1 L2 closing proof, #39)
     /// @param patternPublicInputs Ignored (XIP-1 L2 closing proof, #39)
     function abandonTrade(bytes32 tradeId, bytes32 patternProofHash, bytes calldata patternPublicInputs) external;
+
+    /// @notice Record that governance blocks closing `tradeId` and extend it by 7 days, once
+    /// @dev Permissionless. Requires `unprovableCause(tradeId)` != 0 (`ClosingNotBlocked`), the
+    ///      trade neither finalized, abandoned, already marked (`TradeAlreadyMarked`) nor past
+    ///      `expiresAt`. Emits `TradeMarkedBlocked`. The extension lets the trade record and
+    ///      finalize after a cause lifts; a cause 2 or 3 still holding after the original deadline
+    ///      opens `abandonTrade`.
+    function markBlocked(bytes32 tradeId) external;
 
     /// @notice XIP-1 L7 cause that currently blocks closing `tradeId`, or 0
     /// @return cause 1 revoked leg, 2 copied threshold revoked, 3 Oracle refuses PATTERN proofs

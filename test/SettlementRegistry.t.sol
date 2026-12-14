@@ -1406,11 +1406,30 @@ contract SettlementRegistryTest is Test {
         vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeUnprovable.selector, tradeId, 2));
         registry.recordSubSettlement(tradeId, 1, p1);
 
+        // Cause 2 can lift (re-registration), so it opens the abandon only once the trade is
+        // marked blocked and its original deadline has passed.
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.ClosingBlockedTransiently.selector, tradeId, 2));
+        registry.abandonTrade(tradeId, bytes32(0), "");
+        _markAndPassDeadline(tradeId, 2);
+
         vm.expectEmit(true, false, false, true);
         emit ISettlementRegistry.TradeAbandonedUnprovable(tradeId, 1, 2);
         vm.prank(alice);
         registry.abandonTrade(tradeId, bytes32(0), "");
         assertTrue(registry.getSettlement(tradeId).abandoned);
+    }
+
+    /// @dev `markBlocked` (by a third party) while a cause holds, then warp just past the
+    ///      original deadline.
+    function _markAndPassDeadline(bytes32 tradeId, uint8 cause) internal {
+        ISettlementRegistry.Settlement memory s = registry.getSettlement(tradeId);
+        vm.expectEmit(true, false, false, true);
+        emit ISettlementRegistry.TradeMarkedBlocked(tradeId, cause, s.expiresAt + 7 days);
+        vm.prank(bob);
+        registry.markBlocked(tradeId);
+        assertEq(registry.getSettlement(tradeId).expiresAt, s.createdAt + 14 days);
+        vm.warp(s.createdAt + 7 days + 1);
     }
 
     /// @notice Re-registering the revoked threshold lifts cause 2: abandon is refused again.
@@ -1479,10 +1498,127 @@ contract SettlementRegistryTest is Test {
         vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeUnprovable.selector, tradeId, 3));
         registry.recordSubSettlement(tradeId, 1, p1);
 
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.ClosingBlockedTransiently.selector, tradeId, 3));
+        registry.abandonTrade(tradeId, bytes32(0), "");
+        _markAndPassDeadline(tradeId, 3);
+
         vm.expectEmit(true, false, false, true);
         emit ISettlementRegistry.TradeAbandonedUnprovable(tradeId, 1, 3);
         vm.prank(alice);
         registry.abandonTrade(tradeId, bytes32(0), "");
+    }
+
+    /// @notice Re-review N-1: a one-block PATTERN pause must not let the subject abandon a fully
+    ///         recorded trade that can still be finalized. After the unpause it finalizes.
+    function test_abandonTrade_transientPause_refused() public {
+        (bytes32 tradeId,,) = _registerTwoLegTrade(keccak256("trade-transient-pause"));
+        vm.prank(owner);
+        oracle.pauseProofType(ProofTypes.PATTERN);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.ClosingBlockedTransiently.selector, tradeId, 3));
+        registry.abandonTrade(tradeId, bytes32(0), "");
+        vm.prank(owner);
+        oracle.unpauseProofType(ProofTypes.PATTERN);
+
+        (bytes32 patternProof, bytes memory patternInputs) = _submitPatternBoundTo(tradeId);
+        vm.prank(alice);
+        registry.finalizeTrade(tradeId, patternProof, patternInputs);
+        assertTrue(registry.getSettlement(tradeId).finalized);
+    }
+
+    /// @notice Re-review N-1: a revoke-first threshold rotation (revoke, then re-register the
+    ///         same value) gives no abandon, even when marked, before the original deadline.
+    function test_abandonTrade_rotationWindow_refused() public {
+        (bytes32 tradeId,,) = _registerTwoLegTrade(keccak256("trade-rotation-window"));
+        vm.prank(owner);
+        oracle.revokeReportingThreshold(bytes32(uint256(THRESHOLD)));
+        vm.prank(alice);
+        registry.markBlocked(tradeId);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.ClosingBlockedTransiently.selector, tradeId, 2));
+        registry.abandonTrade(tradeId, bytes32(0), "");
+        vm.prank(owner);
+        oracle.registerReportingThreshold(0, bytes32(uint256(THRESHOLD)));
+        vm.warp(block.timestamp + 7 days + 1);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.ClosingNotBlocked.selector, tradeId));
+        registry.abandonTrade(tradeId, bytes32(0), "");
+    }
+
+    /// @notice Causes 2 and 3 open the abandon only up to the extended `expiresAt`.
+    function test_abandonTrade_transientCause_closesAtExtendedExpiry() public {
+        (bytes32 tradeId,,) = _registerTwoLegTrade(keccak256("trade-extension-ends"));
+        vm.prank(owner);
+        oracle.pauseProofType(ProofTypes.PATTERN);
+        _markAndPassDeadline(tradeId, 3);
+        vm.warp(registry.getSettlement(tradeId).expiresAt + 1);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.ClosingBlockedTransiently.selector, tradeId, 3));
+        registry.abandonTrade(tradeId, bytes32(0), "");
+        registry.expireTrade(tradeId);
+    }
+
+    /// @notice A pause no one marked gives no abandon after the deadline either.
+    function test_abandonTrade_transientCause_unmarked_refused() public {
+        (bytes32 tradeId,,) = _registerTwoLegTrade(keccak256("trade-unmarked"));
+        vm.warp(block.timestamp + 7 days + 1);
+        vm.prank(owner);
+        oracle.pauseProofType(ProofTypes.PATTERN);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.ClosingBlockedTransiently.selector, tradeId, 3));
+        registry.abandonTrade(tradeId, bytes32(0), "");
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeExpiredError.selector, tradeId));
+        registry.markBlocked(tradeId);
+    }
+
+    function test_markBlocked_reverts() public {
+        (bytes32 tradeId,,) = _registerTwoLegTrade(keccak256("trade-mark"));
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.ClosingNotBlocked.selector, tradeId));
+        registry.markBlocked(tradeId);
+        bytes32 missing = keccak256("nonexistent");
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeNotFound.selector, missing));
+        registry.markBlocked(missing);
+
+        vm.prank(owner);
+        oracle.pause();
+        registry.markBlocked(tradeId);
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeAlreadyMarked.selector, tradeId));
+        registry.markBlocked(tradeId);
+
+        bytes32 done = _setupAndFinalizeTradeForAlice2();
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeAlreadyFinalized.selector, done));
+        registry.markBlocked(done);
+    }
+
+    function _setupAndFinalizeTradeForAlice2() internal returns (bytes32 tradeId) {
+        vm.prank(owner);
+        oracle.unpause();
+        tradeId = _setupAndFinalizeTradeForAlice();
+        vm.prank(owner);
+        oracle.pause();
+    }
+
+    /// @notice The `resolveVerifier` try/catch cannot be starved into a false cause 3: no caller
+    ///         gas limit lets `markBlocked` extend (and arm) a trade nothing blocks.
+    function test_markBlocked_tryCatchGasGrief() public {
+        (bytes32 tradeId,,) = _registerTwoLegTrade(keccak256("trade-mark-gas"));
+        uint256 expiresAt = registry.getSettlement(tradeId).expiresAt;
+        for (uint256 g = 8_000; g < 120_000; g += 97) {
+            (bool ok,) = address(registry).call{gas: g}(abi.encodeCall(registry.markBlocked, (tradeId)));
+            assertFalse(ok);
+        }
+        assertEq(registry.getSettlement(tradeId).expiresAt, expiresAt);
+    }
+
+    function test_markBlocked_revert_abandoned() public {
+        (bytes32 tradeId, bytes32 p1,) = _registerTwoLegTrade(keccak256("trade-mark-abandoned"));
+        vm.prank(owner);
+        oracle.invalidateAttestation(p1);
+        vm.prank(alice);
+        registry.abandonTrade(tradeId, bytes32(0), "");
+        vm.expectRevert(abi.encodeWithSelector(ISettlementRegistry.TradeAlreadyAbandoned.selector, tradeId));
+        registry.markBlocked(tradeId);
     }
 
     /// @notice The lowest cause that holds is reported.

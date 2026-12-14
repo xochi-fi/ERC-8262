@@ -168,8 +168,31 @@ contract StructuringAttacks is Test {
         vm.prank(owner);
         oracle.revokeReportingThreshold(bytes32(J0_THRESHOLD));
         vm.prank(alice);
+        registry.markBlocked(t);
+        vm.warp(registry.getSettlement(t).createdAt + 7 days + 1);
+        vm.prank(alice);
         registry.abandonTrade(t, bytes32(0), "");
         assertTrue(registry.getSettlement(t).abandoned);
+    }
+
+    /// A PATTERN pause straddles the deadline and blocks the last leg; the subject marks the
+    /// trade blocked, then records and finalizes in the extension once the pause lifts.
+    function test_honest_finishAfterPauseStraddlesExpiry() public {
+        bytes32 t = _register(alice, _tradeId("honest-straddle"), 2);
+        _recordLegs(alice, t, 1, 0);
+        vm.warp(block.timestamp + 7 days - 1 hours);
+        vm.prank(owner);
+        oracle.pauseProofType(ProofTypes.PATTERN);
+        vm.prank(alice);
+        registry.markBlocked(t);
+        vm.warp(block.timestamp + 2 hours);
+        vm.prank(owner);
+        oracle.unpauseProofType(ProofTypes.PATTERN);
+        bytes32 leg = _submitCompliance(alice, 0);
+        vm.prank(alice);
+        registry.recordSubSettlement(t, 1, leg);
+        _finalize(alice, t, J0_THRESHOLD, 14 days, block.timestamp);
+        assertTrue(_finalized(t));
     }
 
     // ---------------------------------------------------------------------
@@ -334,6 +357,18 @@ contract StructuringAttacks is Test {
         vm.prank(alice);
         registry.abandonTrade(t, bytes32(0), "");
         assertTrue(registry.getSettlement(t).abandoned, "subject locked out of abandon");
+    }
+
+    /// A fully recorded trade that can still close: the subject abandons it during a
+    /// one-block GUARDIAN PATTERN pause, unrelated to the trade, to skip analysis.
+    function test_attack_transientPauseAbandon() public {
+        bytes32 t = _register(alice, _tradeId("transient-pause"), 16);
+        _recordLegs(alice, t, 16, 0);
+        vm.prank(owner);
+        oracle.pauseProofType(ProofTypes.PATTERN);
+        vm.prank(alice);
+        (bool ok, bytes memory ret) = address(registry).call(abi.encodeCall(registry.abandonTrade, (t, bytes32(0), "")));
+        _assertRefused(ok, ret, ISettlementRegistry.ClosingBlockedTransiently.selector, "abandoned during a pause");
     }
 
     /// After a revoked leg opens the proof-less abandon, the subject keeps paying legs into
