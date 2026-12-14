@@ -101,9 +101,11 @@ contract SettlementRegistry is ISettlementRegistry {
     constructor(address oracle_) {
         if (oracle_ == address(0)) revert ZeroAddress();
         _oracle = ERC8262Oracle(oracle_);
-        // Reverts against an Oracle or router without `resumeCount` (anything before XIP-1 #38):
-        // `markBlocked` and `abandonTrade` depend on it.
+        // Reverts against an Oracle or router without `resumeCount`, `invalidationCount` or
+        // `revocationCount` (anything older than this commit, e.g. the v4 testnet pair):
+        // `markBlocked`, `abandonTrade` and the record-time leg cache depend on them.
         _resumeEpoch();
+        _revocationEpoch();
     }
 
     // -------------------------------------------------------------------------

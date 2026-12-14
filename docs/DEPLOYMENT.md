@@ -563,8 +563,9 @@ answer the probes exactly as a bb-generated verifier does.
 A regenerated verifier with a different count (for example RISK_SCORE 8 -> 9
 and PATTERN 7 -> 8 in ERC-8262#33) needs a new Oracle, Verifier router and
 SettlementRegistry (if deployed). A SettlementRegistry also needs an Oracle and router
-from the same commit: its constructor reads both `resumeCount`s and reverts against an
-older pair. The old Oracle's attestations, ratchets and registries do
+from the same commit: its constructor reads both `resumeCount`s, the Oracle's
+`invalidationCount` and the router's `revocationCount`, and reverts against an older pair
+(such as v4's). The old Oracle's attestations, ratchets and registries do
 not carry over: re-run `Bootstrap.s.sol`, point consumers at the new addresses,
 and have subjects re-attest. The SDK version that proves the new layout ships in
 lockstep (`@xochi/sdk` `PUBLIC_INPUT_COUNTS`).

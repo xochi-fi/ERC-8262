@@ -1905,7 +1905,8 @@ contract SettlementRegistryTest is Test {
         registry.canAbandon(missing);
     }
 
-    /// @notice Re-review 2 A-5: the registry refuses an Oracle (or router) without `resumeCount`.
+    /// @notice Re-review 2 A-5: the registry refuses an Oracle (or router) without `resumeCount`,
+    ///         `invalidationCount` or `revocationCount`.
     function test_constructor_revert_oracleWithoutResumeCount() public {
         vm.expectRevert();
         new SettlementRegistry(address(verifier));
