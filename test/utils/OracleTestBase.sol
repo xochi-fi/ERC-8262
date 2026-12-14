@@ -77,7 +77,7 @@ abstract contract OracleTestBase is ERC8262TestBase {
         _registerAllVerifiers(verifier, address(stubVerifier), true);
 
         vm.startPrank(owner);
-        oracle.registerReportingThreshold(bytes32(uint256(10000)));
+        oracle.registerReportingThreshold(0, bytes32(uint256(10000)));
         _registerDefaultProviderSets(INITIAL_CONFIG);
         oracle.setProviderPublisher(DEFAULT_PROVIDER_ID, publisher);
         credentialSignerAddr = vm.addr(CREDENTIAL_SIGNER_KEY);

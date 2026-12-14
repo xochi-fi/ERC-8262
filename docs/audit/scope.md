@@ -24,7 +24,9 @@ SDK pin ([`freeze-plan.md`](freeze-plan.md#cutting-audit-candidate-2)).
 change the registry, Oracle and pattern circuit, and a later round audits that diff.
 
 Boundary: the Oracle does not call the registry. The registry calls `IERC8262Oracle`
-and `ERC8262Oracle.isAttestationRevoked`. It must not reach mainnet before its audit.
+and `ERC8262Oracle.isAttestationRevoked`, `jurisdictionReportingThreshold`,
+`isValidReportingThreshold`, `paused`, `isProofTypePaused` and
+`verifier().resolveVerifier`. It must not reach mainnet before its audit.
 `deploySettlementRegistry` in `deployments/config/<chainId>.json` (absent = false, test
 chains only) gates our deploy only: anyone can CREATE2 the registry at its predicted
 address, so `deployments/<chainId>.json` is the only official address list.

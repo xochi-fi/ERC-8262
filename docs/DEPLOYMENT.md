@@ -14,7 +14,7 @@ so `deployments/<chainId>.json` is the only official address list.
 | ------------------------------------- | ---------------------- | -------------------------------------------------------------------------------------- |
 | `script/Deploy.s.sol`                 | `DEPLOYER_ADDRESS`     | Router, Oracle, SettlementRegistry (if `deploySettlementRegistry`), 9 verifiers; grants roles; optional timelock. Refuses a dirty working tree |
 | `script/RecordDeployment.s.sol`       | nothing (reads chain)  | Writes `deployments/<chainId>.json` from verified on-chain state: code at every CREATE2 address, wiring re-checked, providers only when all are registered |
-| `script/Bootstrap.s.sol`              | `REGISTRAR_ADDRESS`    | Per provider: publisher, credential signer, signer pubkey hash; reporting thresholds; optional merkle roots. Writes only to a fresh Oracle |
+| `script/Bootstrap.s.sol`              | `REGISTRAR_ADDRESS`    | Per provider: publisher, credential signer, signer pubkey hash; reporting thresholds (`reportingThresholds[j]` for jurisdiction j, 0 skips it; needs an Oracle with `jurisdictionReportingThreshold`, so not the v4 testnet Oracle); optional merkle roots. Writes only to a fresh Oracle |
 | `script/PublishCredentialRoot.s.sol`  | provider publisher     | Publishes one credential root with a signature from the provider's credential signer  |
 | `script/DryRun.s.sol`                 | nothing (simulation)   | Deploy, Bootstrap and a dev-signed root in one run against a fork; writes a preview to `deployments/dry-run/`; refuses `--broadcast` |
 | `scripts/verify-deployment.py`        | nothing (explorers)    | Source-verifies an address file on explorers |
@@ -546,7 +546,9 @@ answer the probes exactly as a bb-generated verifier does.
 
 A regenerated verifier with a different count (for example RISK_SCORE 8 -> 9
 and PATTERN 7 -> 8 in ERC-8262#33) needs a new Oracle, Verifier router and
-SettlementRegistry (if deployed). The old Oracle's attestations, ratchets and registries do
+SettlementRegistry (if deployed). A SettlementRegistry also needs an Oracle and router
+from the same commit: its constructor reads both `resumeCount`s and reverts against an
+older pair. The old Oracle's attestations, ratchets and registries do
 not carry over: re-run `Bootstrap.s.sol`, point consumers at the new addresses,
 and have subjects re-attest. The SDK version that proves the new layout ships in
 lockstep (`@xochi/sdk` `PUBLIC_INPUT_COUNTS`).

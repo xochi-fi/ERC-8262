@@ -36,6 +36,12 @@ contract ERC8262Verifier is IERC8262Verifier, IERC165, AccessControl, Pausable {
     /// @notice Per-proof-type pause state for surgical incident response
     mapping(uint8 proofType => bool isPaused) internal _proofTypePaused;
 
+    /// @notice Bumped by every change that can lift a block on PATTERN verification: `unpause`,
+    ///         `unpauseProofType(PATTERN)`, and a first PATTERN verifier being set. A
+    ///         settlement registry reads it (with the Oracle's) to tell a block that held
+    ///         throughout from two separate ones. Never decreases.
+    uint256 public resumeCount;
+
     /// @notice Pending revocation proposals: proofType => version => proposedAt timestamp.
     /// @dev 0 indicates no pending proposal. See proposeVersionRevocation for the rationale.
     mapping(uint8 proofType => mapping(uint256 version => uint256 proposedAt)) internal _pendingRevocations;
@@ -199,6 +205,7 @@ contract ERC8262Verifier is IERC8262Verifier, IERC165, AccessControl, Pausable {
 
         _verifiers[proofType] = verifier;
         _verifierHistory[proofType].push(verifier);
+        if (proofType == ProofTypes.PATTERN) ++resumeCount;
         emit VerifierUpdated(proofType, address(0), verifier);
     }
 
@@ -254,6 +261,7 @@ contract ERC8262Verifier is IERC8262Verifier, IERC165, AccessControl, Pausable {
         _verifiers[proofType] = proposal.newVerifier;
         _verifierHistory[proofType].push(proposal.newVerifier);
         delete _pendingVerifiers[proofType];
+        if (old == address(0) && proofType == ProofTypes.PATTERN) ++resumeCount;
 
         emit VerifierUpdated(proofType, old, proposal.newVerifier);
     }
@@ -393,6 +401,7 @@ contract ERC8262Verifier is IERC8262Verifier, IERC165, AccessControl, Pausable {
     function unpause() external override onlyRole(GUARDIAN_ROLE) {
         if (!paused) revert ContractNotPaused();
         paused = false;
+        ++resumeCount;
         emit Unpaused(msg.sender);
     }
 
@@ -411,6 +420,7 @@ contract ERC8262Verifier is IERC8262Verifier, IERC165, AccessControl, Pausable {
         if (!ProofTypes.isValidProofType(proofType)) revert ProofTypes.InvalidProofType(proofType);
         if (!_proofTypePaused[proofType]) revert ProofTypeNotPaused(proofType);
         _proofTypePaused[proofType] = false;
+        if (proofType == ProofTypes.PATTERN) ++resumeCount;
         emit ProofTypeUnpausedEvent(proofType, msg.sender);
     }
 

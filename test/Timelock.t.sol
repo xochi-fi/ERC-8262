@@ -140,7 +140,6 @@ contract TimelockTest is Test {
         assertEq(timelock.getDelay(bytes4(keccak256("updateAttestationTTL(uint256)"))), 6 hours);
         assertEq(timelock.getDelay(bytes4(keccak256("registerMerkleRoot(uint8,bytes32)"))), 6 hours);
         assertEq(timelock.getDelay(bytes4(keccak256("revokeMerkleRoot(uint8,bytes32)"))), 6 hours);
-        assertEq(timelock.getDelay(bytes4(keccak256("registerReportingThreshold(bytes32)"))), 6 hours);
         assertEq(timelock.getDelay(bytes4(keccak256("revokeReportingThreshold(bytes32)"))), 6 hours);
         assertEq(timelock.getDelay(bytes4(keccak256("revokeConfig(bytes32)"))), 6 hours);
         // Audit I-3: revokeVerifierVersion is housekeeping (pauseProofType is the
@@ -167,6 +166,8 @@ contract TimelockTest is Test {
         assertEq(timelock.getDelay(bytes4(keccak256("revokeProviderSetHash(bytes32,bytes32)"))), 24 hours);
         assertEq(timelock.getDelay(bytes4(keccak256("registerSignerPubkeyHash(bytes32,uint256)"))), 24 hours);
         assertEq(timelock.getDelay(bytes4(keccak256("revokeSignerPubkeyHash(bytes32)"))), 24 hours);
+        // Sets a jurisdiction's split-trade threshold (XIP-1): raising it weakens anti-structuring.
+        assertEq(timelock.getDelay(bytes4(keccak256("registerReportingThreshold(uint8,bytes32)"))), 24 hours);
     }
 
     /// A provider-set registration through the timelock lands only after 24h.
