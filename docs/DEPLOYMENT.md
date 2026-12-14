@@ -17,7 +17,7 @@ so `deployments/<chainId>.json` is the only official address list.
 | `script/Bootstrap.s.sol`              | `REGISTRAR_ADDRESS`    | Per provider: publisher, credential signer, signer pubkey hash; reporting thresholds; optional merkle roots. Writes only to a fresh Oracle |
 | `script/PublishCredentialRoot.s.sol`  | provider publisher     | Publishes one credential root with a signature from the provider's credential signer  |
 | `script/DryRun.s.sol`                 | nothing (simulation)   | Deploy, Bootstrap and a dev-signed root in one run against a fork; writes a preview to `deployments/dry-run/`; refuses `--broadcast` |
-| `scripts/verify-deployment.py`        | nothing (explorer APIs) | Source-verifies every contract and linked library in `deployments/<chainId>.json` on Sourcify and Blockscout (and Etherscan / Basescan with `ETHERSCAN_API_KEY`), then fails unless each one matches. `make verify-deployment CHAIN=<chainId>`; CI re-checks committed address files |
+| `scripts/verify-deployment.py`        | nothing (explorers)    | Source-verifies an address file on explorers |
 
 ## Role holders
 
@@ -232,26 +232,17 @@ first (`set -a; source .env; set +a`).
    forge script script/RecordDeployment.s.sol --rpc-url <rpc>
    ```
 
-   Then verify the source everywhere wallets read it. `--verify` above covers
-   Etherscan / Basescan only; Sourcify and Blockscout need their own submission,
-   and without them wallets (Ambire, for one) show a bare address and raw
-   calldata. From the same checkout:
+   Then verify the source on Sourcify and Blockscout, where wallets (Ambire, for
+   one) read it; `--verify` above covers only Etherscan / Basescan. From main:
 
    ```bash
-   make verify-deployment CHAIN=<chainId>
+   make verify-deployment CHAIN=<chainId> ROOT=<checkout of the deployed commit>
    ```
 
-   It rebuilds, proves the local creation code is the deployed one (constructor
-   arguments are what follows it on chain; linked library addresses come from the
-   deployed runtime), submits each contract and library that is not yet an exact
-   match on Sourcify or fully verified on Blockscout (`forge verify-contract
-   --skip-is-verified-check`, so a partial match an explorer made against another
-   project's source is replaced), and exits non-zero until all of them pass. With
-   `ETHERSCAN_API_KEY` set it covers Etherscan / Basescan the same way. Re-run it until it
-   passes; it skips what already matches. The `Explorer verification` CI workflow
-   runs `--check-only` on every committed address file, so the PR that records a
-   deployment stays red until this step is done. To verify an older deployment from a checkout of its `gitCommit`, pass main's
-   address file with `--deployment`.
+   It proves the build is the deployed code, submits only what does not match
+   yet, and fails until every contract and library is verified as itself. Re-run
+   it until it passes. CI's `Explorer verification` re-checks every address file
+   on each PR that changes one, and weekly.
 
    Provider 4 is recorded in this document, not in the address file.
 
@@ -669,10 +660,8 @@ for the Oracle.
 
 Sourcify and Blockscout (2026-12-13, `scripts/verify-deployment.py` from a
 checkout of `9e62ca8` with main's address files): all 30 on each chain are exact
-matches on Sourcify and fully verified on Blockscout. Before that, none of the
-v4 contracts had an exact Sourcify match, several had none, and Blockscout held
-partial matches for most verifiers and libraries, some against another project's
-source. `make check-verified` re-checks them.
+matches on Sourcify and fully verified on Blockscout, where before most had only
+partial or foreign matches. `make check-verified` re-checks them.
 
 Qualification on v4, both chains: 0x04 18/18 each
 ([`qualification/28-v4.md`](qualification/28-v4.md)), 0x07 and 2-of-3 0x09

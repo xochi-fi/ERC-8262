@@ -1,4 +1,4 @@
-.PHONY: size-gate manifest build test test-sol test-noir test-sdk test-xochi-sdk test-all mutate fmt fmt-check lint slither snapshot benchmark fixtures check-toolchain parity-check test-scripts deploy-dry-run verify-deployment check-verified clean help
+.PHONY: size-gate manifest build test test-sol test-noir test-sdk test-xochi-sdk test-all mutate fmt fmt-check lint slither snapshot benchmark fixtures check-toolchain parity-check test-scripts deploy-dry-run verify-deployment check-verified test-verify-deployment clean help
 
 FOUNDRY_BIN := $(HOME)/.config/.foundry/bin
 FORGE := $(FOUNDRY_BIN)/forge
@@ -114,13 +114,20 @@ deploy-dry-run: ## Simulate Deploy -> Bootstrap -> credential root on Base Sepol
 	$(FORGE) script script/DryRun.s.sol --fork-url $(BASE_SEPOLIA_RPC_URL)
 	$(FORGE) script script/DryRun.s.sol --fork-url $(SEPOLIA_RPC_URL)
 
-verify-deployment: ## Verify deployments/$(CHAIN).json on Sourcify + Blockscout (+ Etherscan with ETHERSCAN_API_KEY); run from its gitCommit
-	@test -n "$(CHAIN)" || (printf 'usage: make verify-deployment CHAIN=<chainId>\n' >&2; exit 2)
-	FORGE=$(FORGE) python3 scripts/verify-deployment.py $(CHAIN)
+ROOT ?= .
 
-check-verified: ## Fail if any contract in deployments/{84532,11155111}.json is unverified on Sourcify or Blockscout
-	python3 scripts/verify-deployment.py 84532 --check-only
-	python3 scripts/verify-deployment.py 11155111 --check-only
+verify-deployment: ## Source-verify deployments/$(CHAIN).json; ROOT = checkout of its gitCommit (default .)
+	@test -n "$(CHAIN)" || (printf 'usage: make verify-deployment CHAIN=<id> [ROOT=<dir>]\n' >&2; exit 2)
+	FORGE=$(FORGE) python3 scripts/verify-deployment.py $(CHAIN) --root $(ROOT)
+
+check-verified: ## Fail unless every address file's contracts are verified as themselves
+	@for f in deployments/[0-9]*.json; do \
+		id=$$(basename "$$f" .json); \
+		python3 scripts/verify-deployment.py "$$id" --check-only || exit 1; \
+	done
+
+test-verify-deployment: ## Check that verify-deployment rejects tampered copies of a real address file (needs network)
+	./scripts/test-verify-deployment.sh
 
 # ── Clean ────────────────────────────────────────────────────
 

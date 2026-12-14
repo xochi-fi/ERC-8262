@@ -1,37 +1,95 @@
 name: Explorer verification
 
-# Every contract in a committed address file must be source-verified on Sourcify
-# and Blockscout (exact / full match), so wallets and explorers show its source.
-# Runs when an address file or the checker changes: a PR that records a deployment
-# cannot go green until `make verify-deployment CHAIN=<chainId>` has been run.
+# Every contract in a committed address file (deployments/<chainId>.json) must be
+# source-verified as that contract on Sourcify and Blockscout (exact / full match).
+# `plan` decides whether a PR touches an address file or the checker; `Explorer
+# verification` runs on every PR whatever the paths, so it can be a required check.
 on:
   push:
     branches: [main]
-    paths:
-      - "deployments/[0-9]*.json"
-      - "scripts/verify-deployment.py"
-      - ".github/workflows/explorer-verification.yml"
   pull_request:
     branches: [main]
-    paths:
-      - "deployments/[0-9]*.json"
-      - "scripts/verify-deployment.py"
-      - ".github/workflows/explorer-verification.yml"
+  schedule:
+    - cron: "17 6 * * 1" # weekly: explorers can drop or downgrade a match after merge
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  check:
-    name: Explorer verification (${{ matrix.chain }})
+  plan:
+    name: Plan
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.plan.outputs.run }}
+      chains: ${{ steps.plan.outputs.chains }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          chains="$(find deployments -maxdepth 1 -name '[0-9]*.json' -printf '%f\n' \
+            | sed 's/\.json$//' | sort -n | jq -R 'tonumber' | jq -sc .)"
+          run=true
+          if [[ "$EVENT" == "pull_request" ]]; then
+            pattern='^(deployments/[0-9]+\.json|scripts/(test-)?verify-deployment\.(py|sh)|\.github/workflows/explorer-verification\.yml)$'
+            if ! git diff --name-only "$BASE" "$HEAD" | grep -qE "$pattern"; then
+              run=false
+            fi
+          fi
+          printf 'chains=%s\nrun=%s\n' "$chains" "$run" | tee -a "$GITHUB_OUTPUT"
+
+  check:
+    name: Check (${{ matrix.chain }})
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        chain: [84532, 11155111]
+        chain: ${{ fromJSON(needs.plan.outputs.chains) }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Check Sourcify + Blockscout
         run: python3 scripts/verify-deployment.py ${{ matrix.chain }} --check-only
+
+  test:
+    name: Checker rejects wrong address files
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tampered copies of a real address file
+        run: scripts/test-verify-deployment.sh
+
+  gate:
+    name: Explorer verification
+    needs: [plan, check, test]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require plan, check and test to pass or be skipped
+        env:
+          PLAN: ${{ needs.plan.result }}
+          CHECK: ${{ needs.check.result }}
+          TEST: ${{ needs.test.result }}
+        run: |
+          set -euo pipefail
+          printf 'plan=%s check=%s test=%s\n' "$PLAN" "$CHECK" "$TEST"
+          [[ "$PLAN" == "success" ]]
+          [[ "$CHECK" == "success" || "$CHECK" == "skipped" ]]
+          [[ "$TEST" == "success" || "$TEST" == "skipped" ]]
