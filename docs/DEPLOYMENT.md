@@ -746,18 +746,19 @@ live roots; an unrevoked root otherwise stays provable for its 48 h TTL.
 
 #### v4: OFAC sanctions root
 
-Registered 2026-12-08 on both chains and refreshed from OFAC's 2026-12-10
-publication on 2026-12-14. The address set and root did not change, so both
-refresh rotations sent no transaction. It remains the only live 0x06 root;
-the demo root `0x0d1b...4192` is revoked. Transactions, explicit no-sends,
-frozen heads and checks are in
+Registered 2026-12-08 on both chains, refreshed from OFAC's 2026-12-10
+publication on 2026-12-14, and refreshed again from the 2026-12-15 publication
+on 2026-12-16. The address set and root did not change, so every refresh
+rotation sent no transaction. It remains the only live 0x06 root; the demo
+root `0x0d1b...4192` is revoked. Transactions, explicit no-sends, frozen heads
+and checks are in
 [`sanctions-registrations.json`](../deployments/config/sanctions-registrations.json).
 
-[`deployments/config/sanctions-ofac-sdn-2026-12-10-741826d2.json`](../deployments/config/sanctions-ofac-sdn-2026-12-10-741826d2.json)
+[`deployments/config/sanctions-ofac-sdn-2026-12-15-ad1b13b6.json`](../deployments/config/sanctions-ofac-sdn-2026-12-15-ad1b13b6.json)
 holds 127 addresses: the 137 SDN entries whose idNumber is an EVM `0x` address,
 under any "Digital Currency Address" tag (ETH 124, USDT 8, USDC 2, ETC, ARB and
 BSC 1 each), checksummed, deduplicated and sorted. Source: `sdn.xml` published
-2026-12-10, sha256 `741826d2...64682` (ETag and S3 object in the file). The
+2026-12-15, sha256 `ad1b13b6...42b5` (ETag and S3 object in the file). The
 other 945 digital currency entries (Bitcoin, TRON, Monero, ...) are out, TRON
 addresses included even where their 20-byte body is the same key's EVM address:
 OFAC lists those for TRON, and lists the `0x` form itself where it means it (one
@@ -818,6 +819,19 @@ through frozen head 71802122. The Sepolia invalidation script was not run after
 the fallback was identified, and its final 2,000-block event read was also
 empty. Until the helper is fixed separately, unchanged-root refreshes must
 derive the lowercase difference explicitly and must not scan the demo fallback.
+
+The 2026-12-16 refresh followed that fail-closed rule. Config PR
+[#91](https://github.com/xochi-fi/ERC-8262/pull/91) merged as
+`be0e1fd042b95b16259c1cd5e27c2dbbbedf072b` after 11 successful checks, two
+expected skips and an independent 100/100 PASS review. The published file
+matched byte for byte, rebuilt to the existing root, and had zero lowercase
+address additions or removals versus the 2026-12-10 list. Fresh reads at Base
+Sepolia block 72549192 and Sepolia block 12350075 found the OFAC root live, the
+demo root revoked, and both REGISTRAR and GUARDIAN roles present. Scans from the
+prior frozen heads found no root registration, root revocation or attestation
+invalidation event. The rotation was therefore a no-op on both chains, and the
+empty affected set meant GUARDIAN had no subject to scan; neither role sent a
+transaction and the invalidation helper was not invoked.
 
 Both need Node 23.6+, `jq` and `cast`, the keystores in `REGISTRAR_KEYSTORE` /
 `REGISTRAR_PASSWORD_FILE` and `GUARDIAN_KEYSTORE` / `GUARDIAN_PASSWORD_FILE`, and
