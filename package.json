@@ -8,6 +8,7 @@
   "devDependencies": {
     "@aztec-foundation/bb.js": "6.0.0",
     "@noir-lang/noir_js": "1.0.0",
+    "@types/node": "^22.20.7",
     "@xochi/sdk": "file:../xochi-sdk/packages/sdk",
     "typescript": "~5.6.2",
     "viem": "^2.21.0",

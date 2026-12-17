@@ -46,14 +46,12 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { Noir } from "@noir-lang/noir_js";
 import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js";
 import {
-  BaseError,
-  ContractFunctionRevertedError,
   concat,
   createPublicClient,
   encodeFunctionData,
@@ -63,7 +61,6 @@ import {
   pad,
   toHex,
   zeroAddress,
-  type Abi,
   type Address,
   type Hex,
   type PublicClient,
@@ -83,8 +80,8 @@ import { NodeCircuitLoader } from "@xochi/sdk/node";
 
 import { checkErcRef, type ErcRef } from "./lib/erc-ref.ts";
 import { checkSdkCommit, type SdkPin } from "./lib/sdk-commit.ts";
-
-type AbiError = Extract<Abi[number], { type: "error" }>;
+import { decodeRevert, loadAbi } from "./lib/abi.ts";
+import { DaemonRefused, callDaemon, type SignedResponse, type SignerConfig } from "./lib/daemon.ts";
 
 const REPO_ROOT = resolve(import.meta.dirname, "..");
 const TEST_CHAINS = [84532, 11155111] as const;
@@ -127,17 +124,6 @@ const WEIGHTS = [100, 0, 0, 0, 0, 0, 0, 0];
 // ---------------------------------------------------------------------------
 // Config
 // ---------------------------------------------------------------------------
-
-interface SignerConfig {
-  providerId: number;
-  /** xochi-sdk commit the signer's `@xochi/provider` daemon runs; recorded with the results. */
-  daemonRef: string;
-  chainId: number;
-  oracle: Address;
-  http?: string;
-  apiKeyFile?: string;
-  command?: string[];
-}
 
 interface QualConfig {
   rpc: Record<string, string>;
@@ -199,69 +185,6 @@ function record(result: CaseResult): void {
   log(
     `[${result.outcome}] ${result.id} ${result.title}: ${result.observed}${result.tx ? ` tx ${result.tx}` : ""}`,
   );
-}
-
-// ---------------------------------------------------------------------------
-// Signing daemons
-// ---------------------------------------------------------------------------
-
-interface SignedResponse {
-  signature: Hex;
-  pubkeyX: Hex;
-  pubkeyY: Hex;
-  signerPubkeyHash: Hex;
-  payloadHash: Hex;
-}
-
-class DaemonRefused extends Error {
-  readonly signer: string;
-  readonly body: string;
-
-  constructor(signer: string, body: string) {
-    super(`${signer} refused: ${body}`);
-    this.signer = signer;
-    this.body = body;
-  }
-}
-
-async function callDaemon(
-  name: string,
-  signer: SignerConfig,
-  route: "/sign" | "/sign-multi",
-  body: Record<string, unknown>,
-): Promise<SignedResponse> {
-  const payload = JSON.stringify(body);
-  let text: string;
-  if (signer.http) {
-    const apiKey = readFileSync(signer.apiKeyFile as string, "utf8").trim();
-    const response = await fetch(new URL(route, signer.http), {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      body: payload,
-    });
-    text = await response.text();
-    if (!response.ok)
-      throw new DaemonRefused(name, `${String(response.status)} ${text.slice(0, 300)}`);
-  } else {
-    const [cmd, ...args] = (signer.command as string[]).map((arg) =>
-      arg.replaceAll("{route}", route),
-    );
-    const run = spawnSync(cmd as string, args, {
-      input: payload,
-      encoding: "utf8",
-      timeout: 60_000,
-    });
-    if (run.status !== 0) {
-      throw new Error(
-        `${name}: signer command exited ${String(run.status)}: ${run.stderr.slice(0, 300)}`,
-      );
-    }
-    text = run.stdout.trim();
-  }
-  const parsed = JSON.parse(text) as Partial<SignedResponse> & { error?: string; code?: string };
-  if (parsed.error !== undefined || !parsed.signature)
-    throw new DaemonRefused(name, text.slice(0, 300));
-  return parsed as SignedResponse;
 }
 
 // ---------------------------------------------------------------------------
@@ -341,34 +264,7 @@ interface Chain {
   rpc: string;
 }
 
-function loadAbi(): Abi {
-  const oracle = JSON.parse(
-    readFileSync(resolve(REPO_ROOT, "out/ERC8262Oracle.sol/ERC8262Oracle.json"), "utf8"),
-  ) as { abi: Abi };
-  // Errors raised from libraries and the router are not all in the Oracle's ABI.
-  const seen = new Set(
-    oracle.abi.filter((item) => item.type === "error").map((item) => (item as AbiError).name),
-  );
-  const extra: AbiError[] = [];
-  for (const dir of readdirSync(resolve(REPO_ROOT, "out"))) {
-    if (!dir.endsWith(".sol")) continue;
-    for (const file of readdirSync(resolve(REPO_ROOT, "out", dir))) {
-      if (!file.endsWith(".json")) continue;
-      const { abi } = JSON.parse(readFileSync(resolve(REPO_ROOT, "out", dir, file), "utf8")) as {
-        abi?: Abi;
-      };
-      for (const item of abi ?? []) {
-        if (item.type === "error" && !seen.has(item.name)) {
-          seen.add(item.name);
-          extra.push(item);
-        }
-      }
-    }
-  }
-  return [...oracle.abi, ...extra];
-}
-
-const ABI = loadAbi();
+const ABI = loadAbi("ERC8262Oracle");
 
 async function chainNow(chain: Chain): Promise<bigint> {
   return (await chain.client.getBlock({ blockTag: "latest" })).timestamp;
@@ -413,19 +309,7 @@ async function simulate(
     });
     return "success";
   } catch (err) {
-    if (err instanceof BaseError) {
-      const reverted = err.walk((e) => e instanceof ContractFunctionRevertedError);
-      if (reverted instanceof ContractFunctionRevertedError && reverted.data?.errorName) {
-        const args = (reverted.data.args ?? []).map((a) =>
-          typeof a === "bigint" ? a.toString() : String(a),
-        );
-        return `${reverted.data.errorName}(${args.join(", ")})`;
-      }
-      if (reverted instanceof ContractFunctionRevertedError) {
-        return `revert ${reverted.signature ?? reverted.reason ?? "(no data)"}`;
-      }
-    }
-    throw err;
+    return decodeRevert(err);
   }
 }
 
@@ -993,16 +877,7 @@ async function main(): Promise<void> {
       });
       return "success";
     } catch (err) {
-      if (err instanceof BaseError) {
-        const reverted = err.walk((e) => e instanceof ContractFunctionRevertedError);
-        if (reverted instanceof ContractFunctionRevertedError && reverted.data?.errorName) {
-          const decoded = (reverted.data.args ?? []).map((a) =>
-            typeof a === "bigint" ? a.toString() : String(a),
-          );
-          return `${reverted.data.errorName}(${decoded.join(", ")})`;
-        }
-      }
-      throw err;
+      return decodeRevert(err);
     }
   };
 
