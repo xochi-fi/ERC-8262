@@ -51,7 +51,7 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -98,6 +98,7 @@ import { decodeRevert, loadAbi } from "./lib/abi.ts";
 import { cast } from "./lib/cast.ts";
 import { DaemonRefused, callDaemon, type SignedResponse, type SignerConfig } from "./lib/daemon.ts";
 import { checkErcRef, type ErcRef } from "./lib/erc-ref.ts";
+import { outagePublications, writeCheckpoint, type Publication } from "./lib/soak-evidence.ts";
 import { openFork, type Fork } from "./lib/fork.ts";
 import {
   ensureRevoked,
@@ -580,7 +581,7 @@ function writeResults(ctx: Ctx, aborted: boolean, error?: string): void {
     finishedAt: new Date().toISOString(),
     results: all,
   };
-  writeFileSync(ctx.outPath, `${JSON.stringify(summary, null, 2)}\n`);
+  writeCheckpoint(ctx.outPath, summary);
 }
 
 const needSubmitter = (ctx: Ctx): Address => {
@@ -1027,12 +1028,6 @@ async function scanLogs<E extends AbiEvent>(
   return found;
 }
 
-interface Publication {
-  providerId: bigint;
-  root: Hex;
-  tx: Hex;
-}
-
 async function publications(
   ctx: Ctx,
   fromBlock: bigint,
@@ -1050,6 +1045,9 @@ async function publications(
     providerId: l.args.providerId,
     root: l.args.root,
     tx: l.transactionHash,
+    blockNumber: l.blockNumber,
+    blockHash: l.blockHash,
+    logIndex: l.logIndex,
   }));
 }
 
@@ -1059,13 +1057,15 @@ async function publicationOf(ctx: Ctx, root: Hex): Promise<Publication> {
     root,
   ]);
   let lo = DEPLOY_BLOCK[HOME] as bigint;
-  let hi = await ctx.client.getBlockNumber();
+  const head = await ctx.client.getBlockNumber({ cacheTime: 0 });
+  let hi = head;
   while (lo < hi) {
     const mid = (lo + hi) / 2n;
     if ((await ctx.client.getBlock({ blockNumber: mid })).timestamp < registeredAt) lo = mid + 1n;
     else hi = mid;
   }
-  const [pub] = await publications(ctx, lo, root, lo + ctx.logChunk - 1n);
+  const end = lo + ctx.logChunk - 1n;
+  const [pub] = await publications(ctx, lo, root, end < head ? end : head);
   if (!pub) throw new Error(`no CredentialRootPublished for ${root} from block ${lo.toString()}`);
   return pub;
 }
@@ -3364,9 +3364,17 @@ async function outage(ctx: Ctx): Promise<void> {
     );
 
     // Credential-root daemon (provider 1's, the issuer's signer) down mid-flow.
-    await issue(ctx);
-    check("O13b", "control", "POST /credentials before the daemon outage", "200", "200", "issuer");
-    const before = await ctx.client.getBlockNumber();
+    const controlIssue = await issue(ctx);
+    const control = await publicationOf(ctx, controlIssue.credential.credentialRoot);
+    check(
+      "O13b",
+      "control",
+      "POST /credentials before the daemon outage",
+      "200",
+      "200",
+      "issuer",
+      control.tx,
+    );
     stopped.add("rootDaemon");
     infra("rootDaemon", "stop", "O14");
     {
@@ -3392,17 +3400,22 @@ async function outage(ctx: Ctx): Promise<void> {
         path: "issuer",
       });
     }
+    // Freeze the upper bound before starting the daemon. Scan after restart
+    // so a slow log query cannot extend the outage.
+    const end = await ctx.client.getBlock({ blockTag: "latest" });
     infra("rootDaemon", "start", "O17");
     stopped.delete("rootDaemon");
+    const during = await outagePublications(control, end.number, (from, to) =>
+      publications(ctx, from, undefined, to),
+    );
+    if ((await ctx.client.getBlock({ blockNumber: end.number })).hash !== end.hash)
+      throw new Error("O18: pre-restart block changed during the scan");
     check(
       "O18",
       "fail closed",
-      "provider 1 roots published while the daemon was down",
+      `provider 1 roots after O13b log ${control.blockNumber}:${control.logIndex} through pre-restart block ${end.number} (${end.hash})`,
       "none",
-      (await publications(ctx, before))
-        .filter((p) => p.providerId === 1n)
-        .map((p) => p.root)
-        .join(", ") || "none",
+      during.map((p) => p.root).join(", ") || "none",
     );
     check(
       "O19",
@@ -3907,9 +3920,16 @@ async function main(): Promise<void> {
 
 main().catch((err: unknown) => {
   const message = err instanceof Error ? (err.stack ?? err.message) : String(err);
-  if (current) writeResults(current, true, err instanceof Error ? err.message : String(err));
   process.stderr.write(`soak-drills ${err instanceof Abort ? "aborted" : "failed"}: ${message}\n`);
-  if (current?.writable)
-    process.stderr.write(`partial results (aborted: true) in ${current.outPath}\n`);
+  if (current?.writable) {
+    try {
+      writeResults(current, true, err instanceof Error ? err.message : String(err));
+      process.stderr.write(`partial results (aborted: true) in ${current.outPath}\n`);
+    } catch (writeError) {
+      process.stderr.write(
+        `Could not confirm checkpoint at ${current.outPath}: ${String(writeError)}\n`,
+      );
+    }
+  }
   process.exit(1);
 });

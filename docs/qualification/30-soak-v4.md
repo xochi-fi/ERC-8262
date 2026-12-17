@@ -130,11 +130,17 @@ same line.
   - `ISSUER_SIGNAL_DAEMONS` for providers 1-3: O and W10 call
     `/compliance-signals`.
   - Rate limits raised for the run (`ISSUER_RATE_LIMIT_PER_HOLDER=30`,
-    `ISSUER_RATE_LIMIT_REJECTS_PER_IP=30`). Section O sends 9 signed requests
-    for one holder, and the defaults allow 6 an hour.
-  - No refresh timer, or keep R away from 03:00 and 15:00 UTC. A timer run
-    while the signer or publisher is rotated away fails, as designed, and
-    alerts.
+    `ISSUER_RATE_LIMIT_REJECTS_PER_IP=30`). O makes ten newly signed
+    attempts for one holder and two retries (O9 and O25 reuse signed
+    requests). The default holder limit is six per hour. Allow for other
+    sections that use the same holder or IP in that hour.
+  - Reserve a quiet window for R and O, including controls and recovery.
+    Coordinate with operators to exclude other provider 1 publications,
+    including manual refreshes and unrelated issuance. The refresh timer
+    starts at 03:00 and 15:00 UTC with 0–15 minutes of randomized delay.
+    Avoid both start windows (03:00–03:15 and 15:00–15:15 UTC) and allow
+    running jobs to finish. If operators suspend the timer, verify that
+    no refresh is in flight and restore the timer after the drill.
 - **p2new (K).** A new key on provider 2's token, and a staging daemon on it
   pinned to the v4 Oracle on the chain under test, with its own ledger
   directory (daemon README "Rotation (planned)" steps 1-2). It must be
@@ -212,6 +218,9 @@ session cannot hang up the run halfway through a drill.
     Check `aborted`, the error, all restore records and the chain itself.
     Refusals before preflight completes leave the results file untouched.
   - A second signal exits at once without restoring.
+- Each checkpoint is written and synced in the results directory, then
+  renamed over the previous file. If interrupted before the rename, use
+  the previous results file. A leftover `.soak-*.tmp` may be incomplete.
 - K writes the results file, with the new key in `drillKeys`, before
   registering that key, so a run killed with SIGKILL still names the key.
 - The next run's preflight refuses to start a live section while the chain
@@ -509,7 +518,7 @@ Proofs: three (0x09 twice, 0x04 once), `eth_call` only.
 | O11-O13 | start providers 2, 3; US request | 200, slots 1,2,3 |
 | O13b | `POST /credentials` (control before the daemon outage) | 200 |
 | O14-O16 | stop the credential-root daemon; `/healthz`; `POST /credentials` | 503 or no answer; 5xx or no answer, no witness |
-| O17-O19 | start it; provider 1 roots published while it was down; `/healthz` | none; 200 |
+| O17-O19 | Capture the head before restarting the daemon. Check provider 1 publications through that head, then `/healthz` | none, then 200 |
 | O20-O22 | holder has a credential and a proof; a signals request spends a nonce; stop the issuer; `POST /credentials`; `eth_call` the proof | 5xx or no answer; success: a holder that has its witness needs no issuer |
 | O23-O25 | start the issuer; `/healthz`; the spent request again | 200; `409 NONCE_REPLAYED` (nonces survive the restart; this must run within 300 s of signing) |
 | O90+ | `finally`: start every service that may be stopped, each on its own | exit 0 |
@@ -525,7 +534,13 @@ Pass:
   is down (O8, O15, O16, O21). A 4xx, which a malformed request would earn,
   does not count as failing closed.
 - The Oracle refuses a sub-floor bundle (O10b).
-- Nothing is published while the signer is down (O18).
+- O18 finds no provider 1 publication after the O13b control log through
+  the last block observed before O17 starts the daemon. The control itself
+  is excluded even when both boundaries are in one block. The scan includes
+  later logs in the control block and excludes blocks mined after restart.
+  This conservative window includes the time between the control and O14,
+  so keep other publishers quiet throughout. A missing control or a changed
+  end block invalidates the measurement.
 - Everything recovers (O13, O19, O24, O99).
 
 If the issuer shares the daemon's network namespace (`network_mode:
