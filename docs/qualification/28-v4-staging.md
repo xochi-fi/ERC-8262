@@ -58,14 +58,27 @@ will differ. The [historical full suite](28-v4.md) runs additional proof and
 revocation cases. Do not invoke `scripts/qualify-credential.ts` for this check.
 
 From the ERC-8262 checkout at `028d13aec730766d91f5712d9d1785de0b8fa745`,
-use Node 24, the locked `viem` dependency and Foundry `cast` on PATH. Create
-one fresh encrypted testnet keystore with `cast wallet new` outside the repo.
-Set `KEYSTORE` and `PASSWORD_FILE` to its local file and a restricted password
-file. Keep both out of logs and remove them after both runs.
+use Node 24, the locked `viem` dependency, OpenSSL and Foundry `cast` on PATH.
+In a private Bash session with tracing disabled, create one encrypted testnet
+keystore outside the repo. Pass the directory and account name explicitly
+so `cast` writes the keystore to disk. Keep both files out of logs.
+
+```bash
+set -eu
+set +x
+umask 077
+holder_dir=$(mktemp -d)
+export KEYSTORE="$holder_dir/holder"
+export PASSWORD_FILE="$holder_dir/password"
+openssl rand -hex 32 > "$PASSWORD_FILE"
+CAST_PASSWORD="$(cat "$PASSWORD_FILE")" cast wallet new "$holder_dir" holder >/dev/null
+test -s "$KEYSTORE"
+```
 
 Save the following as `issue-only.mjs` in the checkout root. Run once per
 row with `CHAIN_ID=<id> RPC_URL=<rpc> ISSUER=<provider-1-staging-origin> node issue-only.mjs`,
-substituting the matching HTTPS issuer origin for each chain.
+substituting the matching HTTPS issuer origin for each chain. Use the same
+shell for both runs. Afterwards remove both files and the temporary directory.
 
 | Network | CHAIN_ID | Example public RPC_URL |
 | --- | ---: | --- |
@@ -74,12 +87,14 @@ substituting the matching HTTPS issuer origin for each chain.
 
 ```js
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { cast } from "./scripts/lib/cast.ts";
 import { signCredentialRequest } from "./scripts/lib/credential-request.ts";
 
 const { CHAIN_ID, RPC_URL, ISSUER, KEYSTORE, PASSWORD_FILE } = process.env;
+assert(KEYSTORE && PASSWORD_FILE, "Export KEYSTORE and PASSWORD_FILE first");
 const chainId = Number(CHAIN_ID);
 const oracle = "0x8d4C0fE05503Fb2e693bC315fe617BB675A10557";
 const issuer = new URL(ISSUER).origin;
@@ -111,16 +126,30 @@ for (const label of ["K0", "B setup", "K13"]) {
   assert(word.test(root) && !seen.has(root));
   assert(c.merklePath.length && c.merklePath.every(x => word.test(x)));
   seen.add(root);
-  for (let attempt = 0; ; attempt++) {
-    let info;
-    try {
-      info = JSON.parse(cast(["call", oracle,
-        "getCredentialRoot(bytes32)(uint256,uint64,bool)", root, "--json", ...rpc]));
-    } catch {
-      if (attempt >= 30) throw Error("Root read failed after 60 seconds");
-      await wait(2000);
+  const context = `${chainId} ${label} getCredentialRoot(${root})`;
+  const deadline = performance.now() + 60_000;
+  const missing = "0x71d37d51" + root.slice(2); // CredentialRootNotFound(bytes32)
+  for (;;) {
+    const remaining = Math.ceil(deadline - performance.now());
+    if (remaining <= 0) throw Error(`${context} still absent after 60s`);
+    const read = spawnSync("cast", ["call", oracle,
+      "getCredentialRoot(bytes32)(uint256,uint64,bool)", root, "--json", ...rpc],
+      { encoding: "utf8", timeout: remaining, killSignal: "SIGKILL" });
+    if (read.error) throw Error(`${context} cast failed (${read.error.code})`);
+    if (read.status !== 0) {
+      if (!read.stderr.toLowerCase().includes(missing)) {
+        // Avoid printing raw RPC errors, which may contain endpoint credentials.
+        const reason = read.stderr.match(/\b(?:[45]\d\d|timed? out|connection refused|execution reverted|rate limit|DNS)\b/i)
+          ?? read.stderr.match(/code\s*[:=]?\s*-?\d+/i);
+        throw Error(`${context} RPC failed (${read.signal ?? read.status}, ${reason?.[0] ?? "check RPC connectivity"})`);
+      }
+      await wait(Math.max(0, Math.min(2000, deadline - performance.now())));
       continue;
     }
+    if (performance.now() >= deadline) throw Error(`${context} RPC exceeded 60s`);
+    let info;
+    try { info = JSON.parse(read.stdout); }
+    catch { throw Error(`${context} invalid cast JSON`); }
     const [provider, registeredAt, revoked] = info;
     assert(Number(provider) === 1 && Number(registeredAt) > 0 && revoked === false);
     console.log(chainId, label, root, registeredAt);
