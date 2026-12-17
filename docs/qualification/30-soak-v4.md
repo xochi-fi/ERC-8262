@@ -9,13 +9,12 @@ plan for the `erc8262-testnet-v4` Oracle
 `scripts/soak-drills.ts`, built like `qualify-quorum.ts` and
 `qualify-credential.ts` (shared helpers in `scripts/lib/`): it checks the SDK
 pin, records `ercRef` and `xochiSdk`, writes the same results JSON, and guards
-`QUAL_SECTIONS` reruns. Each check ID below is one record in the results.
+`QUAL_SECTIONS` reruns. Conditional checks appear only when reached.
 
-**Status: prepared; only the dry run has executed.** No live section and no
-fork section (S4-S7, C, B, W11-W16) has run: they prove UltraHonk circuits
-and need `anvil`, so they run on the operator's machine. Their exact expected
-strings are read from the contracts, not observed. The testnet operator holds
-the role keys and the v4 services and runs everything past the dry run.
+**Only the historical dry run has executed.** S4 proves locally and calls the
+live Oracle via `eth_call`. S5-S7, C, B and W11-W16 run on anvil. The expected
+results for the outstanding cases come from contract and service source.
+The testnet operator holds the role keys and runs the remaining sections.
 Results go to `30-base-sepolia-v4-results.json` and `30-sepolia-v4-results.json`,
 with a results section added here.
 
@@ -23,7 +22,7 @@ with a results section added here.
 
 | Section | Drill | Runs on | Role key | Operator infra | Live state after |
 | ------- | ----- | ------- | -------- | -------------- | ---------------- |
-| X | Preflight: deployed code = this build, record, roles, pause flags, denials, verifier versions, registry, drill keys, gas | live, reads | none | none | unchanged |
+| X | Preflight: deployed code = pinned v4 build, record, roles, pause flags, denials, verifier versions, registry, drill keys, gas, issuer | live reads and a K signing probe | none | p2new for K, issuer for R/O/W | no chain writes |
 | S | Stale proof: past `MAX_PROOF_AGE`, expired attestation, expired credential root | S1-S4 live reads/`eth_call`; S5-S7 anvil fork | none | none | unchanged |
 | P | Pause: Oracle and router, global and per proof type | live | GUARDIAN | none | restored (P99) |
 | D | Provider kill switch: `denyProvider` / `undenyProvider` | live | GUARDIAN | none | restored (D99) |
@@ -44,18 +43,20 @@ R). CONFIG signs nothing on the testnet (see C and B).
 
 C and B stay on an anvil fork on the testnet: a live provider-config rotation
 cannot be undone (the old hash can never be current again), and a live version
-revocation is permanent for every attestation the version minted and needs
-48 h of timelocks. The fork runs the deployed bytecode against the live
+revocation permanently affects every attestation that version minted.
+B advances the fork by 24 h twice, first to install v2, then to roll back to
+v1. Only the second delay falls inside the simulated incident. The fork runs
+the deployed bytecode against the live
 registry, with every role impersonated and funded by anvil. It therefore does
 **not** prove:
 
 - **Key custody.** Nobody decrypts or signs with the CONFIG, GUARDIAN or
   REGISTRAR key on the fork.
-- **Funding.** CONFIG holds 0 ETH on both chains (X8 reports it); the fork
-  pays for it.
-- **Timelock delays.** `evm_increaseTime` replaces the router's 24 h
-  `VERIFIER_TIMELOCK` and 6 h `REVOCATION_TIMELOCK`, so the incident timeline
-  (pause at once, roll back after 24 h) is not measured. The testnet has no
+- **Funding.** Anvil funds CONFIG. X8 does not check CONFIG.
+- **Timelock delays.** Both verifier updates skip 24 h plus one second with
+  `evm_increaseTime`. B attempts routine revocation early and cancels it
+  without advancing the 6 h revocation clock. GUARDIAN then revokes the
+  superseded version immediately. The testnet has no
   Timelock contract (`contracts.Timelock` = `0x0`), so the production path
   (queue, HIGH 24 h / LOW 6 h selector tiers, execute) is exercised nowhere.
 
@@ -64,7 +65,7 @@ Timelock-governed deployment with funded role keys.
 
 ## Webhooks: what exists and what is covered
 
-xochi-sdk `152b2dd` (`.xochi-sdk-ref`) has no webhooks in `packages/issuer` or
+The v4 qualification SDK `e9602cab` has no webhooks in `packages/issuer` or
 `packages/provider`: neither service sends a callback or accepts an event
 delivery. W reads "duplicate/delayed webhook" as re-delivery of the
 request/response hops below. That reading needs the #30 owner's sign-off.
@@ -115,9 +116,17 @@ same line.
 
 ## Prerequisites
 
-- **v4 services.** Staging still runs on v2. R, O and W need a v4-bound issuer
-  for provider 1 on the chain under test, and v4-bound daemons, as the 28-v4
-  and 29-v4 runs used (`28-v4.md`, `29-v4.md`). The issuer needs:
+- **v4 services.** Use the provider 1 test issuer for the selected v4 chain.
+  The staging configuration in `ansible-riddler` (`docs/runbook-erc8262-issuer.md`,
+  December 14 rollout) uses SDK `e9602cab`. Its `POST /credentials` returns the
+  witness synchronously with HTTP 200 and accepts the drill's EIP-191 text
+  requests. The separate World ID service (provider 4) only renews verified
+  holders. Deferred issuance and World ID are unsupported. Before any live
+  section in an R/O/W run, X10 checks `/healthz` for HTTP 200, status ok,
+  chain, provider 1, recorded signer and publisher, and no World ID field.
+  O/W also require healthy signal providers 1–3. Health does not attest the
+  image commit or Oracle address. Verify both against the deployment before
+  supplying the refs. Use an isolated, authorized test window.
   - `ISSUER_SIGNAL_DAEMONS` for providers 1-3: O and W10 call
     `/compliance-signals`.
   - Rate limits raised for the run (`ISSUER_RATE_LIMIT_PER_HOLDER=30`,
@@ -132,35 +141,43 @@ same line.
   unregistered (`signerProvider` 0): X9 checks it before any section runs.
 - **Keystores.**
   - A fresh, funded submitter (`soak` in the example). P, D and K submit 5
-    proofs at 4-7M gas each, and K19 invalidates the submitter's EU
+    proofs at 4-7M gas each, and K18 invalidates the submitter's EU
     attestation.
   - GUARDIAN (P, D, K) and REGISTRAR (K, R).
-  - X8 computes each role's need from the current gas price: transactions per
-    section, restores included, at 150k gas per admin call and 8M per
-    submission, times 3. It FAILs when a role is short. The dry run below
-    found GUARDIAN short on Base Sepolia: top it up before P and D (`cast send
-    <guardian> --value ...` from a funded wallet, `docs/DEPLOYMENT.md`
-    "Funding and key use").
-- **Build.**
-  - A clean checkout whose `forge build` is the deployed v4 code: X0 compares
-    the deployed runtime, with immutables masked, against `out/` and
-    `docs/audit/build-manifest.json`, and a live run refuses on a mismatch.
-    Use a commit whose `src/` equals `audit-candidate-1`. After the freeze
-    lift, a later `main` may not qualify.
-  - `cd circuits && nargo compile --workspace`.
-  - `npm ci` with `@xochi/sdk` at `.xochi-sdk-ref`, `dist/` built
-    (`lib/sdk-commit.ts`).
-  - Foundry (`cast`, `anvil`).
+  - X8 checks GUARDIAN and REGISTRAR where needed and the live submitter
+    for P/D/K. Dry runs omit the submitter. X8 covers neither CONFIG nor
+    the issuer's publisher. Fund the publisher separately for root updates.
+    X8 reserves 150k gas per admin call and 8M per proof at three times the
+    current gas price. K reserves two GUARDIAN calls for K18 and a fallback,
+    plus `SOAK_EXTRA_INVALIDATIONS` (default 8, positive integer) for other
+    attestations. Set this above the expected overlap volume. It is a funding
+    estimate, never a cleanup cap. Monitor the balance and be ready to top up.
+    A shortfall blocks live execution before any signing probe or mutation.
+- **Build.** Keep this runner at the reviewed PR commit. In a separate clean
+  checkout at the deploy commit `9e62ca8766559226820179e6b612cf3be84e926e`
+  (`audit-candidate-1`), initialize submodules, run `forge build` and
+  `(cd circuits && nargo compile --workspace)`. Set `SOAK_BUILD_ROOT` to that
+  checkout for dry and live runs. The runner loads its ABIs, manifest and
+  circuits there. X0 checks both local runtimes against the masked deployed
+  code and the pinned manifest. Building current main produces different code.
+  - In the runner's sibling `../xochi-sdk`, check out
+    `e9602cab82b7f6a6a1e0caab90feb121fc8cbe39`, run `npm ci` and
+    `npm run build -w @xochi/sdk`. Run `npm ci` in the runner. The SDK
+    checker reproduces `dist/`. The v4 pin in the freeze plan applies even
+    with `QUAL_XOCHI_SDK_COMMIT` set. Use the same commit for issuer and
+    daemon images. Install Foundry including `cast` and `anvil`.
 - **Config.** One `soak.json` per chain, from `soak.example.json`. Every signer
-  must be pinned to the chain under test, so Sepolia needs its own file. Each
-  section checks only the entries it uses.
-- **Notice.** P, D, K and R change the shared v4 Oracle for minutes. While
-  staging stays on v2 no consumer sees it; after the cutover, announce the
-  window.
+  must be pinned to the chain under test. Live runs validate every supplied
+  signer, even unused ones, for transport selection, required HTTP key-file
+  setting, daemon ref, chain, Oracle and provider 2. Only selected sections
+  contact services. Keep the same complete config across partial runs.
+- **Notice.** P, D, K and R change the shared v4 Oracle for minutes. Announce
+  the window and coordinate with service owners and consumers.
 
 ## Running
 
 ```bash
+export SOAK_BUILD_ROOT=/path/to/clean-v4-deploy-checkout
 SOAK_DRY_RUN=1 QUAL_CHAIN=84532 node scripts/soak-drills.ts soak-84532.json /tmp/dry-84532.json
 QUAL_CHAIN=84532 QUAL_SECTIONS=S node scripts/soak-drills.ts soak-84532.json docs/qualification/30-base-sepolia-v4-results.json
 QUAL_CHAIN=84532 QUAL_SECTIONS=P node scripts/soak-drills.ts soak-84532.json docs/qualification/30-base-sepolia-v4-results.json
@@ -171,29 +188,29 @@ Run one section per invocation, so a failure stays local:
 
 - X runs first every time.
 - A `QUAL_SECTIONS` rerun merges into the results file only when the file
-  records the same xochi-sdk and ERC-8262 commits, chain, Oracle, submitter and
-  mode. It replaces that file's records of the sections it reruns, and records
+  records the same runner, build and SDK commits, chain, Oracle, submitter,
+  dry/live mode, issuer origin, issuer ref and complete named daemon refs.
+  Older evidence without these fields requires a separate file. A rerun
+  replaces results for the selected sections and records
   the union of the sections in `sections`.
 - The run refuses uncommitted changes under `scripts/`, `deployments/` or
-  `circuits/` unless `QUAL_ALLOW_DIRTY=1`.
+  `circuits/`. Only dry runs allow `QUAL_ALLOW_DIRTY=1` for the runner.
 
 **Abort and restore.** Run inside `tmux` (or under `nohup`), so a dropped SSH
 session cannot hang up the run halfway through a drill.
 
 - To stop a run, signal the node process: `kill -INT <pid>`, or `kill -TERM`.
   A terminal Ctrl-C also interrupts a `cast send` that is in flight; the
-  restore copes with that (see below), but the signal is cleaner. On SIGINT,
-  SIGTERM or SIGHUP the run finishes the current step and then stops; it then
-  restores:
-  - Each live section undoes what it changed in a `finally`.
-  - Before deciding what to undo, it waits until the role's pending
-    transactions are mined (pending nonce = latest nonce) and until the RPC
-    has reached the block of the run's last admin transaction. A broadcast
-    that outlived its `cast send`, or a node that lags, does not hide a pause
-    or a key.
-  - Each restore step runs on its own, so one failure does not skip the rest,
-    and the section's 99 read-back is always recorded.
-  - The results file is then written with `aborted: true` and the error.
+  transaction may still land. Signal the node process directly.
+  - On SIGINT, SIGTERM or SIGHUP, the runner stops between steps and attempts
+    cleanup in `finally`. Before state-dependent restores it waits for equal
+    pending and latest nonces and an RPC head at least as recent as the last
+    observed receipt. RPC failures or timeouts abort dependent work. A node
+    may miss an outstanding broadcast. Check receipts before manual recovery.
+  - Independent steps are attempted even if another fails. The 99 read-back
+    reports final state when reached. An earlier failure can prevent it.
+    Check `aborted`, the error, all restore records and the chain itself.
+    Refusals before preflight completes leave the results file untouched.
   - A second signal exits at once without restoring.
 - K writes the results file, with the new key in `drillKeys`, before
   registering that key, so a run killed with SIGKILL still names the key.
@@ -202,20 +219,23 @@ session cannot hang up the run halfway through a drill.
   - a pause (X3);
   - a registry differing from the record (X5);
   - a denied provider (X5d);
-  - a drill key still registered (X9: `drillKeys` from the results file, plus
+  - an unrevoked hash in `drillAttestations` or a drill key still registered (X9: `drillKeys` from the results file, plus
     the p2new daemon's own key);
-  - code that is not this build (X0).
+  - a v4 code mismatch (X0).
 - A `QUAL_SECTIONS` run refuses to merge into a file marked `aborted`. Once
   preflight passes, move that file aside and rerun.
 - None of this covers a crash of the host itself mid-transaction; the next
-  preflight finds what it left behind.
+  preflight cannot find unrecorded attestations or stopped services.
 
 ## Dry run (2026-12-08)
 
 `SOAK_DRY_RUN=1` reads chain state only: X, and the read-only parts of S and W
 (S1-S3, W1, W2), which reuse the 28-v4 qualification's held proof, roots and K1
 submission. It uses no key, proof, service or anvil. Run from `92c4d79`
-with a clean tree, `xochiSdk` `152b2dd` and public RPCs. `sepolia.base.org`
+with a clean tree, `xochiSdk` `152b2dd` and public RPCs. These are historical
+inputs. The deploy tag has the same contract sources and runtime hashes.
+The current X8 includes a larger, configurable cleanup reserve. The table
+below retains the original counts. `sepolia.base.org`
 caps `eth_getLogs` at 200 blocks, so the script finds a root's publication by
 block time instead of scanning. Results: `30-base-sepolia-v4-dryrun.json` and
 `30-sepolia-v4-dryrun.json`.
@@ -258,7 +278,7 @@ the same logic as `92c4d79`; nothing was sent):
 
 | ID | Check | Expected |
 | -- | ----- | -------- |
-| X0 | deployed runtime of Oracle and router (immutables masked) vs `out/` and `build-manifest.json` | equal (refuses a live run) |
+| X0 | deployed runtime of Oracle and router (immutables masked) vs the deploy checkout's `out/` and `build-manifest.json` | equal (refuses a live run) |
 | X1 | `Oracle.verifier()` | the recorded router |
 | X2a-d | `owner()` of both; GUARDIAN and CONFIG on both, REGISTRAR on the Oracle (`hasRole`) | the recorded holders |
 | X3 | `paused()` and `isProofTypePaused(1..9)`, Oracle and router | none (refuses a live run) |
@@ -272,8 +292,9 @@ the same logic as `92c4d79`; nothing was sent):
 | X7i-j | CONFIG `updateAttestationTTL(24 h)`, router `proposeVerifier(1, current, codehash)` | success |
 | X7k | REGISTRAR `pause()` | `NotRole(GUARDIAN, registrar)` |
 | X7l | GUARDIAN `denyProvider(2)` | success |
-| X8 | each role's balance vs the gas its transactions need in the sections asked for (all live ones in a dry run), 3x the current gas price | enough |
-| X9 | `signerProvider` of every drill key (`drillKeys` of the results file, the p2new daemon's key when K runs) | 0 (refuses a live run) |
+| X8 | selected GUARDIAN, REGISTRAR and live submitter budgets including cleanup, 3x current gas price | enough or live run stops |
+| X9 | `signerProvider` of every drill key (`drillKeys` of the results file, the p2new daemon's key when K runs), revocation of recorded drill attestations | keys 0, all recorded hashes revoked |
+| X10 | R/O/W live issuer health and supported provider, chain, signer, publisher and signal configuration | compatible or live run stops |
 
 ## S. Stale proof
 
@@ -343,7 +364,7 @@ which makes it a reversible pause of the provider-attested types.
 ## K. Rotation: signer key
 
 Role keys: REGISTRAR (register/revoke, 4-6 transactions) and GUARDIAN (K18,
-plus K92.n). Infra:
+plus K92.n and fallback K93 as needed). Infra:
 - `p2`: provider 2's v4 daemon, holding the recorded key.
 - `p2new`: the staging daemon on the new key.
 
@@ -369,7 +390,8 @@ file and the SDK's published deployment stay true.
 | K17 | `isAttestationValid(K9)` after its key is revoked | true |
 | K18, K19 | GUARDIAN `invalidateAttestation(K9)` (the compromise path) | `isAttestationValid` false, `isAttestationRevoked` true |
 | K90, K91 | restore in `finally`: old key back, p2new revoked | |
-| K92.n, K20 | every other 0x07/0x09 attestation carrying p2new since K2 (anyone's, single or batch submissions), invalidated by GUARDIAN | none left live |
+| K93 | If K9 mined and K18 did not finish, GUARDIAN invalidates K9 unless already revoked | revocation confirmed |
+| K92.n, K20 | Scan direct single and batch 0x07/0x09 submissions during registration, including K9. Invalidate remaining p2new attestations and read back each hash | all identified hashes revoked |
 | K99 | read back | `signerProvider(old)` 2, `signerProvider(new)` 0 |
 
 Pass: all rows. Off-chain: during K6-K11 provider 2's production key is
@@ -511,7 +533,7 @@ container:erc8262-signer-<chain>`), stopping the root daemon also takes the
 issuer offline. O15/O16 then see no answer, which still passes, and
 `rootDaemon.start` must bring the issuer back too.
 
-Manual, after the staging cutover to v4: repeat O14-O21 through the widget
+Manual, with staging bound to v4: repeat O14-O21 through the widget
 (`widget-stg`). It must show the refusal and never ask the wallet to submit.
 
 ## W. Duplicate and delayed delivery
@@ -566,7 +588,7 @@ If a run dies before its restore finishes (SIGKILL, a host crash, a lost RPC):
 1. Run the dry run against the same results file
    (`SOAK_DRY_RUN=1 ... <results.json>`). It reads the file's `drillKeys` and
    reports what is left: X3 pause flags, X5/X5d registry and denials, X9
-   drill keys.
+   drill keys and recorded attestation hashes. Omit `QUAL_SECTIONS` for this dry run.
 2. Undo with the role that made the change:
    - GUARDIAN: `unpause()` / `unpauseProofType(1)` on the Oracle and the
      router; `undenyProvider(2)` / `undenyProvider(4)`.
@@ -574,8 +596,11 @@ If a run dies before its restore finishes (SIGKILL, a host crash, a lost RPC):
      `revokeSignerPubkeyHash(<each drill key>)`;
      `setCredentialSigner(1, 0x2d14898c63FddD059632B709A6ffeCdBD3f23D1f)`;
      `setProviderPublisher(1, 0x295549B486Ace7ca2DA74CAFc03A0D25245da9D3)`.
-   - Then invalidate (GUARDIAN) any attestation a drill key signed that is not
-     the drill's own (K20 lists them when K reaches its `finally`).
+   - GUARDIAN must also invalidate any unrevoked p2new attestations, including
+     K9. Check `drillAttestations`, K20 if present and the registration-window
+     `ComplianceVerified` logs. Independently reconcile missing receipts and
+     indirect submissions. A missing K20 or an empty file cannot establish
+     cleanup. Verify `isAttestationRevoked` for each identified hash.
 3. Restart any stopped service with its `infra` start command.
 4. Rerun the dry run: X0-X9 must pass. Then move the aborted results file
    aside before the next `QUAL_SECTIONS` run.

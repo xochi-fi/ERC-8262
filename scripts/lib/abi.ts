@@ -11,9 +11,9 @@ const OUT = resolve(import.meta.dirname, "../../out");
  * contract declares (libraries, the router, the generated verifiers), so a revert
  * from any of them decodes by name.
  */
-export function loadAbi(contract: string): Abi {
+export function loadAbi(contract: string, out = OUT): Abi {
   const own = JSON.parse(
-    readFileSync(resolve(OUT, `${contract}.sol/${contract}.json`), "utf8"),
+    readFileSync(resolve(out, `${contract}.sol/${contract}.json`), "utf8"),
   ) as {
     abi: Abi;
   };
@@ -21,11 +21,11 @@ export function loadAbi(contract: string): Abi {
     own.abi.filter((item) => item.type === "error").map((item) => (item as AbiError).name),
   );
   const extra: AbiError[] = [];
-  for (const dir of readdirSync(OUT)) {
+  for (const dir of readdirSync(out)) {
     if (!dir.endsWith(".sol")) continue;
-    for (const file of readdirSync(resolve(OUT, dir))) {
+    for (const file of readdirSync(resolve(out, dir))) {
       if (!file.endsWith(".json")) continue;
-      const { abi } = JSON.parse(readFileSync(resolve(OUT, dir, file), "utf8")) as { abi?: Abi };
+      const { abi } = JSON.parse(readFileSync(resolve(out, dir, file), "utf8")) as { abi?: Abi };
       for (const item of abi ?? []) {
         if (item.type === "error" && !seen.has(item.name)) {
           seen.add(item.name);

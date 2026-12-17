@@ -8,7 +8,7 @@
  *   QUAL_CHAIN=11155111 node scripts/soak-drills.ts ...  # Sepolia instead of Base Sepolia
  *
  * Sections (QUAL_SECTIONS letters, default all; X always runs first):
- *   X  preflight: the deployed code is this checkout's build, the record matches the chain
+ *   X  preflight: the deployed code matches the pinned v4 build, the record matches the chain
  *      (roles, pause flags, denials, verifier versions, registry), no drill key is left
  *      registered, each admin call `eth_call`s from its role holder, and the role holders
  *      hold gas for the sections asked for. A live run refuses to start when the chain
@@ -33,23 +33,21 @@
  * through the `infra` commands.
  *
  * Abort: SIGINT, SIGTERM or SIGHUP stops the run after the current step, then each live
- * section restores what it changed (each restore step on its own, after the role's
- * pending transactions settle), records the read-back and writes the results with
+ * section attempts cleanup after settlement, records available read-backs and writes
  * `aborted: true`. A second signal exits at once without restoring. Signal the node
  * process (`kill -INT <pid>`): a terminal Ctrl-C also interrupts a running `cast send`.
- * The results file is written after each drill key is registered, so a killed run still
+ * The results file is written before each drill key is registered, so a killed run still
  * leaves the key for the next preflight to check.
  *
  * soak.json (docs/qualification/soak.example.json): `rpc`, `keystores` (submitter,
  * registrar, guardian), `signers` (p2: provider 2's registered key; p2new: a new
  * provider-2 key, unregistered), `issuer` + `issuerRef`, and `infra` stop/start commands
- * for provider2, provider3, rootDaemon and issuer. Each section checks only what it uses.
+ * for provider2, provider3, rootDaemon and issuer. All supplied signers are validated.
  *
- * `@xochi/sdk` must be at `.xochi-sdk-ref` (lib/sdk-commit.ts). The run refuses uncommitted
- * changes under scripts/, deployments/ or circuits/ unless QUAL_ALLOW_DIRTY=1 and records
- * `ercRef` (lib/erc-ref.ts). A QUAL_SECTIONS rerun merges into the results file only when
- * it records the same xochi-sdk and ERC-8262 commits, chain, Oracle, submitter and mode,
- * and never into an aborted run's file. `forge build` provides the ABIs (out/).
+ * Run the current script with SOAK_BUILD_ROOT pointing at the clean v4 deploy
+ * checkout (contracts and circuits). Qualification requires the v4 SDK pin. Partial
+ * reruns require identical build, runner, SDK, services, chain, Oracle, submitter
+ * and mode. Never resume an aborted run.
  */
 
 import { spawnSync } from "node:child_process";
@@ -101,6 +99,18 @@ import { cast } from "./lib/cast.ts";
 import { DaemonRefused, callDaemon, type SignedResponse, type SignerConfig } from "./lib/daemon.ts";
 import { checkErcRef, type ErcRef } from "./lib/erc-ref.ts";
 import { openFork, type Fork } from "./lib/fork.ts";
+import {
+  ensureRevoked,
+  guardianCalls,
+  requireFunding,
+  confirmed,
+  requireBuild,
+  requireSameServices,
+  requireTestIssuer,
+  V4_BUILD,
+  V4_SDK,
+  type ServiceRefs,
+} from "./lib/soak-safety.ts";
 import { checkSdkCommit, type SdkPin } from "./lib/sdk-commit.ts";
 
 const REPO_ROOT = resolve(import.meta.dirname, "..");
@@ -109,6 +119,8 @@ const HOME = Number(process.env.QUAL_CHAIN ?? TEST_CHAINS[0]);
 if (!(TEST_CHAINS as readonly number[]).includes(HOME))
   throw new Error(`QUAL_CHAIN must be one of ${TEST_CHAINS.join(", ")}`);
 const DRY = process.env.SOAK_DRY_RUN === "1";
+const BUILD_ROOT = resolve(process.env.SOAK_BUILD_ROOT ?? REPO_ROOT);
+requireBuild(BUILD_ROOT);
 const ALL_SECTIONS = "SPDKRCBOW";
 const SECTIONS = process.env.QUAL_SECTIONS ?? ALL_SECTIONS;
 for (const s of SECTIONS)
@@ -169,14 +181,14 @@ const VERIFIER_REFUSALS = [
 const TX_PLAN: Record<string, { guardian?: number; registrar?: number; submitter?: number }> = {
   P: { guardian: 12, submitter: 2 },
   D: { guardian: 6, submitter: 1 },
-  K: { guardian: 3, registrar: 6, submitter: 2 },
+  K: { guardian: guardianCalls(process.env.SOAK_EXTRA_INVALIDATIONS), registrar: 6, submitter: 2 },
   R: { registrar: 6 },
 };
 const ADMIN_GAS = 150_000n;
 const SUBMIT_GAS = 8_000_000n;
 
-const ORACLE_ABI = loadAbi("ERC8262Oracle");
-const ROUTER_ABI = loadAbi("ERC8262Verifier");
+const ORACLE_ABI = loadAbi("ERC8262Oracle", resolve(BUILD_ROOT, "out"));
+const ROUTER_ABI = loadAbi("ERC8262Verifier", resolve(BUILD_ROOT, "out"));
 const ROOT_PUBLISHED = parseAbiItem(
   "event CredentialRootPublished(uint256 indexed providerId, bytes32 indexed root, string cid, uint256 registeredAt)",
 );
@@ -211,7 +223,7 @@ interface SoakConfig {
 function loadConfig(path: string): SoakConfig {
   const cfg = JSON.parse(readFileSync(path, "utf8")) as SoakConfig;
   if (!cfg.rpc?.[String(HOME)]) throw new Error(`${path}: rpc.${String(HOME)} required`);
-  if (DRY) return cfg;
+  if (DRY) return { rpc: cfg.rpc };
   const need = (ok: boolean, what: string, sections: string): void => {
     if (!ok && [...sections].some(section))
       throw new Error(`${path}: ${what} required for ${sections}`);
@@ -222,20 +234,25 @@ function loadConfig(path: string): SoakConfig {
   need(!!cfg.signers?.p2, "signers.p2", "KW");
   need(!!cfg.signers?.p2new, "signers.p2new", "K");
   need(!!cfg.issuer, "issuer", "ROW");
-  need(/^[0-9a-f]{40}$/.test(cfg.issuerRef ?? ""), "issuerRef (40-hex xochi-sdk commit)", "ROW");
+  if (cfg.issuer && !["https:", "http:"].includes(new URL(cfg.issuer).protocol))
+    throw new Error(`${path}: issuer must be an HTTP(S) URL`);
+  if ((cfg.issuer || cfg.issuerRef) && (!cfg.issuer || cfg.issuerRef !== V4_SDK))
+    throw new Error(
+      `${path}: provider 1 synchronous issuer and issuerRef ${V4_SDK} required together`,
+    );
+  const argv = (a: unknown): boolean =>
+    Array.isArray(a) && a.length > 0 && a.every((x) => typeof x === "string" && x !== "");
   for (const service of ["provider2", "provider3", "rootDaemon", "issuer"]) {
     const entry = cfg.infra?.[service];
-    const argv = (a: unknown): boolean =>
-      Array.isArray(a) && a.length > 0 && a.every((x) => typeof x === "string" && x !== "");
     need(!!entry && argv(entry.stop) && argv(entry.start), `infra.${service}.stop/start`, "O");
   }
   for (const [name, signer] of Object.entries(cfg.signers ?? {})) {
-    if (!signer.http === !signer.command)
+    if (!signer.http === !signer.command || (signer.command && !argv(signer.command)))
       throw new Error(`${path}: signer ${name} needs exactly one of http or command`);
     if (signer.http && !signer.apiKeyFile)
       throw new Error(`${path}: signer ${name} needs apiKeyFile`);
-    if (!/^[0-9a-f]{40}$/.test(signer.daemonRef ?? ""))
-      throw new Error(`${path}: signer ${name} needs daemonRef (40-hex xochi-sdk commit)`);
+    if (signer.daemonRef !== V4_SDK)
+      throw new Error(`${path}: signer ${name} needs daemonRef ${V4_SDK}`);
     if (signer.chainId !== HOME)
       throw new Error(
         `${path}: signer ${name} is pinned to ${String(signer.chainId)}, not ${String(HOME)}; use one soak.json per chain`,
@@ -271,7 +288,18 @@ interface CaseResult {
     | "anvil fork";
 }
 
-interface ResultsFile {
+function serviceRefs(cfg: SoakConfig): ServiceRefs {
+  return {
+    issuer: cfg.issuer ? new URL(cfg.issuer).origin : null,
+    issuerRef: cfg.issuerRef ?? null,
+    daemonRefs: Object.fromEntries(
+      Object.entries(cfg.signers ?? {}).map(([name, signer]) => [name, signer.daemonRef]),
+    ),
+  };
+}
+
+interface ResultsFile extends Partial<ServiceRefs> {
+  buildRef?: string;
   chainId?: number;
   oracle?: string;
   submitter?: string | null;
@@ -281,6 +309,7 @@ interface ResultsFile {
   xochiSdk?: SdkPin;
   sections?: string[];
   drillKeys?: Hex[];
+  drillAttestations?: Hex[];
   results?: CaseResult[];
 }
 
@@ -380,8 +409,14 @@ async function restoreEach(steps: [string, () => Promise<unknown>][]): Promise<u
 }
 
 function rethrowRestore(section: string, errors: unknown[]): void {
-  if (errors.length > 0)
-    throw new AggregateError(errors, `${section}: ${String(errors.length)} restore step(s) failed`);
+  const failed = results.filter(
+    (r) => r.id.startsWith(section) && r.criterion === "restore" && r.outcome === "FAIL",
+  );
+  if (errors.length || failed.length)
+    throw new AggregateError(
+      errors,
+      `${section}: restore failed: ${[...errors.map(String), ...failed.map((r) => r.id)].join(", ")}`,
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -425,6 +460,16 @@ async function eventually<T>(fn: () => Promise<T>, ok: (v: T) => boolean, tries 
     value = await fn();
   }
   return value;
+}
+
+/** Unlike a diagnostic poll, a prerequisite must actually converge. */
+function waitFor<T>(
+  fn: () => Promise<T>,
+  ok: (v: T) => boolean,
+  what: string,
+  tries = 15,
+): Promise<T> {
+  return confirmed(() => eventually(fn, ok, tries), ok, what);
 }
 
 /** Run an operator command (infra stop/start); exit status and the last stdout line. */
@@ -503,10 +548,11 @@ interface Ctx {
   sdk: SdkPin;
   /** Signer keys a drill registered on the live Oracle; persisted for later preflights. */
   drillKeys: Set<Hex>;
+  drillAttestations: Set<Hex>;
   /** Earlier records kept by a QUAL_SECTIONS merge, and the sections they ran. */
   earlier: CaseResult[];
   earlierSections: string[];
-  /** Block of the newest live admin transaction this run sent. */
+  /** Block of the newest live transaction this run sent. */
   lastBlock: bigint;
   logChunk: bigint;
   /** False until preflight allows writing outPath (a refused run leaves it alone). */
@@ -526,13 +572,11 @@ function writeResults(ctx: Ctx, aborted: boolean, error?: string): void {
     ...(error ? { error } : {}),
     ercRef: ctx.ercRef,
     xochiSdk: ctx.sdk,
-    issuer: ctx.cfg.issuer ? new URL(ctx.cfg.issuer).origin : null,
-    issuerRef: ctx.cfg.issuerRef ?? null,
-    daemonRefs: Object.fromEntries(
-      Object.entries(ctx.cfg.signers ?? {}).map(([name, s]) => [name, s.daemonRef]),
-    ),
+    buildRef: V4_BUILD,
+    ...serviceRefs(ctx.cfg),
     sections: [...new Set([...ctx.earlierSections, ...RAN])],
     drillKeys: [...ctx.drillKeys],
+    drillAttestations: [...ctx.drillAttestations],
     finishedAt: new Date().toISOString(),
     results: all,
   };
@@ -614,6 +658,8 @@ async function admin(
     path: "admin",
   });
   if (receipt.status !== "success") throw new Error(`${id}: ${hash} reverted`);
+  if (getAddress(receipt.from) !== ctx.roles[role])
+    throw new Error(`${id}: unexpected sender ${receipt.from}`);
   return receipt;
 }
 
@@ -621,18 +667,20 @@ async function admin(
  * Before a restore decides from a read: the role's broadcast transactions are mined
  * (pending nonce = latest), and the RPC has reached this run's newest admin block.
  */
-async function settle(ctx: Ctx, role: "registrar" | "guardian"): Promise<void> {
-  const address = ctx.roles[role];
-  await eventually(
+async function settle(ctx: Ctx, role: "registrar" | "guardian" | "submitter"): Promise<bigint> {
+  const address = role === "submitter" ? needSubmitter(ctx) : ctx.roles[role];
+  await waitFor(
     async () =>
       (await ctx.client.getTransactionCount({ address, blockTag: "pending" })) ===
       (await ctx.client.getTransactionCount({ address, blockTag: "latest" })),
     (v) => v,
+    `${role} pending nonce to settle`,
     60,
   );
-  await eventually(
-    async () => (await ctx.client.getBlockNumber()) >= ctx.lastBlock,
-    (v) => v,
+  return waitFor(
+    () => ctx.client.getBlockNumber({ cacheTime: 0 }),
+    (head) => head >= ctx.lastBlock,
+    `RPC head >= ${ctx.lastBlock}`,
     30,
   );
 }
@@ -644,6 +692,7 @@ async function submitLive(
   criterion: string,
   title: string,
   held: Held,
+  onMined?: (hash: Hex) => void,
 ): Promise<Hex | undefined> {
   checkAbort();
   const from = needSubmitter(ctx);
@@ -684,7 +733,9 @@ async function submitLive(
     ]),
   ) as { transactionHash: Hex };
   const receipt = await ctx.client.waitForTransactionReceipt({ hash: sent.transactionHash });
+  if (receipt.blockNumber > ctx.lastBlock) ctx.lastBlock = receipt.blockNumber;
   const proofHash = receipt.status === "success" ? proofHashOf(receipt) : undefined;
+  if (proofHash) onMined?.(proofHash);
   const valid = proofHash
     ? await eventually(
         () => oracleRead<boolean>(ctx, "isAttestationValid", [proofHash]),
@@ -753,7 +804,7 @@ async function forkHead(ctx: Ctx): Promise<Fork> {
 }
 
 // Proving (live sections only).
-const loader = new NodeCircuitLoader(REPO_ROOT);
+const loader = new NodeCircuitLoader(BUILD_ROOT);
 let prover: ERC8262Prover | undefined;
 let bbApi: Barretenberg | undefined;
 const getProver = (): ERC8262Prover => (prover ??= new ERC8262Prover(loader));
@@ -1044,53 +1095,59 @@ async function replayPublication(
 
 /**
  * Attestations minted in [from, to] by a 0x07 or 0x09 proof that carries `signerHash`,
- * other than `ours`: what anyone holding a drill key's signatures submitted meanwhile.
+ * including K9 if the submitter never received its receipt.
  */
 async function attestationsBySigner(
   ctx: Ctx,
   signerHash: Hex,
   fromBlock: bigint,
   toBlock: bigint,
-  ours: Set<Hex>,
-): Promise<Hex[]> {
+): Promise<{ hashes: Set<Hex>; unresolved: string[] }> {
   const logs = await scanLogs(ctx, COMPLIANCE_VERIFIED, fromBlock, toBlock);
-  const found: Hex[] = [];
+  const hashes = new Set<Hex>();
+  const unresolved: string[] = [];
   const txs = new Map<Hex, readonly { type: number; proof: Hex; inputs: Hex }[]>();
   for (const l of logs) {
     const type = l.args.proofType;
     if (type !== PROOF_TYPES.COMPLIANCE_SIGNED && type !== PROOF_TYPES.COMPLIANCE_MULTI_SIGNED)
       continue;
-    if (ours.has(l.args.proofHash)) continue;
-    let entries = txs.get(l.transactionHash);
-    if (!entries) {
-      const tx = await ctx.client.getTransaction({ hash: l.transactionHash });
-      const decoded = decodeFunctionData({ abi: ORACLE_ABI, data: tx.input });
-      const a = decoded.args as readonly unknown[];
-      entries =
-        decoded.functionName === "submitCompliance"
-          ? [{ type: Number(a[1]), proof: a[2] as Hex, inputs: a[3] as Hex }]
-          : decoded.functionName === "submitComplianceBatch"
-            ? (a[1] as readonly number[]).map((t, i) => ({
-                type: Number(t),
-                proof: (a[2] as readonly Hex[])[i] as Hex,
-                inputs: (a[3] as readonly Hex[])[i] as Hex,
-              }))
-            : [];
-      txs.set(l.transactionHash, entries);
-    }
-    for (const e of entries) {
-      const hash = keccak256(
-        encodePacked(
-          ["bytes", "uint8", "uint256", "address"],
-          [e.proof, e.type, BigInt(HOME), ctx.oracle],
-        ),
-      );
-      if (hash !== l.args.proofHash) continue;
-      const words = e.type === PROOF_TYPES.COMPLIANCE_SIGNED ? [5] : [6, 7, 8, 9, 10];
-      if (words.some((w) => wordAt(e.inputs, w).toLowerCase() === signerHash)) found.push(hash);
+    try {
+      let entries = txs.get(l.transactionHash);
+      if (!entries) {
+        const tx = await ctx.client.getTransaction({ hash: l.transactionHash });
+        const decoded = decodeFunctionData({ abi: ORACLE_ABI, data: tx.input });
+        const a = decoded.args as readonly unknown[];
+        entries =
+          decoded.functionName === "submitCompliance"
+            ? [{ type: Number(a[1]), proof: a[2] as Hex, inputs: a[3] as Hex }]
+            : decoded.functionName === "submitComplianceBatch"
+              ? (a[1] as readonly number[]).map((t, i) => ({
+                  type: Number(t),
+                  proof: (a[2] as readonly Hex[])[i] as Hex,
+                  inputs: (a[3] as readonly Hex[])[i] as Hex,
+                }))
+              : [];
+        txs.set(l.transactionHash, entries);
+      }
+      let matched = false;
+      for (const e of entries) {
+        const hash = keccak256(
+          encodePacked(
+            ["bytes", "uint8", "uint256", "address"],
+            [e.proof, e.type, BigInt(HOME), ctx.oracle],
+          ),
+        );
+        if (hash !== l.args.proofHash) continue;
+        matched = true;
+        const words = e.type === PROOF_TYPES.COMPLIANCE_SIGNED ? [5] : [6, 7, 8, 9, 10];
+        if (words.some((w) => wordAt(e.inputs, w).toLowerCase() === signerHash)) hashes.add(hash);
+      }
+      if (!matched) throw new Error("no matching direct submission");
+    } catch (error) {
+      unresolved.push(`${l.transactionHash}: ${String(error)}`);
     }
   }
-  return found;
+  return { hashes, unresolved };
 }
 
 // ---------------------------------------------------------------------------
@@ -1217,13 +1274,23 @@ async function issue(
   checkAbort();
   const request = await signedRequest(ctx, "credential");
   const r = await httpCall(ctx, "POST", "/credentials", request);
+  if (r.status === 202)
+    throw new Error(
+      "Unsupported deferred issuance: provider 1 must return the credential synchronously (HTTP 200)",
+    );
   if (r.status !== 200 || !r.json)
     throw new Error(`issuer /credentials: ${httpSummary(r)} ${r.body.slice(0, 200)}`);
+  if (
+    r.json.providerId !== "1" ||
+    String(r.json.submitter).toLowerCase() !== needSubmitter(ctx).toLowerCase()
+  )
+    throw new Error("issuer /credentials: expected provider 1 credential for this submitter");
   const credential = toCredential(r.json);
   // The issuer may use another RPC than this run; wait until the root reads back.
-  await eventually(
+  await waitFor(
     () => oracleRead<boolean>(ctx, "isValidCredentialRoot", [credential.credentialRoot]),
     (v) => v,
+    `issuer root ${credential.credentialRoot}`,
   );
   return { credential, request };
 }
@@ -1254,10 +1321,10 @@ async function preflight(ctx: Ctx, prevKeys: Hex[]): Promise<string[]> {
     if (observed !== expected) state.push(id);
   };
 
-  // X0: the checkout's build is the deployed code, so its ABIs decode the deployment.
+  // X0: the pinned v4 build must match the deployed code.
   {
     const manifest = JSON.parse(
-      readFileSync(resolve(REPO_ROOT, "docs/audit/build-manifest.json"), "utf8"),
+      readFileSync(resolve(BUILD_ROOT, "docs/audit/build-manifest.json"), "utf8"),
     ) as {
       contracts: Record<string, { runtimeKeccak: Hex }>;
     };
@@ -1267,7 +1334,7 @@ async function preflight(ctx: Ctx, prevKeys: Hex[]): Promise<string[]> {
       ["ERC8262Verifier", ctx.router],
     ] as const) {
       const artifact = JSON.parse(
-        readFileSync(resolve(REPO_ROOT, `out/${name}.sol/${name}.json`), "utf8"),
+        readFileSync(resolve(BUILD_ROOT, `out/${name}.sol/${name}.json`), "utf8"),
       ) as {
         deployedBytecode: {
           object: Hex;
@@ -1291,7 +1358,7 @@ async function preflight(ctx: Ctx, prevKeys: Hex[]): Promise<string[]> {
     stateCheck(
       "X0",
       "code",
-      "deployed runtime (immutables masked) = this checkout's out/ = build-manifest.json, Oracle and router",
+      "deployed runtime (immutables masked) = the v4 build's out/ = build-manifest.json, Oracle and router",
       "ERC8262Oracle true true; ERC8262Verifier true true",
       rows.join("; "),
     );
@@ -1587,9 +1654,11 @@ async function preflight(ctx: Ctx, prevKeys: Hex[]): Promise<string[]> {
   {
     // Gas for the live sections asked for (all of them in a dry run), 3x the current price.
     const gasPrice = await ctx.client.getGasPrice();
+    if (gasPrice <= 0n) throw new Error("X8: unavailable gas price");
     const live = DRY ? Object.keys(TX_PLAN) : [...SECTIONS].filter((s) => s in TX_PLAN);
     const rows: string[] = [];
     let short = false;
+    const reserved = new Map<Address, bigint>();
     const who: [string, Address | null, "guardian" | "registrar" | "submitter", bigint][] = [
       ["guardian", ctx.roles.guardian, "guardian", ADMIN_GAS],
       ["registrar", ctx.roles.registrar, "registrar", ADMIN_GAS],
@@ -1599,7 +1668,8 @@ async function preflight(ctx: Ctx, prevKeys: Hex[]): Promise<string[]> {
       if (!address) continue;
       const txs = live.reduce((n, s) => n + (TX_PLAN[s]?.[key] ?? 0), 0);
       if (txs === 0) continue;
-      const needWei = BigInt(txs) * gas * gasPrice * 3n;
+      const needWei = (reserved.get(address) ?? 0n) + BigInt(txs) * gas * gasPrice * 3n;
+      reserved.set(address, needWei);
       const have = await ctx.client.getBalance({ address });
       if (have < needWei) short = true;
       rows.push(`${label} ${String(txs)} tx: need ${needWei.toString()}, have ${have.toString()}`);
@@ -1613,6 +1683,21 @@ async function preflight(ctx: Ctx, prevKeys: Hex[]): Promise<string[]> {
       outcome: short ? "FAIL" : "pass",
       path: "read",
     });
+    requireFunding(short, DRY);
+  }
+  if (!DRY && [..."ROW"].some(section)) {
+    const provider = ctx.deployment.providers.find((p) => p.id === 1);
+    if (!provider) throw new Error("Deployment lacks provider 1");
+    const h = await healthz(ctx);
+    requireTestIssuer(h.status, h.json, HOME, provider, section("O") || section("W"));
+    check(
+      "X10",
+      "issuer",
+      "provider 1 test issuer on the selected chain",
+      "ok",
+      String(h.json?.status),
+      "issuer",
+    );
   }
   {
     // X9: no signer key a drill registered is still authorized (this file's and the daemon's).
@@ -1632,6 +1717,9 @@ async function preflight(ctx: Ctx, prevKeys: Hex[]): Promise<string[]> {
     }
     for (const k of keys) ctx.drillKeys.add(k);
     const live: string[] = [];
+    for (const hash of ctx.drillAttestations)
+      if (!(await oracleRead<boolean>(ctx, "isAttestationRevoked", [hash])))
+        live.push(`attestation ${hash} not revoked`);
     for (const k of keys) {
       const p = await oracleRead<bigint>(ctx, "signerProvider", [k]);
       if (p !== 0n) live.push(`${k} -> ${p.toString()}`);
@@ -1639,7 +1727,7 @@ async function preflight(ctx: Ctx, prevKeys: Hex[]): Promise<string[]> {
     stateCheck(
       "X9",
       "drill keys",
-      `signerProvider of the drill keys ${[...keys].join(", ") || "(none recorded)"}`,
+      `registered drill keys or unrevoked drill attestations (${keys.size} keys, ${ctx.drillAttestations.size} attestations)`,
       "none",
       live.length ? live.join("; ") : "none",
     );
@@ -1930,12 +2018,12 @@ async function pause(ctx: Ctx): Promise<void> {
     );
     await submitLive(ctx, "P25", "pause", "B submitted after every pause is lifted", b);
   } finally {
-    await settle(ctx, "guardian").catch(() => undefined);
     const restore = { restore: true };
     const errors = await restoreEach([
       [
         "Oracle.unpause",
         async () => {
+          await settle(ctx, "guardian");
           if (await oracleRead<boolean>(ctx, "paused"))
             await admin(
               ctx,
@@ -1952,6 +2040,7 @@ async function pause(ctx: Ctx): Promise<void> {
       [
         "Oracle.unpauseProofType(1)",
         async () => {
+          await settle(ctx, "guardian");
           if (await oracleRead<boolean>(ctx, "isProofTypePaused", [1]))
             await admin(
               ctx,
@@ -1968,6 +2057,7 @@ async function pause(ctx: Ctx): Promise<void> {
       [
         "router.unpause",
         async () => {
+          await settle(ctx, "guardian");
           if (await routerRead<boolean>(ctx, "paused"))
             await admin(
               ctx,
@@ -1984,6 +2074,7 @@ async function pause(ctx: Ctx): Promise<void> {
       [
         "router.unpauseProofType(1)",
         async () => {
+          await settle(ctx, "guardian");
           if (await routerRead<boolean>(ctx, "isProofTypePaused", [1]))
             await admin(
               ctx,
@@ -1998,6 +2089,7 @@ async function pause(ctx: Ctx): Promise<void> {
         },
       ],
     ]);
+    await settle(ctx, "guardian");
     check(
       "P99",
       "restore",
@@ -2083,11 +2175,11 @@ async function deny(ctx: Ctx): Promise<void> {
       "4",
     ]);
   } finally {
-    await settle(ctx, "guardian").catch(() => undefined);
     const errors = await restoreEach(
       [2n, 4n].map((id): [string, () => Promise<unknown>] => [
         `undenyProvider(${id.toString()})`,
         async () => {
+          await settle(ctx, "guardian");
           if (await denied(id))
             await admin(
               ctx,
@@ -2102,6 +2194,7 @@ async function deny(ctx: Ctx): Promise<void> {
         },
       ]),
     );
+    await settle(ctx, "guardian");
     check(
       "D99",
       "restore",
@@ -2143,13 +2236,33 @@ async function keyRotation(ctx: Ctx): Promise<void> {
   ctx.drillKeys.add(newHash);
   writeResults(ctx, true, "K in progress");
   const settled = (hash: Hex, want: bigint): Promise<bigint> =>
-    eventually(
+    waitFor(
       () => providerOf(hash),
       (v) => v === want,
+      `signerProvider(${hash}) = ${want}`,
     );
   const callHeld = (held: Held): Promise<string> =>
     callAs(ctx.client, oracle, ORACLE_ABI, "submitCompliance", submitArgs(held), from);
-  const ours = new Set<Hex>();
+  const revoked = (h: Hex) => oracleRead<boolean>(ctx, "isAttestationRevoked", [h]);
+  const invalidate = (h: Hex, id: string): Promise<void> =>
+    ensureRevoked(
+      () => settle(ctx, "guardian"),
+      () => revoked(h),
+      () =>
+        admin(
+          ctx,
+          id,
+          "restore",
+          "guardian",
+          oracle,
+          `invalidateAttestation(${h}) (p2new)`,
+          ["invalidateAttestation(bytes32)", h],
+          { restore: true },
+        ),
+      () => eventually(() => revoked(h), Boolean),
+      h,
+    );
+  let newAtt: Hex | undefined;
   let registeredFrom: bigint | undefined;
   try {
     checkCall(
@@ -2185,7 +2298,9 @@ async function keyRotation(ctx: Ctx): Promise<void> {
       "0x07 by the old key during the overlap",
       old1.held,
     );
-    const heldNew = (await prove07(ctx, "p2new", from)).held;
+    const rotated = await prove07(ctx, "p2new", from);
+    if (rotated.signerHash !== newHash) throw new Error("p2new key changed during K");
+    const heldNew = rotated.held;
     const heldOld = (await prove07(ctx, "p2", from)).held;
     checkCall(
       "K5",
@@ -2225,14 +2340,19 @@ async function keyRotation(ctx: Ctx): Promise<void> {
       ),
       "raw witness",
     );
-    const newAtt = await submitLive(
+    await submitLive(
       ctx,
       "K9",
       "rotation",
       "held 0x07 by p2new after the old key's revocation",
       heldNew,
+      (hash) => {
+        newAtt = hash;
+        ctx.drillAttestations.add(hash);
+        writeResults(ctx, true, `K9 mined: ${hash}; K18 pending`);
+      },
     );
-    if (newAtt) ours.add(newAtt);
+
     if (oldAtt)
       check(
         "K10",
@@ -2326,12 +2446,12 @@ async function keyRotation(ctx: Ctx): Promise<void> {
       );
     }
   } finally {
-    await settle(ctx, "registrar").catch(() => undefined);
     const restore = { restore: true };
     const errors = await restoreEach([
       [
         "re-register the old key",
         async () => {
+          await settle(ctx, "registrar");
           if ((await providerOf(oldHash)) === 0n)
             await admin(
               ctx,
@@ -2348,6 +2468,7 @@ async function keyRotation(ctx: Ctx): Promise<void> {
       [
         "revoke p2new",
         async () => {
+          await settle(ctx, "registrar");
           if ((await providerOf(newHash)) !== 0n)
             await admin(
               ctx,
@@ -2362,44 +2483,55 @@ async function keyRotation(ctx: Ctx): Promise<void> {
         },
       ],
       [
-        "invalidate what p2new signed for others",
+        "invalidate K9 if K18 did not finish",
         async () => {
-          // Anything else carrying p2new that landed while it was registered.
+          if (!newAtt) return;
+          await invalidate(newAtt, "K93");
+        },
+      ],
+      [
+        "verify and clean up p2new attestations",
+        async () => {
           if (registeredFrom === undefined) return;
+          await settle(ctx, "submitter");
           await settle(ctx, "registrar");
-          const foreign = await attestationsBySigner(
+          const end = await settle(ctx, "guardian");
+          if ((await providerOf(newHash)) !== 0n)
+            throw new Error("p2new still registered; scan window is open");
+          const { hashes, unresolved } = await attestationsBySigner(
             ctx,
             newHash,
             registeredFrom,
-            await ctx.client.getBlockNumber(),
-            ours,
+            end,
           );
-          const left: Hex[] = [];
-          for (const h of foreign)
-            if (!(await oracleRead<boolean>(ctx, "isAttestationRevoked", [h]))) left.push(h);
-          for (const [i, h] of left.entries())
-            await admin(
-              ctx,
-              `K92.${String(i)}`,
-              "restore",
-              "guardian",
-              oracle,
-              `invalidateAttestation(${h}) (foreign, p2new)`,
-              ["invalidateAttestation(bytes32)", h],
-              restore,
-            );
+          if (newAtt) hashes.add(newAtt);
+          for (const h of hashes) ctx.drillAttestations.add(h);
+          const checkpointErrors = await restoreEach([
+            [
+              "save drill attestations",
+              async () => writeResults(ctx, true, "K cleanup in progress"),
+            ],
+          ]);
+          // Never let one failed read or send prevent the other invalidations.
+          const failures = await restoreEach(
+            [...hashes].map((h, i) => [`invalidate ${h}`, () => invalidate(h, `K92.${i}`)]),
+          );
+          await settle(ctx, "guardian");
+          const left: string[] = [...unresolved];
+          for (const h of hashes) if (!(await revoked(h))) left.push(h);
           check(
             "K20",
             "restore",
-            `other attestations carrying p2new since block ${registeredFrom.toString()}`,
-            "none live",
-            foreign.length === 0
-              ? "none live"
-              : `${String(foreign.length)} found, ${String(left.length)} invalidated now; none live`,
+            `p2new attestations in blocks ${registeredFrom}-${end}: ${[...hashes].join(", ") || "none"}`,
+            "all revoked",
+            left.length ? `unconfirmed: ${left.join(", ")}` : "all revoked",
           );
+          if (failures.length || checkpointErrors.length)
+            throw new AggregateError([...checkpointErrors, ...failures], "K cleanup incomplete");
         },
       ],
     ]);
+    await settle(ctx, "registrar");
     check(
       "K99",
       "restore",
@@ -2489,7 +2621,7 @@ async function signerPublisherRotation(ctx: Ctx): Promise<void> {
       "rotation",
       "getCredentialSigner(1)",
       stranger,
-      await eventually(signerOf, (a) => a === stranger),
+      await waitFor(signerOf, (a) => a === stranger, "rotated signer"),
     );
     await healthCheck(
       "R5",
@@ -2533,7 +2665,7 @@ async function signerPublisherRotation(ctx: Ctx): Promise<void> {
       "1",
       signer0,
     ]);
-    await eventually(signerOf, (a) => a === signer0);
+    await waitFor(signerOf, (a) => a === signer0, "original signer");
     await healthCheck(
       "R11",
       "issuer /healthz after the signer is restored",
@@ -2565,7 +2697,7 @@ async function signerPublisherRotation(ctx: Ctx): Promise<void> {
       "rotation",
       "getProviderPublisher(1)",
       stranger,
-      await eventually(publisherOf, (a) => a === stranger),
+      await waitFor(publisherOf, (a) => a === stranger, "rotated publisher"),
     );
     await healthCheck(
       "R15",
@@ -2620,7 +2752,7 @@ async function signerPublisherRotation(ctx: Ctx): Promise<void> {
       `setProviderPublisher(1, ${publisher0})`,
       ["setProviderPublisher(uint256,address)", "1", publisher0],
     );
-    await eventually(publisherOf, (a) => a === publisher0);
+    await waitFor(publisherOf, (a) => a === publisher0, "original publisher");
     await healthCheck(
       "R21",
       "issuer /healthz after the publisher is restored",
@@ -2638,12 +2770,12 @@ async function signerPublisherRotation(ctx: Ctx): Promise<void> {
       "issuer",
     );
   } finally {
-    await settle(ctx, "registrar").catch(() => undefined);
     const restore = { restore: true };
     const errors = await restoreEach([
       [
         "credential signer",
         async () => {
+          await settle(ctx, "registrar");
           if ((await signerOf()) !== signer0)
             await admin(
               ctx,
@@ -2660,6 +2792,7 @@ async function signerPublisherRotation(ctx: Ctx): Promise<void> {
       [
         "publisher",
         async () => {
+          await settle(ctx, "registrar");
           if ((await publisherOf()) !== publisher0)
             await admin(
               ctx,
@@ -2674,6 +2807,7 @@ async function signerPublisherRotation(ctx: Ctx): Promise<void> {
         },
       ],
     ]);
+    await settle(ctx, "registrar");
     check(
       "R99",
       "restore",
@@ -3165,9 +3299,10 @@ async function outage(ctx: Ctx): Promise<void> {
     }
     stopped.add("provider2");
     infra("provider2", "stop", "O7");
-    await eventually(
+    await waitFor(
       () => providerHealth("2"),
-      (s) => s !== "ok",
+      (s) => s === "unreachable" || s === "unavailable",
+      "provider 2 unavailable",
     );
     {
       const { r, body } = await signals(US);
@@ -3213,9 +3348,10 @@ async function outage(ctx: Ctx): Promise<void> {
     stopped.delete("provider2");
     infra("provider3", "start", "O12");
     stopped.delete("provider3");
-    await eventually(
+    await waitFor(
       async () => `${await providerHealth("2")} ${await providerHealth("3")}`,
       (s) => s === "ok ok",
+      "provider 2 and 3 recovery",
       30,
     );
     check(
@@ -3625,6 +3761,8 @@ async function main(): Promise<void> {
   const cfg = loadConfig(configPath);
   const ercRef = checkErcRef();
   const sdk = checkSdkCommit();
+  if (sdk.commit !== V4_SDK) throw new Error(`v4 requires @xochi/sdk ${V4_SDK}`);
+  if (!DRY && ercRef.dirty) throw new Error("Live soak requires a clean runner checkout");
   const rpcUrl = cfg.rpc[String(HOME)] as string;
   const client = createPublicClient({ transport: http(rpcUrl) }) as PublicClient;
   if ((await client.getChainId()) !== HOME)
@@ -3633,6 +3771,8 @@ async function main(): Promise<void> {
     JSON.parse(readFileSync(resolve(REPO_ROOT, `deployments/${String(HOME)}.json`), "utf8")),
     HOME,
   );
+  if (deployment.gitCommit !== V4_BUILD)
+    throw new Error(`Deployment record must refer to the v4 build ${V4_BUILD}`);
   const keystoreAddress = (name: string): Address =>
     getAddress(
       cast([
@@ -3674,12 +3814,19 @@ async function main(): Promise<void> {
     ercRef,
     sdk,
     drillKeys: new Set(),
+    drillAttestations: new Set(prev?.drillAttestations ?? []),
     earlier: [],
     earlierSections: [],
     lastBlock: 0n,
     logChunk: LOG_CHUNK,
     writable: false,
   };
+  if (!DRY) {
+    for (const [name, signer] of Object.entries(cfg.signers ?? {})) {
+      if (getAddress(signer.oracle) !== ctx.oracle || signer.providerId !== 2)
+        throw new Error(`signer ${name} must serve provider 2 on ${ctx.oracle}`);
+    }
+  }
   current = ctx;
   log(
     `${DRY ? "DRY RUN (reads only): " : ""}Oracle ${ctx.oracle}, router ${ctx.router} on ${String(HOME)}; sections ${RAN.join(" ")}`,
@@ -3687,6 +3834,9 @@ async function main(): Promise<void> {
 
   // A partial rerun merges into outPath's results, which must come from the same setup.
   if (process.env.QUAL_SECTIONS && prev) {
+    requireSameServices(prev, serviceRefs(cfg));
+    if (prev.buildRef !== V4_BUILD)
+      throw new Error(`${outPath}: incompatible or absent v4 buildRef`);
     const mismatch =
       prev.xochiSdk?.commit !== sdk.commit
         ? `xochi-sdk ${String(prev.xochiSdk?.commit)}, not ${sdk.commit}`
@@ -3741,6 +3891,7 @@ async function main(): Promise<void> {
     if (DRY && !"SW".includes(letter)) continue;
     checkAbort();
     await fn(ctx);
+    checkAbort();
   }
 
   await prover?.destroy();
