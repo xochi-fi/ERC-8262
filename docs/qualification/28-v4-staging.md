@@ -98,9 +98,31 @@ assert(KEYSTORE && PASSWORD_FILE, "Export KEYSTORE and PASSWORD_FILE first");
 const chainId = Number(CHAIN_ID);
 const oracle = "0x8d4C0fE05503Fb2e693bC315fe617BB675A10557";
 const issuer = new URL(ISSUER).origin;
-const rpc = ["--rpc-url", RPC_URL];
+assert(RPC_URL, "Set RPC_URL");
 assert([11155111, 84532].includes(chainId) && issuer.startsWith("https://"));
-assert.equal(Number(cast(["chain-id", ...rpc])), chainId);
+
+// Keep RPC arguments and raw subprocess output out of error messages.
+function rpc(args, context, timeout = 30_000, missing) {
+  let run;
+  try {
+    run = spawnSync("cast", [...args, "--rpc-url", RPC_URL],
+      { encoding: "utf8", timeout, killSignal: "SIGKILL" });
+  } catch {
+    throw Error(`${context} could not start cast`);
+  }
+  if (run.error) throw Error(`${context} cast failed (${run.error.code})`);
+  if (run.status === 0) return run.stdout.trim();
+  const stderr = run.stderr.toLowerCase();
+  if (missing && stderr.includes(missing)) return null;
+  const reason = /\b429\b|rate limit/.test(stderr) ? "rate limited"
+    : /\b(401|403)\b/.test(stderr) ? "access denied"
+    : /timed? out|timeout/.test(stderr) ? "timeout"
+    : stderr.includes("execution reverted") ? "execution reverted"
+    : "check RPC connectivity";
+  throw Error(`${context} RPC failed (${run.signal ?? run.status}, ${reason})`);
+}
+
+assert(Number(rpc(["chain-id"], "chain-id")) === chainId, "Unexpected RPC chain");
 const health = await (await fetch(issuer + "/healthz")).json();
 assert(health.status === "ok" && Number(health.chainId) === chainId);
 assert.equal(Number(health.providerId), 1);
@@ -108,10 +130,11 @@ const signer = ["--keystore", KEYSTORE, "--password-file", PASSWORD_FILE];
 const holder = cast(["wallet", "address", ...signer]);
 const seen = new Set();
 for (const label of ["K0", "B setup", "K13"]) {
+  const issuedAt = Number(rpc(["block", "latest", "-f", "timestamp"], "latest block"));
+  assert(Number.isSafeInteger(issuedAt) && issuedAt > 0, "Invalid block timestamp");
   const request = signCredentialRequest({
-    issuer, chainId, oracle, holder,
+    issuer, chainId, oracle, holder, issuedAt,
     nonce: "0x" + randomBytes(32).toString("hex"),
-    issuedAt: Number(cast(["block", "latest", "-f", "timestamp", ...rpc])),
   }, signer);
   const response = await fetch(issuer + "/credentials", {
     method: "POST", headers: { "Content-Type": "application/json" },
@@ -132,23 +155,16 @@ for (const label of ["K0", "B setup", "K13"]) {
   for (;;) {
     const remaining = Math.ceil(deadline - performance.now());
     if (remaining <= 0) throw Error(`${context} still absent after 60s`);
-    const read = spawnSync("cast", ["call", oracle,
-      "getCredentialRoot(bytes32)(uint256,uint64,bool)", root, "--json", ...rpc],
-      { encoding: "utf8", timeout: remaining, killSignal: "SIGKILL" });
-    if (read.error) throw Error(`${context} cast failed (${read.error.code})`);
-    if (read.status !== 0) {
-      if (!read.stderr.toLowerCase().includes(missing)) {
-        // Avoid printing raw RPC errors, which may contain endpoint credentials.
-        const reason = read.stderr.match(/\b(?:[45]\d\d|timed? out|connection refused|execution reverted|rate limit|DNS)\b/i)
-          ?? read.stderr.match(/code\s*[:=]?\s*-?\d+/i);
-        throw Error(`${context} RPC failed (${read.signal ?? read.status}, ${reason?.[0] ?? "check RPC connectivity"})`);
-      }
+    const read = rpc(["call", oracle,
+      "getCredentialRoot(bytes32)(uint256,uint64,bool)", root, "--json"],
+      context, remaining, missing);
+    if (read === null) {
       await wait(Math.max(0, Math.min(2000, deadline - performance.now())));
       continue;
     }
     if (performance.now() >= deadline) throw Error(`${context} RPC exceeded 60s`);
     let info;
-    try { info = JSON.parse(read.stdout); }
+    try { info = JSON.parse(read); }
     catch { throw Error(`${context} invalid cast JSON`); }
     const [provider, registeredAt, revoked] = info;
     assert(Number(provider) === 1 && Number(registeredAt) > 0 && revoked === false);
@@ -160,6 +176,7 @@ for (const label of ["K0", "B setup", "K13"]) {
 
 For receipt evidence, filter the Oracle's `CredentialRootPublished` logs
 over the run's block range by indexed provider 1 and each printed root.
-Use `cast receipt <tx-hash> --rpc-url <rpc>` to check success, the Oracle
+Use the same helper, `rpc(["receipt", txHash, "--json"], "receipt")`,
+with each public transaction hash to check success, the Oracle
 destination and the sender against `getProviderPublisher(1)`. Match each
 event's registration time to the printed value. Stop after C on each chain.
