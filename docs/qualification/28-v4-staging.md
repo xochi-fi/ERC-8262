@@ -11,16 +11,24 @@ This covers typed issuance only. The proof, revocation and expiry cases in
 - Read-only `docker ps` checks confirmed the running provider issuers and
   signers on both chains were healthy on `e9602cab82b7-f32db9959cf5`.
   Both World ID issuers were healthy on `e9602cab82b7-34b98c9eef6e`.
-  The issuer SDK revision from the deployment pins and image tags was
-  `e9602cab82b7f6a6a1e0caab90feb121fc8cbe39`. All four staging
+  The deployment pins and tag prefixes identify the intended
+  [issuer SDK revision](https://github.com/xochi-fi/xochi-sdk/commit/e9602cab82b7f6a6a1e0caab90feb121fc8cbe39)
+  (`e9602cab82b7f6a6a1e0caab90feb121fc8cbe39`). The suffixes match
+  [provider](https://github.com/xochi-fi/ERC-8262/commit/f32db9959cf58b480c3f3920a42a966a7f211fea)
+  and [World ID](https://github.com/xochi-fi/ERC-8262/commit/34b98c9eef6e96e9e39a7b5a44117a90794a1711)
+  ERC-8262 source commits, respectively. **Provenance limit:** We observed
+  mutable tags and did not independently verify image digests. We found no
+  public build attestation or immutable deployment record tying the running
+  images to those commits. The [SDK CI build](https://github.com/xochi-fi/xochi-sdk/blob/e9602cab82b7f6a6a1e0caab90feb121fc8cbe39/.github/workflows/ci.yml#L163-L165)
+  tests a separate `xochi-issuer:ci` image.
+- All four staging
   `GET /healthz` checks returned OK for the expected chain and provider.
   Only provider 1 received credential requests.
 - A temporary Node runner used `scripts/lib/credential-request.ts` at
   ERC-8262 `028d13aec730766d91f5712d9d1785de0b8fa745` and the issuance
   sequence from `scripts/qualify-credential.ts`. We used `cast wallet new` to create
-  one fresh testnet holder for both chains
-  (`0xA9B20B7C0595ee1869B2689b0DA997A78138CD07`) and removed the encrypted
-  keystore after the run.
+  one fresh testnet holder for both chains and removed the encrypted keystore
+  after the run.
 - Per chain, `cast wallet sign --data` signed three EIP-712 requests with
   distinct nonces, the staging issuer origin, chain ID and v4 Oracle
   `0x8d4C0fE05503Fb2e693bC315fe617BB675A10557`. Each
@@ -41,3 +49,88 @@ This covers typed issuance only. The proof, revocation and expiry cases in
 | Base Sepolia | K0 (A) pass | `0x1dc6082455f0777cf6368fd794af24215cf8f2d8ff4191dac0d23045c7fd7cc7` | 1797468769 | [72734505](https://sepolia.basescan.org/tx/0xe93bedf7f34ec7e9193600f4772c54f26dcc781348cdea5441844b0b8aa2cc09) |
 | Base Sepolia | B setup | `0x1c48ff5a0457d76dfd1b23bc775d62776f55a9f299735ae39a5d795df7c10fef` | 1797468775 | [72734534](https://sepolia.basescan.org/tx/0x160e761039b288cb07f043df5969e753cb19edd74b5853864f54f35464041b89) |
 | Base Sepolia | K13 (C) pass | `0x2c5330242cda1cdffcdbf23ab21b30ba67e14a73423e50ba8c5d3e5710a2b6cd` | 1797468779 | [72734554](https://sepolia.basescan.org/tx/0x3ed7bb0eace81bd05c9e0b28c437b06be1be5232e00a9c6eb81260a0d07720e9) |
+
+## Reproduce K0 and K13 only
+
+This procedure publishes three new testnet roots per chain at the publisher's
+expense. Use an authorized staging issuer. The resulting roots and receipts
+will differ. The [historical full suite](28-v4.md) runs additional proof and
+revocation cases. Do not invoke `scripts/qualify-credential.ts` for this check.
+
+From the ERC-8262 checkout at `028d13aec730766d91f5712d9d1785de0b8fa745`,
+use Node 24, the locked `viem` dependency and Foundry `cast` on PATH. Create
+one fresh encrypted testnet keystore with `cast wallet new` outside the repo.
+Set `KEYSTORE` and `PASSWORD_FILE` to its local file and a restricted password
+file. Keep both out of logs and remove them after both runs.
+
+Save the following as `issue-only.mjs` in the checkout root. Run once per
+row with `CHAIN_ID=<id> RPC_URL=<rpc> ISSUER=<provider-1-staging-origin> node issue-only.mjs`,
+substituting the matching HTTPS issuer origin for each chain.
+
+| Network | CHAIN_ID | Example public RPC_URL |
+| --- | ---: | --- |
+| Ethereum Sepolia | 11155111 | `https://ethereum-sepolia-rpc.publicnode.com` |
+| Base Sepolia | 84532 | `https://sepolia.base.org` |
+
+```js
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { setTimeout as wait } from "node:timers/promises";
+import { cast } from "./scripts/lib/cast.ts";
+import { signCredentialRequest } from "./scripts/lib/credential-request.ts";
+
+const { CHAIN_ID, RPC_URL, ISSUER, KEYSTORE, PASSWORD_FILE } = process.env;
+const chainId = Number(CHAIN_ID);
+const oracle = "0x8d4C0fE05503Fb2e693bC315fe617BB675A10557";
+const issuer = new URL(ISSUER).origin;
+const rpc = ["--rpc-url", RPC_URL];
+assert([11155111, 84532].includes(chainId) && issuer.startsWith("https://"));
+assert.equal(Number(cast(["chain-id", ...rpc])), chainId);
+const health = await (await fetch(issuer + "/healthz")).json();
+assert(health.status === "ok" && Number(health.chainId) === chainId);
+assert.equal(Number(health.providerId), 1);
+const signer = ["--keystore", KEYSTORE, "--password-file", PASSWORD_FILE];
+const holder = cast(["wallet", "address", ...signer]);
+const seen = new Set();
+for (const label of ["K0", "B setup", "K13"]) {
+  const request = signCredentialRequest({
+    issuer, chainId, oracle, holder,
+    nonce: "0x" + randomBytes(32).toString("hex"),
+    issuedAt: Number(cast(["block", "latest", "-f", "timestamp", ...rpc])),
+  }, signer);
+  const response = await fetch(issuer + "/credentials", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request), redirect: "error",
+  });
+  assert.equal(response.status, 200);
+  const c = await response.json();
+  assert(c.submitter.toLowerCase() === holder.toLowerCase());
+  assert(Number(c.providerId) === 1 && c.credentialType === 1);
+  const root = c.credentialRoot;
+  const word = /^0x[0-9a-f]{64}$/;
+  assert(word.test(root) && !seen.has(root));
+  assert(c.merklePath.length && c.merklePath.every(x => word.test(x)));
+  seen.add(root);
+  for (let attempt = 0; ; attempt++) {
+    let info;
+    try {
+      info = JSON.parse(cast(["call", oracle,
+        "getCredentialRoot(bytes32)(uint256,uint64,bool)", root, "--json", ...rpc]));
+    } catch {
+      if (attempt >= 30) throw Error("Root read failed after 60 seconds");
+      await wait(2000);
+      continue;
+    }
+    const [provider, registeredAt, revoked] = info;
+    assert(Number(provider) === 1 && Number(registeredAt) > 0 && revoked === false);
+    console.log(chainId, label, root, registeredAt);
+    break;
+  }
+}
+```
+
+For receipt evidence, filter the Oracle's `CredentialRootPublished` logs
+over the run's block range by indexed provider 1 and each printed root.
+Use `cast receipt <tx-hash> --rpc-url <rpc>` to check success, the Oracle
+destination and the sender against `getProviderPublisher(1)`. Match each
+event's registration time to the printed value. Stop after C on each chain.
