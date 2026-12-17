@@ -1,0 +1,113 @@
+name: Explorer verification
+
+# Every contract in a committed address file (deployments/<chainId>.json) must be
+# source-verified as that contract on Sourcify and Blockscout (exact / full match).
+# `plan` decides whether a PR touches an address file or the checker; `Explorer
+# verification` runs on every PR whatever the paths, so it can be a required check.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "17 6 * * 1" # weekly: explorers can drop or downgrade a match after merge
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.plan.outputs.run }}
+      chains: ${{ steps.plan.outputs.chains }}
+      foundry: ${{ steps.plan.outputs.foundry }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          chains="$(find deployments -maxdepth 1 -name '[0-9]*.json' -printf '%f\n' \
+            | sed 's/\.json$//' | sort -n | jq -R 'tonumber' | jq -sc .)"
+          # .tool-versions is the one Foundry pin; ci.yml checks FOUNDRY_VERSION against it.
+          foundry="v$(awk '$1 == "foundry" {print $2}' .tool-versions)"
+          [[ "$foundry" != "v" ]]
+          run=true
+          if [[ "$EVENT" == "pull_request" ]]; then
+            pattern='^(deployments/[0-9]+\.json|scripts/(test-)?verify-deployment\.(py|sh)|\.github/workflows/explorer-verification\.yml)$'
+            if ! git diff --name-only "$BASE" "$HEAD" | grep -qE "$pattern"; then
+              run=false
+            fi
+          fi
+          printf 'chains=%s\nrun=%s\nfoundry=%s\n' "$chains" "$run" "$foundry" | tee -a "$GITHUB_OUTPUT"
+
+  check:
+    name: Check (${{ matrix.chain }})
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        chain: ${{ fromJSON(needs.plan.outputs.chains) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the build check reads build-manifest.json at the file's gitCommit
+
+      - name: Install Foundry (local build of gitCommit for the mask positions)
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: ${{ needs.plan.outputs.foundry }}
+
+      - name: Check Sourcify + Blockscout
+        run: python3 scripts/verify-deployment.py ${{ matrix.chain }} --check-only
+
+  test:
+    name: Checker rejects wrong address files
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30 # one gitCommit build, then ~12 paced explorer runs (10 min seen)
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Foundry (local build of gitCommit for the mask positions)
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: ${{ needs.plan.outputs.foundry }}
+
+      - name: Tampered copies of a real address file
+        run: scripts/test-verify-deployment.sh
+
+  gate:
+    name: Explorer verification
+    needs: [plan, check, test]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require plan, check and test to pass or be skipped
+        env:
+          PLAN: ${{ needs.plan.result }}
+          CHECK: ${{ needs.check.result }}
+          TEST: ${{ needs.test.result }}
+        run: |
+          set -euo pipefail
+          printf 'plan=%s check=%s test=%s\n' "$PLAN" "$CHECK" "$TEST"
+          [[ "$PLAN" == "success" ]]
+          [[ "$CHECK" == "success" || "$CHECK" == "skipped" ]]
+          [[ "$TEST" == "success" || "$TEST" == "skipped" ]]

@@ -3,8 +3,9 @@
 
 For each contract Deploy.s.sol deploys it records the compiler settings it was
 built with (solc, EVM version, optimizer, runs, viaIR), the runtime bytecode size
-and keccak256, and, for the generated verifiers, VK_HASH and the external libraries
-they link (deployed as separate contracts). A linking contract's keccak is taken with
+and keccak256, for the generated verifiers VK_HASH, and the external libraries each
+contract links (the verifiers' RelationsLib and ZKTranscriptLib, the Oracle's
+OracleValidation; deployed as separate contracts). A linking contract's keccak is taken with
 each library placeholder zeroed, so it does not depend on where the libraries land.
 It also records the toolchain pins from .tool-versions and package.json. The commit is not recorded:
 the manifest is committed with the tree it describes, so the commit that adds it

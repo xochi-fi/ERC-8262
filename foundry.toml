@@ -17,6 +17,12 @@ script = "script"
 out = "out"
 libs = ["lib"]
 
+# Forge scripts deploy linked libraries (the verifiers' RelationsLib / ZKTranscriptLib and
+# the Oracle's OracleValidation) through the deterministic CREATE2 deployer under this salt,
+# independent of `deploySalt`: identical library bytecode lands at one address per chain and
+# is reused across deployments. Pinned to Foundry's default (zero), which v2-v4 used.
+create2_library_salt = "0x0000000000000000000000000000000000000000000000000000000000000000"
+
 ffi = true
 fs_permissions = [
     { access = "read", path = "./circuits/target" },

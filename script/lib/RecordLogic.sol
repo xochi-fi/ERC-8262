@@ -6,6 +6,7 @@ import {DeployLogic} from "./DeployLogic.sol";
 import {ERC8262Verifier} from "../../src/ERC8262Verifier.sol";
 import {ERC8262Oracle} from "../../src/ERC8262Oracle.sol";
 import {SettlementRegistry} from "../../src/SettlementRegistry.sol";
+import {OracleValidation} from "../../src/libraries/OracleValidation.sol";
 
 /// @title RecordLogic -- write the address file from verified on-chain state
 /// @notice Deploy and Bootstrap run their logic during forge's local simulation, before
@@ -21,13 +22,18 @@ abstract contract RecordLogic is DeployLogic {
         return vm.computeCreate2Address(salt, keccak256(initCode), CREATE2_FACTORY);
     }
 
-    /// @dev Expected addresses for `cfg` + `roles`; reverts unless each has code.
-    function _locate(ChainConfig memory cfg, Roles memory roles) internal view returns (Deployment memory d) {
+    /// @dev Expected addresses for `cfg` + `roles`; reverts unless each has code. `onChain`
+    ///      (RecordDeployment) reads the linked library's code from the RPC, not the simulation.
+    function _locate(ChainConfig memory cfg, Roles memory roles, bool onChain) internal returns (Deployment memory d) {
         bytes32 salt = cfg.deploySalt;
         d.verifier = ERC8262Verifier(
             _create2(salt, abi.encodePacked(type(ERC8262Verifier).creationCode, abi.encode(roles.deployer)))
         );
         _requireCode(address(d.verifier), "ERC8262Verifier");
+        // `type(ERC8262Oracle).creationCode` is linked to the `OracleValidation` address this
+        // run resolves (forge's CREATE2 library deployment, `create2_library_salt` in
+        // foundry.toml), so code at the predicted Oracle address also pins the library the
+        // deployed Oracle calls.
         d.oracle = ERC8262Oracle(
             _create2(
                 keccak256(abi.encodePacked(salt, "oracle")),
@@ -38,6 +44,7 @@ abstract contract RecordLogic is DeployLogic {
             )
         );
         _requireCode(address(d.oracle), "ERC8262Oracle");
+        _requireLibraryCode(address(OracleValidation), "OracleValidation", onChain);
         address registry = _create2(
             keccak256(abi.encodePacked(salt, "settlement-registry")),
             abi.encodePacked(type(SettlementRegistry).creationCode, abi.encode(address(d.oracle)))
@@ -60,6 +67,22 @@ abstract contract RecordLogic is DeployLogic {
             require(d.timelock != roles.deployer, "useTimelock set but no timelock handoff on-chain");
             _requireCode(d.timelock, "Timelock");
         }
+    }
+
+    /// @dev Forge CREATE2-deploys any missing linked library into a script's simulated state
+    ///      before `run()`, so `a.code` there is never empty. With `onChain`, require the chain's
+    ///      own code at `a` (over the fork's RPC) to equal what this build links.
+    function _requireLibraryCode(address a, string memory what, bool onChain) internal {
+        _requireCode(a, what);
+        if (!onChain) return;
+        bytes memory live = _chainCode(a);
+        require(live.length > 0, string.concat(what, " has no code on chain (only in the simulation): not deployed"));
+        require(keccak256(live) == keccak256(a.code), string.concat(what, " code on chain differs from this build"));
+    }
+
+    /// @dev `eth_getCode(a, "latest")` from the RPC the script forks. Virtual for the test harness.
+    function _chainCode(address a) internal virtual returns (bytes memory) {
+        return vm.rpc("eth_getCode", string.concat("[\"", vm.toString(a), "\",\"latest\"]"));
     }
 
     function _requireCode(address a, string memory what) internal view {

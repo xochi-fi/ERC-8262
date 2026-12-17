@@ -4,8 +4,9 @@
 The contract list is derived: every `new Name(...)` in script/ whose Name a src/ file
 defines, plus the libraries each one links. Fails (exit 1) when:
 - any deployable contract's runtime bytecode in `out/` is over 24,576 B (EIP-170),
-  including the external libraries each generated verifier links (RelationsLib,
-  ZKTranscriptLib; forge deploys them as separate contracts), or
+  including the external libraries each one links (the generated verifiers'
+  RelationsLib and ZKTranscriptLib, the Oracle's OracleValidation; forge deploys
+  them as separate contracts), or
 - a generated verifier in `src/generated/` does not carry the Yul pairing rewrite
   from `scripts/patch-pairing-yul.sh` (the bb template moved and the patch stopped
   matching, or a verifier was copied in unpatched).

@@ -11,6 +11,7 @@ import {PublishLogic} from "../script/lib/PublishLogic.sol";
 import {ProviderSetLogic} from "../script/lib/ProviderSetLogic.sol";
 import {ERC8262Verifier} from "../src/ERC8262Verifier.sol";
 import {ERC8262Oracle} from "../src/ERC8262Oracle.sol";
+import {OracleValidation} from "../src/libraries/OracleValidation.sol";
 import {Timelock} from "../src/Timelock.sol";
 import {ProofTypes} from "../src/libraries/ProofTypes.sol";
 
@@ -55,11 +56,11 @@ contract ScriptHarness is RecordLogic, BootstrapLogic, PublishLogic, ProviderSet
         return _deploy(cfg, _loadRoles());
     }
 
-    function locateWithRegistryFlag(bool registry, bytes32 salt) external view returns (Deployment memory) {
+    function locateWithRegistryFlag(bool registry, bytes32 salt) external returns (Deployment memory) {
         ChainConfig memory cfg = _loadChainConfig();
         cfg.deploySettlementRegistry = registry;
         cfg.deploySalt = salt;
-        return _locate(cfg, _loadRoles());
+        return _locate(cfg, _loadRoles(), false);
     }
 
     function parseChainConfig(string memory json) external view returns (ChainConfig memory) {
@@ -76,14 +77,34 @@ contract ScriptHarness is RecordLogic, BootstrapLogic, PublishLogic, ProviderSet
         _bootstrap(oracle, cfg, _loadRoles(), _loadProviders(cfg), true);
     }
 
+    function bootstrapWithThresholds(ERC8262Oracle oracle, uint256[] memory thresholds) external {
+        ChainConfig memory cfg = _loadChainConfig();
+        cfg.reportingThresholds = thresholds;
+        _bootstrap(oracle, cfg, _loadRoles(), _loadProviders(cfg), false);
+    }
+
     function bootstrapWith(ERC8262Oracle oracle, ProviderKeys[] memory p) external {
         _bootstrap(oracle, _loadChainConfig(), _loadRoles(), p, false);
     }
 
-    function locate(bytes32 salt) external view returns (Deployment memory) {
+    function locate(bytes32 salt) external returns (Deployment memory) {
         ChainConfig memory cfg = _loadChainConfig();
         cfg.deploySalt = salt;
-        return _locate(cfg, _loadRoles());
+        return _locate(cfg, _loadRoles(), false);
+    }
+
+    /// @dev Stand-in for the RPC's `eth_getCode` in `_locate(.., onChain = true)`.
+    bytes internal chainCode;
+
+    function locateOnChain(bytes32 salt, bytes memory code) external returns (Deployment memory) {
+        chainCode = code;
+        ChainConfig memory cfg = _loadChainConfig();
+        cfg.deploySalt = salt;
+        return _locate(cfg, _loadRoles(), true);
+    }
+
+    function _chainCode(address) internal view override returns (bytes memory) {
+        return chainCode;
     }
 
     function registeredProviders(ERC8262Oracle oracle) external view returns (ProviderKeys[] memory) {
@@ -378,9 +399,33 @@ contract DeployScriptsTest is DeployScriptsBase {
         vm.prank(registrar);
         d.oracle.revokeReportingThreshold(bytes32(uint256(10000)));
 
-        vm.expectRevert(bytes("reporting threshold is not registered (revoked?); not restoring"));
+        vm.expectRevert(bytes("jurisdiction 0 threshold differs from config (revoked or rotated); not restoring"));
         h.bootstrap(d.oracle);
         assertFalse(d.oracle.isValidReportingThreshold(bytes32(uint256(10000))));
+    }
+
+    /// @dev Governance moved jurisdiction 0 to another value: Bootstrap must not move it back.
+    function test_bootstrap_rerunDoesNotUndoThresholdRotation() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        h.bootstrap(d.oracle);
+        vm.prank(registrar);
+        d.oracle.registerReportingThreshold(0, bytes32(uint256(20000)));
+
+        vm.expectRevert(bytes("jurisdiction 0 threshold differs from config (revoked or rotated); not restoring"));
+        h.bootstrap(d.oracle);
+        assertEq(d.oracle.jurisdictionReportingThreshold(0), bytes32(uint256(20000)));
+    }
+
+    /// @dev A 0 entry leaves that jurisdiction unset, so UK (2) can be configured alone.
+    function test_bootstrap_zeroThresholdSkipsJurisdiction() public {
+        DeployLogic.Deployment memory d = _deploy(BASE_SEPOLIA, false);
+        uint256[] memory thresholds = new uint256[](3);
+        thresholds[2] = 15000;
+        h.bootstrapWithThresholds(d.oracle, thresholds);
+        assertEq(d.oracle.jurisdictionReportingThreshold(0), bytes32(0));
+        assertEq(d.oracle.jurisdictionReportingThreshold(1), bytes32(0));
+        assertEq(d.oracle.jurisdictionReportingThreshold(2), bytes32(uint256(15000)));
+        assertFalse(d.oracle.isValidReportingThreshold(bytes32(0)));
     }
 
     /// @dev The dev credential signer rotated to the HSM key must stay rotated.
@@ -467,6 +512,22 @@ contract DeployScriptsTest is DeployScriptsBase {
         }
     }
 
+    /// @dev #76 review MEDIUM: forge deploys a missing linked library into the simulation, so
+    ///      RecordDeployment must read the library's code from the chain. Empty or different
+    ///      code there is refused; the code this build links is accepted.
+    function test_record_requiresOracleValidationOnChain() public {
+        _deploy(BASE_SEPOLIA, false);
+        address lib = address(OracleValidation);
+
+        vm.expectRevert(bytes("OracleValidation has no code on chain (only in the simulation): not deployed"));
+        h.locateOnChain(bytes32("test-salt"), "");
+        vm.expectRevert(bytes("OracleValidation code on chain differs from this build"));
+        h.locateOnChain(bytes32("test-salt"), hex"00");
+
+        DeployLogic.Deployment memory located = h.locateOnChain(bytes32("test-salt"), lib.code);
+        assertGt(address(located.oracle).code.length, 0);
+    }
+
     // ---- deploySettlementRegistry ----
 
     function test_deploy_skipsSettlementRegistryWhenOff() public {
@@ -500,6 +561,24 @@ contract DeployScriptsTest is DeployScriptsBase {
         vm.expectRevert(bytes("deploySettlementRegistry: test chains only until the registry is audited"));
         h.parseChainConfig(json);
         assertFalse(h.parseChainConfig(vm.replace(json, REGISTRY_ON, "")).deploySettlementRegistry);
+    }
+
+    function test_config_rejectsThresholdAboveCircuitMax() public {
+        vm.chainId(BASE_SEPOLIA);
+        string memory json = vm.replace(
+            _baseSepoliaJson(), "\"reportingThresholds\": [10000]", "\"reportingThresholds\": [204962515653461696]"
+        );
+        vm.expectRevert(bytes("reportingThresholds: above the pattern circuit's MAX_REPORTING_THRESHOLD"));
+        h.parseChainConfig(json);
+    }
+
+    function test_config_rejectsMoreThanFiveThresholds() public {
+        vm.chainId(BASE_SEPOLIA);
+        string memory json = vm.replace(
+            _baseSepoliaJson(), "\"reportingThresholds\": [10000]", "\"reportingThresholds\": [1, 1, 1, 1, 1, 1]"
+        );
+        vm.expectRevert(bytes("reportingThresholds: at most 5 jurisdictions (0-4)"));
+        h.parseChainConfig(json);
     }
 
     function test_config_rejectsUnknownKey() public {

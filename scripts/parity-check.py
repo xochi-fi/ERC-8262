@@ -116,6 +116,34 @@ def find_verifier_constants(src_dir: Path) -> dict[str, tuple[int, int | None]]:
     return out
 
 
+def check_pattern_max_threshold(root: Path, circuits_dir: Path) -> bool:
+    """XIP-1 O3: the registry and deploy config must cap a jurisdiction's reporting
+    threshold at the pattern circuit's MAX_REPORTING_THRESHOLD. Returns True on drift."""
+    main_nr = circuits_dir / "pattern" / "src" / "main.nr"
+    if not main_nr.is_file():
+        print("[parity-check] DRIFT: circuits/pattern/src/main.nr not found")
+        return True
+    m = re.search(r"global MAX_REPORTING_THRESHOLD: u64 = (\d+);", main_nr.read_text())
+    if not m:
+        print("[parity-check] DRIFT: MAX_REPORTING_THRESHOLD not found in pattern/src/main.nr")
+        return True
+    circuit = int(m.group(1))
+    drift = False
+    for rel in ("src/SettlementRegistry.sol", "script/lib/DeploymentConfig.sol"):
+        path = root / rel
+        if not path.is_file():
+            print(f"[parity-check] DRIFT: {rel} not found")
+            drift = True
+            continue
+        found = re.search(r"PATTERN_MAX_REPORTING_THRESHOLD = (\d+);", path.read_text())
+        if not found or int(found.group(1)) != circuit:
+            print(f"[parity-check] DRIFT: {rel} PATTERN_MAX_REPORTING_THRESHOLD != circuit {circuit}")
+            drift = True
+    if not drift:
+        print(f"[parity-check] PATTERN_MAX_REPORTING_THRESHOLD = {circuit} (circuit, registry, deploy config)")
+    return drift
+
+
 def main() -> int:
     root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
     circuits_dir = root / "circuits"
@@ -191,6 +219,8 @@ def main() -> int:
     print("  ".join("-" * w for w in widths))
     for row in rows:
         print(fmt.format(*row))
+
+    drift |= check_pattern_max_threshold(root, circuits_dir)
 
     if drift:
         print("\n[parity-check] DRIFT detected -- review the rows flagged above")

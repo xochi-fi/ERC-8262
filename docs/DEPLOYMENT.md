@@ -14,9 +14,10 @@ so `deployments/<chainId>.json` is the only official address list.
 | ------------------------------------- | ---------------------- | -------------------------------------------------------------------------------------- |
 | `script/Deploy.s.sol`                 | `DEPLOYER_ADDRESS`     | Router, Oracle, SettlementRegistry (if `deploySettlementRegistry`), 9 verifiers; grants roles; optional timelock. Refuses a dirty working tree |
 | `script/RecordDeployment.s.sol`       | nothing (reads chain)  | Writes `deployments/<chainId>.json` from verified on-chain state: code at every CREATE2 address, wiring re-checked, providers only when all are registered |
-| `script/Bootstrap.s.sol`              | `REGISTRAR_ADDRESS`    | Per provider: publisher, credential signer, signer pubkey hash; reporting thresholds; optional merkle roots. Writes only to a fresh Oracle |
+| `script/Bootstrap.s.sol`              | `REGISTRAR_ADDRESS`    | Per provider: publisher, credential signer, signer pubkey hash; reporting thresholds (`reportingThresholds[j]` for jurisdiction j, 0 skips it; needs an Oracle with `jurisdictionReportingThreshold`, so not the v4 testnet Oracle); optional merkle roots. Writes only to a fresh Oracle |
 | `script/PublishCredentialRoot.s.sol`  | provider publisher     | Publishes one credential root with a signature from the provider's credential signer  |
 | `script/DryRun.s.sol`                 | nothing (simulation)   | Deploy, Bootstrap and a dev-signed root in one run against a fork; writes a preview to `deployments/dry-run/`; refuses `--broadcast` |
+| `scripts/verify-deployment.py`        | nothing (explorers)    | Source-verifies an address file on explorers |
 
 ## Role holders
 
@@ -100,14 +101,15 @@ hashes in the table above. The Oracle enforces the policy at submission
 
 Self-attested: 0x01-0x03; credential-attested: 0x04; provider-attested:
 0x07-0x09. 0x04-0x06 also need a registered root (0x05: none; 0x06: the demo
-root `0x0d1b...4192` on v2/84532 and on v4 on both chains).
+root `0x0d1b...4192` on v2/84532, and on v4 on both chains the OFAC SDN root
+`0x121f...c72c`).
 UAE stays compiled in; Xochi's launch scope is EU, UK, US and Singapore. v4
 enforces the same policy (the same `JurisdictionConfig`) with the same keys and
-provider sets, plus provider 4 (0x04 only), and 0x06 is live on v4 against a
-made-up demo list (`config/sanctions-demo-testnet.json`), not a real sanctions
-list. Pending registration ([v4: OFAC sanctions root](#v4-ofac-sanctions-root)),
-0x06 on v4 will show only that the submitter is not one of the EVM-format
-addresses on OFAC's SDN list at the operator's last refresh. It will not cover
+provider sets, plus provider 4 (0x04 only). Since 2026-12-08 0x06 on v4 is
+live against the OFAC SDN root ([v4: OFAC sanctions root](#v4-ofac-sanctions-root));
+the made-up demo root (`config/sanctions-demo-testnet.json`) is revoked there.
+0x06 on v4 shows only that the submitter is not one of the EVM-format
+addresses on OFAC's SDN list at the operator's last refresh. It does not cover
 TRON or other non-EVM addresses, counterparties, funds received or non-OFAC
 lists, and its root is trusted on publish: the testnet operator (REGISTRAR)
 registers it and the Oracle cannot check it against OFAC. This section moves to
@@ -231,6 +233,21 @@ first (`set -a; source .env; set +a`).
    ```bash
    forge script script/RecordDeployment.s.sol --rpc-url <rpc>
    ```
+
+   Then verify the source on Sourcify and Blockscout, where wallets (Ambire, for
+   one) read it; `--verify` above covers only Etherscan / Basescan. From main:
+
+   ```bash
+   make verify-deployment CHAIN=<chainId> DEPLOY_ROOT=<checkout of the deployed commit>
+   ```
+
+   It proves the build is the deployed code, submits only what does not match
+   yet, and fails until every contract and library is verified as itself, wired
+   and owned as the address file says (`eth_call`), and built as
+   `build-manifest.json` records at `gitCommit`. A `Timelock` of zero is caught
+   hiding only a Timelock built at `gitCommit`, not one from another build. Re-run
+   it until it passes. CI's `Explorer verification` re-checks every address file
+   on each PR that changes one, and weekly.
 
    Provider 4 is recorded in this document, not in the address file.
 
@@ -512,6 +529,22 @@ Bump `deploySalt` in both configs, re-run 1-5, and bump consumers to the new
 router's bytecode is unchanged, so under the old salt its CREATE2 address is
 already taken.
 
+The Oracle links the external library `OracleValidation` (its per-proof-type input
+validators), as each generated verifier links `RelationsLib` and `ZKTranscriptLib`.
+Deploy needs no extra step: forge deploys every linked library through the
+deterministic CREATE2 deployer under `create2_library_salt` (pinned to zero in
+`foundry.toml`, independent of `deploySalt`) unless code is already at that
+address, and links the Oracle's initcode to it. The library address therefore
+depends only on its bytecode (its sources are the library, `IERC8262OracleErrors`,
+`ProofTypes` and `JurisdictionConfig`, not the Oracle), and the Oracle's CREATE2
+address covers it. `Deploy` logs the library address. Inside any script's
+simulation forge deploys a missing library first, so a local code check there is
+always true; `RecordDeployment` therefore reads the library's code from the RPC
+(`eth_getCode`) and requires it to equal this build's, as well as code at the
+Oracle's predicted address (whose initcode embeds the library address). The
+address file does not list libraries. Verify the library's source like the
+verifier libraries.
+
 ### A public-input layout change requires a full redeploy
 
 `ProofTypes.expectedPublicInputCount` is an `internal` library function inlined
@@ -531,7 +564,10 @@ answer the probes exactly as a bb-generated verifier does.
 
 A regenerated verifier with a different count (for example RISK_SCORE 8 -> 9
 and PATTERN 7 -> 8 in ERC-8262#33) needs a new Oracle, Verifier router and
-SettlementRegistry (if deployed). The old Oracle's attestations, ratchets and registries do
+SettlementRegistry (if deployed). A SettlementRegistry also needs an Oracle and router
+from the same commit: its constructor reads both `resumeCount`s, the Oracle's
+`invalidationCount` and the router's `revocationCount`, and reverts against an older pair
+(such as v4's). The old Oracle's attestations, ratchets and registries do
 not carry over: re-run `Bootstrap.s.sol`, point consumers at the new addresses,
 and have subjects re-attest. The SDK version that proves the new layout ships in
 lockstep (`@xochi/sdk` `PUBLIC_INPUT_COUNTS`).
@@ -572,8 +608,8 @@ superseded before it was recorded on main and stays deployed, unused.
 Main may differ from v4. Run v4 scripts (`RecordDeployment`, `Bootstrap`,
 `RegisterProviderSets`, `PublishCredentialRoot`, `CheckVerifierArity`) from a
 checkout of `9e62ca8` (tag `audit-candidate-1`), and build v4 images and run v4
-qualification with xochi-sdk `152b2dd` (`QUAL_XOCHI_SDK_COMMIT`), not main's
-`.xochi-sdk-ref`
+qualification with xochi-sdk `e9602cab` (`QUAL_XOCHI_SDK_COMMIT`; `152b2dd`
+before 2026-12-14), not a later main `.xochi-sdk-ref`
 ([freeze-plan](audit/freeze-plan.md#testnet-v4-after-the-lift)).
 
 | Chain | Deploy blocks | Bootstrap blocks |
@@ -646,6 +682,11 @@ contracts were verified!" while skipping the router, and a direct
 and [Etherscan](https://sepolia.etherscan.io/address/0x8d4C0fE05503Fb2e693bC315fe617BB675A10557#code)
 for the Oracle.
 
+Sourcify and Blockscout (2026-12-13, `scripts/verify-deployment.py` from a
+checkout of `9e62ca8` with main's address files): all 30 on each chain are exact
+matches on Sourcify and fully verified on Blockscout, where before most had only
+partial or foreign matches. `make check-verified` re-checks them.
+
 Qualification on v4, both chains: 0x04 18/18 each
 ([`qualification/28-v4.md`](qualification/28-v4.md)), 0x07 and 2-of-3 0x09
 66/66 each ([`qualification/29-v4.md`](qualification/29-v4.md)).
@@ -707,14 +748,19 @@ live roots; an unrevoked root otherwise stays provable for its 48 h TTL.
 
 #### v4: OFAC sanctions root
 
-Pending: not registered. Until the first rotation below, 0x06 on v4 accepts only
-the demo root `0x0d1b...4192`.
+Registered 2026-12-08 on both chains, refreshed from OFAC's 2026-12-10
+publication on 2026-12-14, and refreshed again from the 2026-12-15 publication
+on 2026-12-16. The address set and root did not change, so every refresh
+rotation sent no transaction. It remains the only live 0x06 root; the demo
+root `0x0d1b...4192` is revoked. Transactions, explicit no-sends, frozen heads
+and checks are in
+[`sanctions-registrations.json`](../deployments/config/sanctions-registrations.json).
 
-[`deployments/config/sanctions-ofac-sdn-2026-12-08-cd4d46bc.json`](../deployments/config/sanctions-ofac-sdn-2026-12-08-cd4d46bc.json)
+[`deployments/config/sanctions-ofac-sdn-2026-12-15-ad1b13b6.json`](../deployments/config/sanctions-ofac-sdn-2026-12-15-ad1b13b6.json)
 holds 127 addresses: the 137 SDN entries whose idNumber is an EVM `0x` address,
 under any "Digital Currency Address" tag (ETH 124, USDT 8, USDC 2, ETC, ARB and
 BSC 1 each), checksummed, deduplicated and sorted. Source: `sdn.xml` published
-2026-12-08, sha256 `cd4d46bc...5ac3c8` (ETag and S3 object in the file). The
+2026-12-15, sha256 `ad1b13b6...42b5` (ETag and S3 object in the file). The
 other 945 digital currency entries (Bitcoin, TRON, Monero, ...) are out, TRON
 addresses included even where their 20-byte body is the same key's EVM address:
 OFAC lists those for TRON, and lists the `0x` form itself where it means it (one
@@ -756,6 +802,38 @@ nothing) refuses unless the list's root is the only live root. It then calls
 `invalidateAttestation` on every live 0x06 attestation, in jurisdictions 0-4, of
 each address the list adds to the one rotated out before it (from the
 registrations log; the demo list the first time). It is idempotent.
+
+The 2026-12-14 refresh rebuilt the root from a fresh canonical Treasury
+download and matched its sidecar and archived source at sha256
+`741826d2ddc3ec608c71eaa76b39031020dfd82808036b88aaff607ade464682`.
+The lowercase address-set difference from the 2026-12-08 OFAC list was empty,
+so jurisdictions 0 through 4 had no affected subject to scan and GUARDIAN sent
+no invalidation transaction on either chain. REGISTRAR and GUARDIAN roles and
+fresh root reads passed at frozen heads Base Sepolia 71802122 and Sepolia
+12338373; the OFAC root read live and the demo root read revoked on both.
+
+Fail-closed note: for an unchanged root, `invalidate`'s previous-list lookup
+excludes the prior same-root registration and falls back to the demo list. On
+Base Sepolia the operator stopped PID 14198 before any broadcast when that
+fallback began scanning the wrong set; no `AttestationInvalidated` event was
+present in blocks 71799650 through 71801650, or in the final 2,000-block read
+through frozen head 71802122. The Sepolia invalidation script was not run after
+the fallback was identified, and its final 2,000-block event read was also
+empty. Until the helper is fixed separately, unchanged-root refreshes must
+derive the lowercase difference explicitly and must not scan the demo fallback.
+
+The 2026-12-16 refresh followed that fail-closed rule. Config PR
+[#91](https://github.com/xochi-fi/ERC-8262/pull/91) merged as
+`be0e1fd042b95b16259c1cd5e27c2dbbbedf072b` after 11 successful checks, two
+expected skips and an independent 100/100 PASS review. The published file
+matched byte for byte, rebuilt to the existing root, and had zero lowercase
+address additions or removals versus the 2026-12-10 list. Fresh reads at Base
+Sepolia block 72549192 and Sepolia block 12350075 found the OFAC root live, the
+demo root revoked, and both REGISTRAR and GUARDIAN roles present. Scans from the
+prior frozen heads found no root registration, root revocation or attestation
+invalidation event. The rotation was therefore a no-op on both chains, and the
+empty affected set meant GUARDIAN had no subject to scan; neither role sent a
+transaction and the invalidation helper was not invoked.
 
 Both need Node 23.6+, `jq` and `cast`, the keystores in `REGISTRAR_KEYSTORE` /
 `REGISTRAR_PASSWORD_FILE` and `GUARDIAN_KEYSTORE` / `GUARDIAN_PASSWORD_FILE`, and

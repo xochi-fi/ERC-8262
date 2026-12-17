@@ -4,6 +4,7 @@ pragma solidity ^0.8.28;
 import {console} from "forge-std/Script.sol";
 import {DeploymentConfig} from "./DeploymentConfig.sol";
 import {ERC8262Oracle} from "../../src/ERC8262Oracle.sol";
+import {IERC8262OracleErrors} from "../../src/interfaces/IERC8262OracleErrors.sol";
 import {EIP712CredentialRoot} from "../../src/libraries/EIP712CredentialRoot.sol";
 
 /// @title PublishLogic -- publish a credential root through the provider signer interface
@@ -108,7 +109,7 @@ abstract contract PublishLogic is DeploymentConfig {
         vm.stopBroadcast();
 
         require(oracle.isValidCredentialRoot(pub.root), "post-publish: root not valid");
-        ERC8262Oracle.CredentialRootInfo memory info = oracle.getCredentialRoot(pub.root);
+        IERC8262OracleErrors.CredentialRootInfo memory info = oracle.getCredentialRoot(pub.root);
         require(info.providerId == pub.providerId, "post-publish: provider mismatch");
         console.log("Credential root published and valid.");
     }

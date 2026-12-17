@@ -36,7 +36,7 @@ contract DryRun is RecordLogic, BootstrapLogic, PublishLogic {
         _publishDevRoot(d.oracle, providers[0].id);
 
         // Preview of the address file; the real one comes from RecordDeployment.s.sol.
-        Deployment memory located = _locate(cfg, roles);
+        Deployment memory located = _locate(cfg, roles, false);
         require(address(located.oracle) == address(d.oracle), "CREATE2 prediction differs from the simulated deploy");
         _writeAddressFile(
             string.concat("deployments/dry-run/", vm.toString(cfg.chainId), ".json"),

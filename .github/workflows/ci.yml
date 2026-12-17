@@ -29,6 +29,11 @@ jobs:
         with:
           version: ${{ env.FOUNDRY_VERSION }}
 
+      - name: FOUNDRY_VERSION matches .tool-versions (the pin explorer-verification.yml reads)
+        run: |
+          pinned="v$(awk '$1 == "foundry" {print $2}' .tool-versions)"
+          [[ "$pinned" == "$FOUNDRY_VERSION" ]] || { printf 'FOUNDRY_VERSION %s != .tool-versions %s\n' "$FOUNDRY_VERSION" "$pinned"; exit 1; }
+
       - name: Check formatting
         run: forge fmt --check
 

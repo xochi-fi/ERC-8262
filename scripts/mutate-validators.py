@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Mutation gate for the Oracle's input validators.
 
-Every check in ERC8262Oracle's `_validate*` / `_assert*` / `_require*`
-functions must be pinned by a test: removing it has to make some test fail. Real-proof tests
+Every check in the `_validate*` / `_assert*` / `_require*` functions of
+ERC8262Oracle and of the validator library it links (OracleValidation) must be
+pinned by a test: removing it has to make some test fail. Real-proof tests
 only show that valid proofs pass, so a dropped rejection check (for example
 the audit F-6 chain/Oracle binding) can otherwise go unnoticed.
 
@@ -13,9 +14,10 @@ Mutants, one at a time:
   `_require*` helper,
   replaced by `{}` (a per-call-site deletion, so each proof type's validator
   is checked on its own even when the helper is shared);
-- every helper call whose result is used (`x = _assertFoo(h)`), when the
-  helper has more than one call site: the call is swapped for the value it
-  returns without its checks, taken from `UNCHECKED_EQUIVALENT`. A helper with
+- every helper call whose result is used (`x = _assertFoo(r, h)`), when the
+  helper has more than one call site in its file: the call is swapped for the
+  value it returns without its checks, taken from `UNCHECKED_EQUIVALENT`
+  (`{0}`, `{1}`, ... are the call's arguments). A helper with
   a single call site needs no such mutant, since the mutants inside it are
   already specific to that caller. A shared helper used as a value with no
   `UNCHECKED_EQUIVALENT` entry is an error, so new call sites cannot go
@@ -25,7 +27,7 @@ Each mutant runs the Solidity suite except `InvariantTest` (minutes per run,
 and it drives the Oracle through mock verifiers that the unit suites already
 cover) with a fixed fuzz seed. A mutant is killed only when forge reports a
 failing test; a nonzero exit without one (OOM kill, signal, tool crash) is not
-evidence that a test pins the check. The source file is restored after every
+evidence that a test pins the check. The source files are restored after every
 mutant and on interrupt. `--shard=K/N` runs every N-th mutant starting at the
 K-th (1-based), for parallel CI jobs.
 
@@ -46,14 +48,15 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-TARGET = Path("src/ERC8262Oracle.sol")
+TARGETS = (Path("src/ERC8262Oracle.sol"), Path("src/libraries/OracleValidation.sol"))
 FUNCTION_RE = re.compile(r"\bfunction\s+(_(?:validate|assert|require)\w*)\s*\(")
 HELPER_CALL_RE = re.compile(r"(_(?:validate|assert|require)\w*)\s*\(")
 # Value-returning shared helpers: the expression a call site falls back to
-# when the helper's checks are removed. `{args}` is the call's argument list.
+# when the helper's checks are removed. `{0}`, `{1}`, ... are the call's arguments
+# (the library helpers take the registries `r` first).
 UNCHECKED_EQUIVALENT = {
-    "_assertSignerAuthorized": "_signerProvider[{args}]",
-    "_validateRiskScoreCore": "uint256(bytes32({args}[224:256]))",
+    "_assertSignerAuthorized": "{0}.signerProvider[{1}]",
+    "_validateRiskScoreCore": "uint256(bytes32({1}[224:256]))",
 }
 SOLC_ERROR_RE = re.compile(r"^Error \(\d+\)", re.MULTILINE)
 FORGE_ARGS = ["test", "--no-match-contract", "InvariantTest", "--fuzz-seed", "0x8262", "--fail-fast"]
@@ -62,6 +65,7 @@ FORGE = os.environ.get("FORGE", "forge")
 
 @dataclass(frozen=True)
 class Mutant:
+    path: Path
     function: str
     line: int
     start: int
@@ -144,7 +148,24 @@ def helper_call_counts(src: str, mask: list[bool]) -> dict[str, int]:
     return counts
 
 
-def find_mutants(src: str) -> list[Mutant]:
+def split_args(inner: str) -> list[str]:
+    """Top-level comma-separated arguments of a call's argument list."""
+    args, depth, current = [], 0, []
+    for ch in inner:
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        if ch == "," and depth == 0:
+            args.append("".join(current).strip())
+            current = []
+        else:
+            current.append(ch)
+    args.append("".join(current).strip())
+    return args
+
+
+def find_mutants(src: str, path: Path) -> list[Mutant]:
     mask = code_mask(src)
     call_counts = helper_call_counts(src, mask)
     mutants: list[Mutant] = []
@@ -169,6 +190,7 @@ def find_mutants(src: str) -> list[Mutant]:
                 end = statement_end(src, mask, i)
                 mutants.append(
                     Mutant(
+                        path=path,
                         function=fn.group(1),
                         line=line,
                         start=i,
@@ -184,18 +206,19 @@ def find_mutants(src: str) -> list[Mutant]:
                     template = UNCHECKED_EQUIVALENT.get(name)
                     if template is None:
                         raise ValueError(
-                            f"{TARGET}:{line}: `{name}(...)` is used as a value and has {call_counts[name]} "
+                            f"{path}:{line}: `{name}(...)` is used as a value and has {call_counts[name]} "
                             "call sites; add an UNCHECKED_EQUIVALENT entry so this call site gets its own mutant"
                         )
                     close = match_close(src, mask, call.end() - 1, "(", ")")
                     mutants.append(
                         Mutant(
+                            path=path,
                             function=fn.group(1),
                             line=line,
                             start=i,
                             end=close + 1,
                             snippet=" ".join(src[i : close + 1].split()),
-                            replacement=template.format(args=src[call.end() : close].strip()),
+                            replacement=template.format(*split_args(src[call.end() : close])),
                         )
                     )
                 i = call.end()
@@ -236,26 +259,29 @@ def main(argv: list[str]) -> int:
         print(__doc__.strip().splitlines()[-1], file=sys.stderr)
         return 2
     root = Path(args[0] if args else ".").resolve()
-    target = root / TARGET
-    if not target.is_file():
-        print(f"error: {target} not found", file=sys.stderr)
-        return 2
-
-    original = target.read_text()
-    try:
-        mutants = find_mutants(original)
-    except ValueError as err:
-        print(f"error: {err}", file=sys.stderr)
-        return 2
-    if not mutants:
-        print(f"error: no mutants found in {TARGET}", file=sys.stderr)
-        return 2
+    originals: dict[Path, str] = {}
+    mutants: list[Mutant] = []
+    for rel in TARGETS:
+        target = root / rel
+        if not target.is_file():
+            print(f"error: {target} not found", file=sys.stderr)
+            return 2
+        originals[rel] = target.read_text()
+        try:
+            found = find_mutants(originals[rel], rel)
+        except ValueError as err:
+            print(f"error: {err}", file=sys.stderr)
+            return 2
+        if not found:
+            print(f"error: no mutants found in {rel}", file=sys.stderr)
+            return 2
+        mutants.extend(found)
     shard_k, shard_n = shard
     mutants = mutants[shard_k - 1 :: shard_n]
 
     if "--list" in flags:
         for m in mutants:
-            print(f"{TARGET}:{m.line} {m.function}: {m.change}")
+            print(f"{m.path}:{m.line} {m.function}: {m.change}")
         print(f"{len(mutants)} mutants")
         return 0
 
@@ -273,10 +299,12 @@ def main(argv: list[str]) -> int:
     broken: list[tuple[Mutant, str, str]] = []
     try:
         for n, m in enumerate(mutants, 1):
-            target.write_text(original[: m.start] + m.replacement + original[m.end :])
+            original = originals[m.path]
+            (root / m.path).write_text(original[: m.start] + m.replacement + original[m.end :])
             result = run_forge(root)
             output = result.stdout + result.stderr
-            label = f"[{n}/{len(mutants)}] {TARGET}:{m.line} {m.function}: {m.change}"
+            label = f"[{n}/{len(mutants)}] {m.path}:{m.line} {m.function}: {m.change}"
+            (root / m.path).write_text(original)
             failure = first_failure(output)
             if "Compiler run failed" in output or SOLC_ERROR_RE.search(output):
                 broken.append((m, "did not compile", output[-2000:]))
@@ -291,18 +319,19 @@ def main(argv: list[str]) -> int:
             else:
                 print(f"killed   {label}\n           by {failure}")
     finally:
-        target.write_text(original)
+        for rel, original in originals.items():
+            (root / rel).write_text(original)
 
     print(f"\n{len(mutants)} mutants: {len(mutants) - len(survivors) - len(broken)} killed, "
           f"{len(survivors)} survived, {len(broken)} did not run")
     for m, reason, tail in broken:
-        print(f"\n--- {reason}: {TARGET}:{m.line} {m.change}\n{tail}", file=sys.stderr)
+        print(f"\n--- {reason}: {m.path}:{m.line} {m.change}\n{tail}", file=sys.stderr)
     if broken:
         return 2
     if survivors:
         print("\nSurviving mutants: no test fails when these checks are removed. Add a test per survivor.")
         for m in survivors:
-            print(f"  {TARGET}:{m.line} {m.function}: {m.change}")
+            print(f"  {m.path}:{m.line} {m.function}: {m.change}")
         return 1
     return 0
 

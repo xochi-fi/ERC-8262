@@ -5,7 +5,7 @@
     "foundry": "1.5.1",
     "bb.js": "@aztec-foundation/bb.js 6.0.0",
     "noir_js": "@noir-lang/noir_js 1.0.0",
-    "xochi-sdk": "152b2ddf966af71ad26f1074d4bb6efbaa713d22"
+    "xochi-sdk": "e9602cab82b7f6a6a1e0caab90feb121fc8cbe39"
   },
   "contracts": {
     "ERC8262Oracle": {
@@ -17,8 +17,22 @@
         "optimizerRuns": 50,
         "viaIR": false
       },
-      "runtimeSize": 24327,
-      "runtimeKeccak": "0x4eec27e91066f34a68cc59535c68ca9c74b3999e0830c0919860cfbade6bcb70"
+      "runtimeSize": 20242,
+      "runtimeKeccak": "0x0b1ebeb0654155192214f34356ebe428578d76fbd45eaed743234c642957202d",
+      "linkedLibraries": {
+        "OracleValidation": {
+          "source": "src/libraries/OracleValidation.sol",
+          "compiler": {
+            "solc": "0.8.28+commit.7893614a",
+            "evmVersion": "cancun",
+            "optimizer": true,
+            "optimizerRuns": 50,
+            "viaIR": false
+          },
+          "runtimeSize": 5285,
+          "runtimeKeccak": "0x53f424865e9fbdbc90022313eac7cc0f6b09194ebe46d7a3b5d5930d6c4aa43c"
+        }
+      }
     },
     "ERC8262Verifier": {
       "source": "src/ERC8262Verifier.sol",
@@ -29,8 +43,8 @@
         "optimizerRuns": 50,
         "viaIR": false
       },
-      "runtimeSize": 10023,
-      "runtimeKeccak": "0xacb233bafab0847a00ebc6bcc5925028bf0ed5c9656d6502985dc1607b63ec27"
+      "runtimeSize": 10260,
+      "runtimeKeccak": "0x0269bc72e28557860d310643b33334f10ed30c92609c7a0f0ce05787e73fe833"
     },
     "SettlementRegistry": {
       "source": "src/SettlementRegistry.sol",
@@ -41,8 +55,8 @@
         "optimizerRuns": 50,
         "viaIR": false
       },
-      "runtimeSize": 6112,
-      "runtimeKeccak": "0xde14aab9904e3752aaafd850fb8aef13f68d0d6e44f95dd9220d314c7e5aaa77"
+      "runtimeSize": 11799,
+      "runtimeKeccak": "0x97092677d01cac67109da0404003f801511879bc7ac7ffaef4660677b74c5282"
     },
     "Timelock": {
       "source": "src/Timelock.sol",
@@ -53,8 +67,8 @@
         "optimizerRuns": 50,
         "viaIR": false
       },
-      "runtimeSize": 2821,
-      "runtimeKeccak": "0x53053a708723e4b0f511e628b05883f94f658dfce11b3febad06688dc93b285d"
+      "runtimeSize": 2794,
+      "runtimeKeccak": "0xb3fa29e271b384e3931b46a83ee7c3c39588572c54a4ad003f5f13a731699d2b"
     },
     "AttestationVerifier": {
       "source": "src/generated/attestation_verifier.sol",

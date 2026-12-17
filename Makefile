@@ -1,4 +1,4 @@
-.PHONY: size-gate manifest build test test-sol test-noir test-sdk test-xochi-sdk test-all mutate fmt fmt-check lint slither snapshot benchmark fixtures check-toolchain parity-check test-scripts deploy-dry-run clean help
+.PHONY: size-gate manifest build test test-sol test-noir test-sdk test-xochi-sdk test-all mutate fmt fmt-check lint slither snapshot benchmark fixtures check-toolchain parity-check test-scripts deploy-dry-run verify-deployment check-verified test-verify-deployment clean help
 
 FOUNDRY_BIN := $(HOME)/.config/.foundry/bin
 FORGE := $(FOUNDRY_BIN)/forge
@@ -113,6 +113,22 @@ SEPOLIA_RPC_URL ?= https://sepolia.gateway.tenderly.co
 deploy-dry-run: ## Simulate Deploy -> Bootstrap -> credential root on Base Sepolia + Sepolia forks (no broadcast)
 	$(FORGE) script script/DryRun.s.sol --fork-url $(BASE_SEPOLIA_RPC_URL)
 	$(FORGE) script script/DryRun.s.sol --fork-url $(SEPOLIA_RPC_URL)
+
+# Set only on the command line (DEPLOY_ROOT=<dir>); an environment variable is ignored.
+VERIFY_ROOT := $(if $(filter command line,$(origin DEPLOY_ROOT)),$(DEPLOY_ROOT),.)
+
+verify-deployment: ## Source-verify deployments/$(CHAIN).json; DEPLOY_ROOT = checkout of its gitCommit (default .)
+	@test -n "$(CHAIN)" || (printf 'usage: make verify-deployment CHAIN=<id> [DEPLOY_ROOT=<dir>]\n' >&2; exit 2)
+	FORGE=$(FORGE) python3 scripts/verify-deployment.py $(CHAIN) --root $(VERIFY_ROOT)
+
+check-verified: ## Fail unless every address file's contracts are verified as themselves
+	@for f in deployments/[0-9]*.json; do \
+		id=$$(basename "$$f" .json); \
+		python3 scripts/verify-deployment.py "$$id" --check-only || exit 1; \
+	done
+
+test-verify-deployment: ## Check that verify-deployment rejects tampered copies of a real address file (needs network)
+	./scripts/test-verify-deployment.sh
 
 # ── Clean ────────────────────────────────────────────────────
 
