@@ -99,7 +99,7 @@ import { cast } from "./lib/cast.ts";
 import { DaemonRefused, callDaemon, type SignedResponse, type SignerConfig } from "./lib/daemon.ts";
 import { checkErcRef, type ErcRef } from "./lib/erc-ref.ts";
 import { outagePublications, writeCheckpoint, type Publication } from "./lib/soak-evidence.ts";
-import { redactResult, redactUrls } from "./lib/soak-redact.ts";
+import { configureRedaction, redactResult, redactText } from "./lib/soak-redact.ts";
 import {
   edgeEvidence,
   failedClosed,
@@ -583,7 +583,7 @@ function writeResults(ctx: Ctx, aborted: boolean, error?: string): void {
     submitter: ctx.submitter,
     dryRun: DRY,
     aborted,
-    ...(error ? { error: redactUrls(error) } : {}),
+    ...(error ? { error: redactText(error) } : {}),
     ercRef: ctx.ercRef,
     xochiSdk: ctx.sdk,
     buildRef: V4_BUILD,
@@ -650,7 +650,7 @@ async function admin(
       criterion,
       title: `${role} ${title}`,
       expected: "status 1",
-      observed: redactUrls(err instanceof Error ? err.message : String(err)).slice(0, 200),
+      observed: redactText(err instanceof Error ? err.message : String(err)).slice(0, 200),
       outcome: "FAIL",
       path: "admin",
     });
@@ -3762,6 +3762,7 @@ async function main(): Promise<void> {
   if (!configPath || !outPath) throw new Error("usage: soak-drills.ts <soak.json> <results.json>");
   installSignalHandlers();
   const cfg = loadConfig(configPath);
+  configureRedaction(cfg);
   const ercRef = checkErcRef();
   const sdk = checkSdkCommit();
   if (sdk.commit !== V4_SDK) throw new Error(`v4 requires @xochi/sdk ${V4_SDK}`);

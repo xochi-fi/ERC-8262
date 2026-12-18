@@ -662,9 +662,17 @@ Each check that answers this question:
   example `ECONNREFUSED`), `timeout` or `fetch failed`, never as the raw
   error message, which can name a host.
 - Every error text the script writes to a results file (failed admin
-  transactions, the abort `error`, any `observed` text) has URLs replaced by
-  `<scheme URL>`, so an RPC URL with an API key in its credentials, path or
-  query never reaches it (`scripts/lib/soak-redact.ts`).
+  transactions, the abort `error`, any `title`, `expected` or `observed`)
+  is redacted in two passes (`scripts/lib/soak-redact.ts`):
+  - First, exact matches of every endpoint the config names become
+    `<configured endpoint>`. That covers the RPC URLs, the issuer, signer
+    `http` URLs and the `user@host` targets of signer and infra commands. Each
+    is matched whole and in parts: the scheme-less form, origin, host,
+    host:port, userinfo, path, path segments, query string and query values.
+  - Then a pattern fallback catches anything else shaped like an endpoint:
+    `scheme://...` up to the next whitespace (a `)` or quote can sit inside
+    a URL), scheme-less `//host/...` and `host.tld/path`, and the host after
+    `ENOTFOUND`, `EAI_AGAIN`, `ECONNREFUSED` and similar codes.
 - In every check, an issuer 2xx or 4xx fails, as does a 5xx carrying a
   witness.
 
