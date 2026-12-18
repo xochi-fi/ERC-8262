@@ -103,49 +103,21 @@ export function endpointTokens(cfg: EndpointConfig): string[] {
 
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** File extensions and names that look like a domain but are not hosts. */
-const NOT_TLD = new Set([
-  "js",
-  "ts",
-  "mjs",
-  "cjs",
-  "jsx",
-  "tsx",
-  "json",
-  "md",
-  "sol",
-  "nr",
-  "sh",
-  "py",
-  "toml",
-  "yml",
-  "yaml",
-  "txt",
-  "html",
-  "css",
-  "log",
-  "lock",
-  "rs",
-  "go",
-  "lua",
-  "ex",
-  "exs",
-  "zig",
-  "sum",
-  "mod",
-]);
+/** File extensions that follow a dot like a TLD but never end a host name here. */
+const NOT_TLD = new Set(["js", "ts", "mjs", "cjs", "json", "md", "sol", "nr", "toml", "lock", "x"]);
 
 /**
- * A real host name: dotted labels ending in a TLD of 2+ letters that is not a file extension, no
- * version-like label (v22, 4, x), or a dotted-quad IPv4 address.
+ * A host name, given that the caller saw it followed by "/" or ":<port>" (or after a DNS or
+ * connect error code): two or more dotted labels whose last label is letters and not a file
+ * extension, or a dotted-quad IPv4 address. A leading 0x-hex label is a value, not a host.
  */
 export function hostShaped(host: string): boolean {
   if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return true;
   const labels = host.toLowerCase().split(".");
   if (labels.length < 2 || labels.some((l) => l === "")) return false;
   const tld = labels[labels.length - 1] as string;
-  if (!/^[a-z]{2,}$/.test(tld) || NOT_TLD.has(tld)) return false;
-  return !labels.some((l) => /^v?\d+$/.test(l) || /^0x[0-9a-f]*$/.test(l));
+  if (!/^[a-z]+$/.test(tld) || NOT_TLD.has(tld)) return false;
+  return !/^0x[0-9a-f]*$/.test(labels[0] as string);
 }
 
 /** Pass 2: anything shaped like an endpoint, configured or not. */
@@ -178,11 +150,43 @@ export function makeRedactor(cfg: EndpointConfig = {}): (text: string) => string
   const tokens = [...new Set(endpointTokens(cfg))]
     .filter((t) => t.length >= MIN_TOKEN)
     .sort((a, b) => b.length - a.length);
-  const exact = tokens.length
-    ? new RegExp(`(?<![A-Za-z0-9])(?:${tokens.map(escape).join("|")})(?![A-Za-z0-9])`, "gi")
+  // Each token also in its percent-encoded form; a %XX escape counts as a boundary.
+  const forms = [...new Set(tokens.flatMap((t) => [t, encodeURIComponent(t)]))].sort(
+    (a, b) => b.length - a.length,
+  );
+  const exact = forms.length
+    ? new RegExp(
+        `(?:(?<![A-Za-z0-9])|(?<=%[0-9A-Fa-f]{2}))(?:${forms.map(escape).join("|")})(?![A-Za-z0-9])`,
+        "gi",
+      )
     : undefined;
-  return (text: string) =>
+  const plain = (text: string): string =>
     redactPatterns(exact ? text.replace(exact, "<configured endpoint>") : text);
+  // A percent-encoded span is also checked decoded; if that view needs redaction, the whole
+  // encoded span is replaced by the redacted decoded view.
+  return (text: string) =>
+    plain(text).replace(/[^\s<>]*%[0-9A-Fa-f]{2}[^\s<>]*/g, (span) => {
+      const decoded = percentDecode(span);
+      const redacted = plain(decoded);
+      return redacted === decoded ? span : redacted;
+    });
+}
+
+/** %XX-decodes text, leaving malformed escapes as they are. */
+export function percentDecode(text: string): string {
+  let out = text;
+  for (let i = 0; i < 3 && /%[0-9A-Fa-f]{2}/.test(out); i++) {
+    const next = out.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
+      try {
+        return decodeURIComponent(run);
+      } catch {
+        return run;
+      }
+    });
+    if (next === out) break;
+    out = next;
+  }
+  return out;
 }
 
 let active = makeRedactor();

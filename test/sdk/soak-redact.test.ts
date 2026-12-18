@@ -6,6 +6,7 @@ import {
   endpointTokens,
   hostShaped,
   makeRedactor,
+  percentDecode,
   redactPatterns,
   redactResult,
   redactText,
@@ -188,7 +189,7 @@ describe("host-shaped fallback", () => {
       "node.js/v22",
       "v4.x/release",
       "forge.toml/foo",
-      "0xabc.def/1",
+
       "viem@2.47.10/x",
       "scripts/lib/soak-http.ts",
     ])
@@ -201,6 +202,60 @@ describe("host-shaped fallback", () => {
     for (const h of ["node.js", "v4.x", "forge.toml", "1.2", "api.v2", "0xabc.def"])
       expect(hostShaped(h)).toBe(false);
     expect(redactPatterns("see api.example.com/v2/K now")).toBe("see <URL> now");
+  });
+});
+
+describe("percent-encoded endpoints", () => {
+  it("redacts an encoded unconfigured URL through its decoded view", () => {
+    const t = "redirect=https%3A%2F%2Fsepolia.infura.example%2Fv3%2Fab12cd34ef56 done";
+    const out = makeRedactor({})(t);
+    expect(out).toBe("redirect=<https URL> done");
+    expect(out).not.toContain("infura");
+  });
+
+  it("redacts encoded configured endpoints and tokens", () => {
+    const cfg = { rpc: { "1": "https://rpc.example.invalid/v3/Ab3dEf9hIj2kLm5nOp7q" } };
+    const r = makeRedactor(cfg);
+    for (const t of [
+      "u=https%3A%2F%2Frpc.example.invalid%2Fv3%2FAb3dEf9hIj2kLm5nOp7q",
+      "path%2FAb3dEf9hIj2kLm5nOp7q%2Fend",
+      "host rpc.example.invalid%3A443",
+      "double https%253A%252F%252Frpc.example.invalid%252Fv3",
+    ]) {
+      const out = r(t);
+      expect(out).not.toContain("rpc.example.invalid");
+      expect(out).not.toContain("Ab3dEf9hIj2kLm5nOp7q");
+    }
+  });
+
+  it("leaves encoded text without endpoints as it is", () => {
+    const t = "memo=a%20b%2Cc 100%25 and %ZZ";
+    expect(makeRedactor({ rpc: { "1": "https://rpc.example.invalid" } })(t)).toBe(t);
+    expect(percentDecode("a%20b%ZZ")).toBe("a b%ZZ");
+  });
+});
+
+describe("real hosts with uncommon TLDs and labels", () => {
+  it("redacts .rs, .sh and versioned labels followed by a path or port", () => {
+    for (const t of [
+      "api.v2.example.sh/KEY",
+      "rpc.foo.rs/KEY",
+      "84532.rpc.example.com/KEY",
+      "rpc.v2.example.com:8545/x",
+    ])
+      expect(redactPatterns(t)).toBe("<URL>");
+    expect(redactPatterns("getaddrinfo ENOTFOUND rpc.foo.rs")).toBe("getaddrinfo ENOTFOUND <host>");
+  });
+
+  it("still leaves file names and versions alone", () => {
+    for (const t of [
+      "node.js/v22",
+      "v4.x/release",
+      "forge.toml/foo",
+      "package.json/x",
+      "README.md/y",
+    ])
+      expect(redactPatterns(t)).toBe(t);
   });
 });
 

@@ -676,12 +676,18 @@ Each check that answers this question:
       with high entropy (never a decimal number, a 0x hex value or a word).
   - A token matches only when no letter or digit is on either side, so chain
     ids, hashes, gas values and words such as "Signature" are left intact.
+  - Each token is also matched in its percent-encoded form, and a `%XX`
+    escape counts as a boundary. Any span with `%XX` escapes is also checked
+    decoded. If the decoded view needs redaction, the whole span is replaced
+    by its redacted decoded form.
   - Then a pattern fallback catches anything else shaped like an endpoint:
     - `scheme://...` up to the next whitespace;
-    - scheme-less `//host/...` and `host.tld/path`, where the host has dotted
-      labels ending in a TLD of two or more letters that is not a file
-      extension, and no version-like label (so `node.js/v22` and
-      `v4.x/release` are left alone);
+    - scheme-less `//host/...` and `host.tld/path`, and `host.tld:<port>`,
+      where the host has two or more dotted labels ending in letters that are
+      not a file extension (`js`, `ts`, `mjs`, `cjs`, `json`, `md`, `sol`,
+      `nr`, `toml`, `lock`, `x`). So `node.js/v22` and `v4.x/release` are
+      left alone, while `rpc.foo.rs/KEY` and `api.v2.example.sh/KEY` are
+      redacted;
     - the host after `ENOTFOUND`, `EAI_AGAIN`, `ECONNREFUSED` and similar
       codes.
 - In every check, an issuer 2xx or 4xx fails, as does a 5xx carrying a
