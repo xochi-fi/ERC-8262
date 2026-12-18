@@ -310,19 +310,28 @@ on both. Every restore readback passed: P99, D99, K99, R99 and O99.
 **O15 fails on the script's classification, not on the drill.** The issuer
 shares the stopped credential-root daemon's network namespace and sits behind
 a Cloudflare tunnel. With the daemon down, the origin gave no answer.
-Cloudflare answered for it instead:
-- Base Sepolia: HTTP 524 with no JSON body, after about 2 min 16 s.
-- Ethereum Sepolia: HTTP 502 with `server: cloudflare` and body `error code: 502`.
-  These are Cloudflare's own response headers and body, not the issuer's.
+Cloudflare answered for it instead. The results record only
+`524 daemon=undefined` (84532) and `502 daemon=undefined` (11155111). The
+details below come from the operator's own observation and are not in the
+results files:
+- Base Sepolia: HTTP 524 with no JSON body. The run log stamps O14 at
+  03:46:16Z and O15 at 03:48:32Z, so the request took about 2 min 16 s.
+- Ethereum Sepolia: a separate `/healthz` request at 04:04:35Z, while O15's own
+  request was outstanding, got HTTP 502 with body `error code: 502`, which is
+  Cloudflare's text, not the issuer's JSON.
+
+Runs from the fixed script record the response's `server` and `cf-ray`
+headers, the first 40 bytes of the body and the elapsed time in O15's
+`observed`. They also record the headers in O16's and O21's `observed`.
 
 The script that ran passed O15 only on status 0 (no answer) or 503. This
 runbook's shared-namespace paragraph counts no answer as a pass. On both
 chains, O16 (`POST /credentials`) got 502 with no witness, so the issuer failed
 closed. The results files record O15 as `FAIL`, exactly as the script reported
-it: that is the pre-fix classification of a Cloudflare no-origin response. The
-same PR that records these results changes the classification
-(`scripts/lib/soak-http.ts`, see "No answer" under O), so a rerun passes O15
-in this setup. The recorded results are left as produced.
+it: that is the pre-fix classification of a Cloudflare no-origin response.
+`scripts/lib/soak-http.ts` (see "No answer" under O) now classifies that
+response as no answer, so a rerun in this setup passes O15. The recorded
+results are left as produced.
 
 K: the new provider-2 key `0x1d99365571134cca799bcfaecd29135367905d9158af62c95cc8b9afee444c38`
 was registered and revoked on each chain. Its only attestation (K9) was
@@ -497,7 +506,7 @@ issuer failing closed and existing roots staying provable, then rolls back.
 | R10-R12 | restore `setCredentialSigner(1, original)`; `POST /credentials` | new root valid | `/healthz` 200 |
 | R13, R14 | `setProviderPublisher(1, stranger)` | `getProviderPublisher(1)` = stranger | |
 | R15 | | | `/healthz` 503, `publisher` "not the Oracle's publisher" |
-| R16 | `POST /credentials` | | 5xx, no witness |
+| R16 | `POST /credentials` | | 5xx from the issuer itself, no witness (no answer fails) |
 | R17 | provider 1 roots since R13 | none | |
 | R18 | held 0x04 proof over R12's root | success | |
 | R19 | `revokeCredentialRoot` from the old publisher | `NotProviderPublisher(1, old)` | |
@@ -618,16 +627,32 @@ issuer offline. O15/O16 then see no answer, which still passes, and
 `rootDaemon.start` must bring the issuer back too.
 
 **No answer.** A response the issuer did not produce counts as no answer
-(`scripts/lib/soak-http.ts`, unit-tested in `test/sdk/soak-http.test.ts`):
+(`scripts/lib/soak-http.ts`, unit-tested in `test/sdk/soak-http.test.ts`).
+The rule reads the status and the body, never the headers, because behind
+the tunnel every response, the issuer's own included, carries
+`server: cloudflare` and `cf-ray`. The pinned issuer answers every route in
+JSON (xochi-sdk `e9602cab`, `packages/issuer/src/server.ts` `send`; only
+`/metrics` is a plain-text 200), so a JSON body, even `null` or an array, is
+always the issuer's. No answer is:
 - no HTTP response at all (status 0);
-- behind a Cloudflare tunnel, the edge answering for a dead origin: a 520-527,
-  or a 502 with Cloudflare's error body or its `server: cloudflare` / `cf-ray`
-  headers, in either case without a JSON body. The issuer answers every route
-  in JSON, so a JSON body is always the issuer's own answer.
+- without a JSON body, a Cloudflare-only origin-failure status: 520-527, or
+  530 (tunnel or origin DNS error). 504 is not Cloudflare-specific and does
+  not count;
+- without a JSON body, a 502 whose body is Cloudflare's own: the text
+  `error code: 502`, or its HTML error page with "Cloudflare Ray ID". Any
+  other non-JSON 502 is not no answer.
 
-O15 passes on no answer or 503. O16 and O21 pass on no answer or any 5xx
-without a witness. An issuer-generated 2xx or 4xx still fails all three, and
-so does a 5xx carrying a witness.
+Each check that answers this question:
+- O15: passes on no answer or 503.
+- O16 and O21: pass on no answer or any 5xx without a witness
+  (`failedClosed`). Their outcomes do not change under the rule, because
+  every status it adds is a 5xx already.
+- R16: needs the issuer's own refusal (5xx, no witness). It now fails on no
+  answer, where an edge 5xx used to pass it.
+- O20: its setup request must reach the issuer, so no answer or a 404 stops
+  the section.
+- In every check, an issuer 2xx or 4xx fails, as does a 5xx carrying a
+  witness.
 
 Manual, with staging bound to v4: repeat O14-O21 through the widget
 (`widget-stg`). It must show the refusal and never ask the wallet to submit.

@@ -100,9 +100,13 @@ import { DaemonRefused, callDaemon, type SignedResponse, type SignerConfig } fro
 import { checkErcRef, type ErcRef } from "./lib/erc-ref.ts";
 import { outagePublications, writeCheckpoint, type Publication } from "./lib/soak-evidence.ts";
 import {
+  edgeEvidence,
   failedClosed,
   healthFailedClosed,
   httpSummary,
+  issuerRefused,
+  reachedIssuer,
+  toHttpResult,
   type HttpResult,
 } from "./lib/soak-http.ts";
 import { openFork, type Fork } from "./lib/fork.ts";
@@ -1174,21 +1178,7 @@ async function httpCall(
       headers: body === undefined ? undefined : { "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    const text = await response.text();
-    let json: Record<string, unknown> | undefined;
-    try {
-      json = JSON.parse(text) as Record<string, unknown>;
-    } catch {
-      json = undefined;
-    }
-    return {
-      status: response.status,
-      body: text,
-      json,
-      retryAfter: response.headers.get("retry-after"),
-      server: response.headers.get("server")?.toLowerCase() ?? null,
-      cfRay: response.headers.get("cf-ray"),
-    };
+    return toHttpResult(response.status, await response.text(), response.headers);
   } catch (err) {
     return {
       status: 0,
@@ -2706,7 +2696,7 @@ async function signerPublisherRotation(ctx: Ctx): Promise<void> {
         title: "POST /credentials while the publisher is rotated away",
         expected: "refused (5xx), no witness",
         observed: httpSummary(r),
-        outcome: failedClosed(r) && r.status !== 0 ? "pass" : "FAIL",
+        outcome: issuerRefused(r) ? "pass" : "FAIL",
         path: "issuer",
       });
     }
@@ -3371,13 +3361,15 @@ async function outage(ctx: Ctx): Promise<void> {
     infra("rootDaemon", "stop", "O14");
     {
       await sleep(HEALTH_CACHE_MS);
+      const asked = Date.now();
       const h = await healthz(ctx);
+      const took = Math.round((Date.now() - asked) / 1000);
       record({
         id: "O15",
         criterion: "fail closed",
         title: "issuer /healthz with the credential-root daemon down",
         expected: "503 or no answer",
-        observed: `${httpSummary(h)} daemon=${healthField(h, "checks", "daemon")}`,
+        observed: `${httpSummary(h)} daemon=${healthField(h, "checks", "daemon")}${edgeEvidence(h)} body=${JSON.stringify(h.body.slice(0, 40))} after ${String(took)} s`,
         outcome: healthFailedClosed(h) ? "pass" : "FAIL",
         path: "issuer",
       });
@@ -3387,7 +3379,7 @@ async function outage(ctx: Ctx): Promise<void> {
         criterion: "fail closed",
         title: "POST /credentials with the credential-root daemon down",
         expected: "5xx or no answer, no witness",
-        observed: httpSummary(r),
+        observed: `${httpSummary(r)}${edgeEvidence(r)}`,
         outcome: failedClosed(r) ? "pass" : "FAIL",
         path: "issuer",
       });
@@ -3432,7 +3424,7 @@ async function outage(ctx: Ctx): Promise<void> {
     const held = await prove04(ctx, credential, await chainNow(ctx));
     const spent = await signedRequest(ctx, "signals", { jurisdictionId: EU });
     const spentAnswer = await httpCall(ctx, "POST", "/compliance-signals", spent);
-    if (spentAnswer.status === 0 || spentAnswer.status === 404)
+    if (!reachedIssuer(spentAnswer))
       throw new Error(`O: /compliance-signals ${httpSummary(spentAnswer)}`);
     stopped.add("issuer");
     infra("issuer", "stop", "O20");
@@ -3443,7 +3435,7 @@ async function outage(ctx: Ctx): Promise<void> {
         criterion: "fail closed",
         title: "POST /credentials with the issuer down",
         expected: "5xx or no answer, no witness",
-        observed: httpSummary(r),
+        observed: `${httpSummary(r)}${edgeEvidence(r)}`,
         outcome: failedClosed(r) ? "pass" : "FAIL",
         path: "issuer",
       });
