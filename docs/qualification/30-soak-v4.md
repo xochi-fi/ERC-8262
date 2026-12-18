@@ -11,7 +11,7 @@ plan for the `erc8262-testnet-v4` Oracle
 pin, records `ercRef` and `xochiSdk`, writes the same results JSON, and guards
 `QUAL_SECTIONS` reruns. Conditional checks appear only when reached.
 
-**Only the historical dry run has executed.** S4 proves locally and calls the
+**The live run executed on 2026-12-18 (see "Live run").** S4 proves locally and calls the
 live Oracle via `eth_call`. S5-S7, C, B and W11-W16 run on anvil. The expected
 results for the outstanding cases come from contract and service source.
 The testnet operator holds the role keys and runs the remaining sections.
@@ -283,6 +283,88 @@ the same logic as `92c4d79`; nothing was sent):
 - A dry run against that live results file reported X9 on stdout and left the
   file unchanged.
 
+## Live run (2026-12-18)
+
+Run by a Claude worker for the key holder, from runner `b558ef3`
+(clean), deploy build `9e62ca87` (`audit-candidate-1`) and `xochiSdk`
+`e9602cab` (not overridden). One section per invocation in the order S, P, D,
+C, B, W, K, R, O, Base Sepolia first. Submitter
+`0xbe2d76D3D54e2d5513010f2Af389EA5DA79B06F3`. RPCs: `sepolia.base.org`;
+Ethereum Sepolia `sepolia.drpc.org` (free tier, `eth_getLogs` capped at 100
+blocks; the script shrinks its chunk). For R, O and W the provider 1 issuer ran
+with `ISSUER_RATE_LIMIT_PER_HOLDER=30` and `ISSUER_RATE_LIMIT_REJECTS_PER_IP=30`
+and the credential-root refresh timer was stopped. Both were restored after the
+O section on each chain (issuer: the original container, original settings).
+Results: `30-base-sepolia-v4-results.json`, `30-sepolia-v4-results.json`. In the
+committed copies, issuer origins and service container names are replaced by
+labels. Nothing else was changed. Runs from the fixed script record a `cf-ray`
+without its colo suffix and the body only as a kind (`json`, `empty`,
+`cloudflare-text`, `cloudflare-page`, `other`), never its text. Before
+committing such results, also check them for host names.
+
+| Chain | Window (UTC) | Checks | Failed |
+| ----- | ------------ | ------ | ------ |
+| Base Sepolia (84532) | 03:35-03:49 | 199 | 1 (O15) |
+| Ethereum Sepolia (11155111) | 03:50-04:05 | 199 | 1 (O15) |
+
+S, P, D, C, B, W, K and R passed every check on both chains. O passed 27 of 28
+on both. Every restore readback passed: P99, D99, K99, R99 and O99.
+
+**O15 fails on the script's classification, not on the drill.** The issuer
+shares the stopped credential-root daemon's network namespace and sits behind
+a Cloudflare tunnel. With the daemon down, the origin gave no answer.
+Cloudflare answered for it instead. The results record only
+`524 daemon=undefined` (84532) and `502 daemon=undefined` (11155111). The
+details below come from the operator's own observation and are not in the
+results files:
+- Base Sepolia: HTTP 524 with no JSON body. The run log stamps O14 at
+  03:46:16Z and O15 at 03:48:32Z. O15 waits 11 s for the health cache
+  before it asks, so the request itself took about 2 min 5 s.
+- Ethereum Sepolia: a separate `/healthz` request at 04:04:35Z, while O15's own
+  request was outstanding, got HTTP 502 with body `error code: 502`, which is
+  Cloudflare's text, not the issuer's JSON.
+
+Runs from the fixed script record, in O15's, O16's and O21's `observed`, the
+`server` header, the `cf-ray` without its colo suffix and the kind of body
+(never its text). O15 also records how long its request took.
+
+The script that ran passed O15 only on status 0 (no answer) or 503. This
+runbook's shared-namespace paragraph counts no answer as a pass. On both
+chains, O16 (`POST /credentials`) got 502 with no witness, so the issuer failed
+closed. The results files record O15 as `FAIL`, exactly as the script reported
+it: that is the pre-fix classification of a Cloudflare no-origin response.
+`scripts/lib/soak-http.ts` (see "No answer" under O) now classifies that
+response as no answer, so a rerun in this setup passes O15. The recorded
+results are left as produced.
+
+K: the new provider-2 key `0x1d99365571134cca799bcfaecd29135367905d9158af62c95cc8b9afee444c38`
+was registered and revoked on each chain. Its only attestation (K9) was
+invalidated: `0x46a4033b...16f2001` on 84532 and `0x27b71f4e...4601cc` on
+11155111. K20 found no other attestation in the registration window. The
+signing probe read the key from the staging daemon, matching the provisioned
+hash. Destroying the key on its token (README step 6) is still open.
+
+Restored state, read at a fixed block on each chain (84532 block 73224825,
+`0x047bd164...9dcf4`, 04:07:13Z; 11155111 block 12360443, `0x57e29c90...df4fcf6`,
+04:07:24Z):
+- Nothing is paused on the Oracle or the router, globally or for types 1-9.
+- No provider among 1-5 is denied.
+- `signerProvider`: provider 2's key `0x04956ec8...` reads 2, and the drill key reads 0.
+- The credential signer and publisher are the recorded addresses.
+- Each drill attestation reads `isAttestationValid` false and `isAttestationRevoked` true.
+
+A dry run against each results file then passed X0-X9, apart from one Ethereum
+Sepolia funding check. There, X8 for a future combined P, D, K and R run is
+short: GUARDIAN holds 0.00042 ETH and needs 0.00045 ETH at 3x a 0.036 gwei
+gas price.
+
+Gas (wei):
+
+| Chain | GUARDIAN | REGISTRAR | Submitter | Provider 1 publisher (issuer roots) |
+| ----- | -------- | --------- | --------- | ----------------------------------- |
+| 84532 | 3116158391172 | 1753137937726 | 127554489158840 | 3014352199456 |
+| 11155111 | 78170626651069 | 24227096165121 | 1902341343485622 | 65733902512969 |
+
 ## X. Preflight (every run)
 
 | ID | Check | Expected |
@@ -428,7 +510,7 @@ issuer failing closed and existing roots staying provable, then rolls back.
 | R10-R12 | restore `setCredentialSigner(1, original)`; `POST /credentials` | new root valid | `/healthz` 200 |
 | R13, R14 | `setProviderPublisher(1, stranger)` | `getProviderPublisher(1)` = stranger | |
 | R15 | | | `/healthz` 503, `publisher` "not the Oracle's publisher" |
-| R16 | `POST /credentials` | | 5xx, no witness |
+| R16 | `POST /credentials` | | 5xx from the issuer itself, no witness (no answer fails) |
 | R17 | provider 1 roots since R13 | none | |
 | R18 | held 0x04 proof over R12's root | success | |
 | R19 | `revokeCredentialRoot` from the old publisher | `NotProviderPublisher(1, old)` | |
@@ -547,6 +629,69 @@ If the issuer shares the daemon's network namespace (`network_mode:
 container:erc8262-signer-<chain>`), stopping the root daemon also takes the
 issuer offline. O15/O16 then see no answer, which still passes, and
 `rootDaemon.start` must bring the issuer back too.
+
+**No answer.** A response the issuer did not produce counts as no answer
+(`scripts/lib/soak-http.ts`, unit-tested in `test/sdk/soak-http.test.ts`).
+The rule reads the status and the body, never the headers, because behind
+the tunnel every response, the issuer's own included, carries
+`server: cloudflare` and `cf-ray`. The pinned issuer answers every route in
+JSON (xochi-sdk `e9602cab`, `packages/issuer/src/server.ts` `send`; only
+`/metrics` is a plain-text 200), so a JSON body, even `null` or an array, is
+always the issuer's. No answer is:
+- no HTTP response at all (status 0);
+- without a JSON body, a Cloudflare-only origin-failure status: 520-527, or
+  530 (tunnel or origin DNS error). 504 is not Cloudflare-specific and does
+  not count;
+- without a JSON body, a 502 whose body is Cloudflare's own: the text
+  `error code: 502`, or its HTML error page with "Cloudflare Ray ID". Any
+  other non-JSON 502 is not no answer.
+
+Each check that answers this question:
+- O15: passes on no answer or 503.
+- O16 and O21: pass on no answer or any 5xx without a witness
+  (`failedClosed`). Their outcomes do not change under the rule, because
+  every status it adds is a 5xx already.
+- R16: needs the issuer's own refusal, a 5xx whose JSON body is an object
+  (not `null` or an array) without a witness. Any non-JSON 5xx fails it, whether it comes from the edge or a
+  proxy.
+- O20: its setup request must get the issuer's 200 with a JSON body, so the
+  nonce is known to be spent. A 429 is retried, at most 4 attempts in all, each with a
+  freshly signed request and a backoff of 5, 10 and 20 s (or the issuer's
+  `Retry-After`, capped at 60 s). Anything else stops the section.
+- A request with no HTTP answer is recorded as Node's error code (for
+  example `ECONNREFUSED`), `timeout` or `fetch failed`, never as the raw
+  error message, which can name a host.
+- Every error text the script writes to a results file (failed admin
+  transactions, the abort `error`, any `title`, `expected` or `observed`)
+  is redacted in two passes (`scripts/lib/soak-redact.ts`):
+  - First, every endpoint the config names is matched exactly and becomes
+    `<configured endpoint>`. That covers the RPC URLs, the issuer, signer
+    `http` URLs and the `user@host` targets of signer and infra commands.
+  - Each endpoint is matched in its whole and scheme-less forms, and by its
+    origin, host, host name and userinfo.
+  - From the path and query, only secret-looking parts are tokens:
+    - the values of `key`, `token`, `apikey`, `api_key`, `secret` and `auth`
+      parameters;
+    - path segments of 16 or more characters that mix letters and digits
+      with high entropy (never a decimal number, a 0x hex value or a word).
+  - A token matches only when no letter or digit is on either side, so chain
+    ids, hashes, gas values and words such as "Signature" are left intact.
+  - Each token is also matched in its percent-encoded form, and a `%XX`
+    escape counts as a boundary. Any span with `%XX` escapes is also checked
+    decoded. If the decoded view needs redaction, the whole span is replaced
+    by its redacted decoded form.
+  - Then a pattern fallback catches anything else shaped like an endpoint:
+    - `scheme://...` up to the next whitespace;
+    - scheme-less `//host/...` and `host.tld/path`, and `host.tld:<port>`,
+      where the host has two or more dotted labels ending in letters that are
+      not a file extension (`js`, `ts`, `mjs`, `cjs`, `json`, `md`, `sol`,
+      `nr`, `toml`, `lock`, `x`). So `node.js/v22` and `v4.x/release` are
+      left alone, while `rpc.foo.rs/KEY` and `api.v2.example.sh/KEY` are
+      redacted;
+    - the host after `ENOTFOUND`, `EAI_AGAIN`, `ECONNREFUSED` and similar
+      codes.
+- In every check, an issuer 2xx or 4xx fails, as does a 5xx carrying a
+  witness.
 
 Manual, with staging bound to v4: repeat O14-O21 through the widget
 (`widget-stg`). It must show the refusal and never ask the wallet to submit.

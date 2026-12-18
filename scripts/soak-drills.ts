@@ -99,6 +99,19 @@ import { cast } from "./lib/cast.ts";
 import { DaemonRefused, callDaemon, type SignedResponse, type SignerConfig } from "./lib/daemon.ts";
 import { checkErcRef, type ErcRef } from "./lib/erc-ref.ts";
 import { outagePublications, writeCheckpoint, type Publication } from "./lib/soak-evidence.ts";
+import { configureRedaction, redactResult, redactText } from "./lib/soak-redact.ts";
+import {
+  edgeEvidence,
+  failedClosed,
+  healthFailedClosed,
+  httpSummary,
+  issuerRefused,
+  fetchErrorText,
+  reachedIssuer,
+  retryOn429,
+  toHttpResult,
+  type HttpResult,
+} from "./lib/soak-http.ts";
 import { openFork, type Fork } from "./lib/fork.ts";
 import {
   ensureRevoked,
@@ -570,7 +583,7 @@ function writeResults(ctx: Ctx, aborted: boolean, error?: string): void {
     submitter: ctx.submitter,
     dryRun: DRY,
     aborted,
-    ...(error ? { error } : {}),
+    ...(error ? { error: redactText(error) } : {}),
     ercRef: ctx.ercRef,
     xochiSdk: ctx.sdk,
     buildRef: V4_BUILD,
@@ -579,7 +592,7 @@ function writeResults(ctx: Ctx, aborted: boolean, error?: string): void {
     drillKeys: [...ctx.drillKeys],
     drillAttestations: [...ctx.drillAttestations],
     finishedAt: new Date().toISOString(),
-    results: all,
+    results: all.map(redactResult),
   };
   writeCheckpoint(ctx.outPath, summary);
 }
@@ -637,7 +650,7 @@ async function admin(
       criterion,
       title: `${role} ${title}`,
       expected: "status 1",
-      observed: err instanceof Error ? err.message.slice(0, 200) : String(err),
+      observed: redactText(err instanceof Error ? err.message : String(err)).slice(0, 200),
       outcome: "FAIL",
       path: "admin",
     });
@@ -1154,13 +1167,6 @@ async function attestationsBySigner(
 // Issuer client (the widget wire format, signed by the submitter keystore)
 // ---------------------------------------------------------------------------
 
-interface HttpResult {
-  status: number;
-  body: string;
-  json: Record<string, unknown> | undefined;
-  retryAfter: string | null;
-}
-
 const issuerOrigin = (ctx: Ctx): string => new URL(ctx.cfg.issuer as string).origin;
 
 async function httpCall(
@@ -1175,37 +1181,16 @@ async function httpCall(
       headers: body === undefined ? undefined : { "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    const text = await response.text();
-    let json: Record<string, unknown> | undefined;
-    try {
-      json = JSON.parse(text) as Record<string, unknown>;
-    } catch {
-      json = undefined;
-    }
-    return {
-      status: response.status,
-      body: text,
-      json,
-      retryAfter: response.headers.get("retry-after"),
-    };
+    return toHttpResult(response.status, await response.text(), response.headers);
   } catch (err) {
     return {
       status: 0,
-      body: err instanceof Error ? err.message : String(err),
+      body: fetchErrorText(err),
       json: undefined,
       retryAfter: null,
     };
   }
 }
-
-const httpSummary = (r: HttpResult): string =>
-  r.status === 0
-    ? `no answer (${r.body.slice(0, 120)})`
-    : `${String(r.status)} ${String(r.json?.code ?? "")}`.trim();
-
-/** Fail closed means no answer or a server-side refusal, never a 2xx-4xx a bad request earns. */
-const failedClosed = (r: HttpResult): boolean =>
-  (r.status === 0 || r.status >= 500) && r.json?.credentialRoot === undefined;
 
 async function signedRequest(
   ctx: Ctx,
@@ -2714,7 +2699,7 @@ async function signerPublisherRotation(ctx: Ctx): Promise<void> {
         title: "POST /credentials while the publisher is rotated away",
         expected: "refused (5xx), no witness",
         observed: httpSummary(r),
-        outcome: failedClosed(r) && r.status !== 0 ? "pass" : "FAIL",
+        outcome: issuerRefused(r) ? "pass" : "FAIL",
         path: "issuer",
       });
     }
@@ -3379,14 +3364,16 @@ async function outage(ctx: Ctx): Promise<void> {
     infra("rootDaemon", "stop", "O14");
     {
       await sleep(HEALTH_CACHE_MS);
+      const asked = Date.now();
       const h = await healthz(ctx);
+      const took = Math.round((Date.now() - asked) / 1000);
       record({
         id: "O15",
         criterion: "fail closed",
         title: "issuer /healthz with the credential-root daemon down",
         expected: "503 or no answer",
-        observed: `${httpSummary(h)} daemon=${healthField(h, "checks", "daemon")}`,
-        outcome: h.status === 0 || h.status === 503 ? "pass" : "FAIL",
+        observed: `${httpSummary(h)} daemon=${healthField(h, "checks", "daemon")}${edgeEvidence(h)}, request took ${String(took)} s`,
+        outcome: healthFailedClosed(h) ? "pass" : "FAIL",
         path: "issuer",
       });
       const r = await httpCall(ctx, "POST", "/credentials", await signedRequest(ctx, "credential"));
@@ -3395,7 +3382,7 @@ async function outage(ctx: Ctx): Promise<void> {
         criterion: "fail closed",
         title: "POST /credentials with the credential-root daemon down",
         expected: "5xx or no answer, no witness",
-        observed: httpSummary(r),
+        observed: `${httpSummary(r)}${edgeEvidence(r)}`,
         outcome: failedClosed(r) ? "pass" : "FAIL",
         path: "issuer",
       });
@@ -3438,9 +3425,12 @@ async function outage(ctx: Ctx): Promise<void> {
     // its nonce just before the outage; the replay after restart must be inside 300 s.
     const { credential } = await issue(ctx);
     const held = await prove04(ctx, credential, await chainNow(ctx));
-    const spent = await signedRequest(ctx, "signals", { jurisdictionId: EU });
-    const spentAnswer = await httpCall(ctx, "POST", "/compliance-signals", spent);
-    if (spentAnswer.status === 0 || spentAnswer.status === 404)
+    // A transient 429 is retried with a freshly signed request (its nonce was never spent).
+    const { request: spent, answer: spentAnswer } = await retryOn429(async () => {
+      const request = await signedRequest(ctx, "signals", { jurisdictionId: EU });
+      return { request, answer: await httpCall(ctx, "POST", "/compliance-signals", request) };
+    });
+    if (!reachedIssuer(spentAnswer))
       throw new Error(`O: /compliance-signals ${httpSummary(spentAnswer)}`);
     stopped.add("issuer");
     infra("issuer", "stop", "O20");
@@ -3451,7 +3441,7 @@ async function outage(ctx: Ctx): Promise<void> {
         criterion: "fail closed",
         title: "POST /credentials with the issuer down",
         expected: "5xx or no answer, no witness",
-        observed: httpSummary(r),
+        observed: `${httpSummary(r)}${edgeEvidence(r)}`,
         outcome: failedClosed(r) ? "pass" : "FAIL",
         path: "issuer",
       });
@@ -3772,6 +3762,7 @@ async function main(): Promise<void> {
   if (!configPath || !outPath) throw new Error("usage: soak-drills.ts <soak.json> <results.json>");
   installSignalHandlers();
   const cfg = loadConfig(configPath);
+  configureRedaction(cfg);
   const ercRef = checkErcRef();
   const sdk = checkSdkCommit();
   if (sdk.commit !== V4_SDK) throw new Error(`v4 requires @xochi/sdk ${V4_SDK}`);
