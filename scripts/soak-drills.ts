@@ -3369,7 +3369,7 @@ async function outage(ctx: Ctx): Promise<void> {
         criterion: "fail closed",
         title: "issuer /healthz with the credential-root daemon down",
         expected: "503 or no answer",
-        observed: `${httpSummary(h)} daemon=${healthField(h, "checks", "daemon")}${edgeEvidence(h)} body=${JSON.stringify(h.body.slice(0, 40))} after ${String(took)} s`,
+        observed: `${httpSummary(h)} daemon=${healthField(h, "checks", "daemon")}${edgeEvidence(h)}, request took ${String(took)} s`,
         outcome: healthFailedClosed(h) ? "pass" : "FAIL",
         path: "issuer",
       });

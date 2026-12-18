@@ -297,7 +297,10 @@ and the credential-root refresh timer was stopped. Both were restored after the
 O section on each chain (issuer: the original container, original settings).
 Results: `30-base-sepolia-v4-results.json`, `30-sepolia-v4-results.json`. In the
 committed copies, issuer origins and service container names are replaced by
-labels. Nothing else was changed.
+labels. Nothing else was changed. Runs from the fixed script record a `cf-ray`
+without its colo suffix and the body only as a kind (`json`, `empty`,
+`cloudflare-text`, `cloudflare-page`, `other`), never its text. Before
+committing such results, also check them for host names.
 
 | Chain | Window (UTC) | Checks | Failed |
 | ----- | ------------ | ------ | ------ |
@@ -315,14 +318,15 @@ Cloudflare answered for it instead. The results record only
 details below come from the operator's own observation and are not in the
 results files:
 - Base Sepolia: HTTP 524 with no JSON body. The run log stamps O14 at
-  03:46:16Z and O15 at 03:48:32Z, so the request took about 2 min 16 s.
+  03:46:16Z and O15 at 03:48:32Z. O15 waits 11 s for the health cache
+  before it asks, so the request itself took about 2 min 5 s.
 - Ethereum Sepolia: a separate `/healthz` request at 04:04:35Z, while O15's own
   request was outstanding, got HTTP 502 with body `error code: 502`, which is
   Cloudflare's text, not the issuer's JSON.
 
-Runs from the fixed script record the response's `server` and `cf-ray`
-headers, the first 40 bytes of the body and the elapsed time in O15's
-`observed`. They also record the headers in O16's and O21's `observed`.
+Runs from the fixed script record, in O15's, O16's and O21's `observed`, the
+`server` header, the `cf-ray` without its colo suffix and the kind of body
+(never its text). O15 also records how long its request took.
 
 The script that ran passed O15 only on status 0 (no answer) or 503. This
 runbook's shared-namespace paragraph counts no answer as a pass. On both
@@ -647,10 +651,11 @@ Each check that answers this question:
 - O16 and O21: pass on no answer or any 5xx without a witness
   (`failedClosed`). Their outcomes do not change under the rule, because
   every status it adds is a 5xx already.
-- R16: needs the issuer's own refusal (5xx, no witness). It now fails on no
-  answer, where an edge 5xx used to pass it.
-- O20: its setup request must reach the issuer, so no answer or a 404 stops
-  the section.
+- R16: needs the issuer's own refusal, a 5xx with its JSON body and no
+  witness. Any non-JSON 5xx fails it, whether it comes from the edge or a
+  proxy.
+- O20: its setup request must get the issuer's 200 with a JSON body, so the
+  nonce is known to be spent. Anything else stops the section.
 - In every check, an issuer 2xx or 4xx fails, as does a 5xx carrying a
   witness.
 

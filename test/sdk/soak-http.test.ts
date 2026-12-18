@@ -6,6 +6,8 @@ import {
   healthFailedClosed,
   httpSummary,
   issuerRefused,
+  rayId,
+  bodyKind,
   noAnswer,
   reachedIssuer,
   toHttpResult,
@@ -64,7 +66,7 @@ describe("no-answer classification (O15, O16, O21, R16)", () => {
     const r = res(524, "", { Server: "CloudFlare", "CF-RAY": "0000000000000000-XXX" });
     expect(r.server).toBe("cloudflare");
     expect(r.cfRay).toBe("0000000000000000-XXX");
-    expect(edgeEvidence(r)).toBe(" server=cloudflare cf-ray=0000000000000000-XXX");
+    expect(edgeEvidence(r)).toBe(" server=cloudflare cf-ray=0000000000000000 body=empty");
     expect(edgeEvidence(noHttp)).toBe("");
     expect(res(200, "{}", {}).server).toBeNull();
   });
@@ -89,9 +91,42 @@ describe("no-answer classification (O15, O16, O21, R16)", () => {
       expect(issuerRefused(r)).toBe(false);
   });
 
-  it("the O20 setup request must reach the issuer", () => {
+  it("records no colo and no body text", () => {
+    expect(rayId("0000000000000000-XXX")).toBe("0000000000000000");
+    expect(rayId("0000000000000000")).toBe("0000000000000000");
+    expect(rayId("")).toBe("-");
+    expect(rayId(null)).toBe("-");
+    expect(bodyKind(cf502Text)).toBe("cloudflare-text");
+    expect(bodyKind(cf530)).toBe("cloudflare-text");
+    expect(bodyKind(cf502Html)).toBe("cloudflare-page");
+    expect(bodyKind(issuer502)).toBe("json");
+    expect(bodyKind(res(502, "Bad Gateway"))).toBe("other");
+    expect(edgeEvidence(cf502Html)).not.toMatch(/example\.com|XXX/);
+  });
+
+  it("R16 fails on any non-JSON 5xx, Cloudflare's or a proxy's", () => {
+    for (const r of [
+      res(502, "Bad Gateway"),
+      res(502, ""),
+      res(500, "<html>oops</html>"),
+      res(504),
+    ])
+      expect(issuerRefused(r)).toBe(false);
+    expect(issuerRefused(res(502, "null"))).toBe(true);
+  });
+
+  it("the O20 setup request must be served by the issuer (200 JSON)", () => {
     expect(reachedIssuer(ok200)).toBe(true);
-    for (const r of [noHttp, cf524, cf502Text, issuerJson(404, { code: "NOT_FOUND" })])
+    for (const r of [
+      noHttp,
+      cf524,
+      cf502Text,
+      issuerJson(404, { code: "NOT_FOUND" }),
+      issuerJson(429, { code: "RATE_LIMITED_HOLDER" }),
+      issuerJson(503, { code: "PROVIDER_UNAVAILABLE" }),
+      issuerJson(400, { code: "BAD_REQUEST" }),
+      res(200, "plain"),
+    ])
       expect(reachedIssuer(r)).toBe(false);
   });
 

@@ -62,9 +62,24 @@ export const httpSummary = (r: HttpResult): string =>
       ? `no answer (Cloudflare ${String(r.status)}, no issuer body)`
       : `${String(r.status)} ${String(r.json?.code ?? "")}`.trim();
 
-/** Response headers that show which hop answered, for the record. */
+/** A cf-ray without its colo suffix (`<id>-<colo>`): the colo shows where the runner is. */
+export const rayId = (cfRay: string | null | undefined): string =>
+  cfRay ? (cfRay.split("-")[0] ?? "") || "-" : "-";
+
+/** What the body is, without its text: a Cloudflare page can name the origin host. */
+export function bodyKind(r: HttpResult): string {
+  if (r.json !== undefined) return "json";
+  if (r.body.trim() === "") return "empty";
+  if (/^\s*error code: \d+\s*$/i.test(r.body)) return "cloudflare-text";
+  if (/Cloudflare Ray ID/i.test(r.body)) return "cloudflare-page";
+  return "other";
+}
+
+/** Which hop answered, for the record: server header, cf-ray without colo, body kind. */
 export const edgeEvidence = (r: HttpResult): string =>
-  r.status === 0 ? "" : ` server=${String(r.server ?? "-")} cf-ray=${String(r.cfRay ?? "-")}`;
+  r.status === 0
+    ? ""
+    : ` server=${String(r.server ?? "-")} cf-ray=${rayId(r.cfRay)} body=${bodyKind(r)}`;
 
 /**
  * Fail closed means no answer or a server-side refusal, never a 2xx-4xx a bad request earns
@@ -73,11 +88,19 @@ export const edgeEvidence = (r: HttpResult): string =>
 export const failedClosed = (r: HttpResult): boolean =>
   (noAnswer(r) || r.status >= 500) && r.json?.credentialRoot === undefined;
 
-/** The issuer itself refused (5xx, no witness): R16, where an edge answer must not pass. */
-export const issuerRefused = (r: HttpResult): boolean => failedClosed(r) && !noAnswer(r);
+/**
+ * The issuer itself refused (R16): a 5xx with the issuer's JSON body and no witness. The issuer
+ * answers in JSON only, so a non-JSON 5xx (the edge, or any proxy in between) does not pass.
+ */
+export const issuerRefused = (r: HttpResult): boolean =>
+  r.status >= 500 && r.json !== undefined && r.json?.credentialRoot === undefined;
 
 /** O15: issuer /healthz with the credential-root daemon down answers 503, or nothing answers. */
 export const healthFailedClosed = (r: HttpResult): boolean => noAnswer(r) || r.status === 503;
 
-/** The O20 setup request must have reached the issuer, which then spent its nonce. */
-export const reachedIssuer = (r: HttpResult): boolean => !noAnswer(r) && r.status !== 404;
+/**
+ * The O20 setup request must have been served by the issuer (200 with its JSON body), so its
+ * nonce is spent. A 429, 4xx or 5xx may come before the nonce is spent, so O25's replay would
+ * prove nothing; those stop the section instead.
+ */
+export const reachedIssuer = (r: HttpResult): boolean => r.status === 200 && r.json !== undefined;
