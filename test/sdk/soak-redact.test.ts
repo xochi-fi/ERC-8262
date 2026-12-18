@@ -4,10 +4,12 @@ import { describe, expect, it } from "vitest";
 import {
   configureRedaction,
   endpointTokens,
+  hostShaped,
   makeRedactor,
   redactPatterns,
   redactResult,
   redactText,
+  secretLooking,
 } from "../../scripts/lib/soak-redact.ts";
 
 const CFG = {
@@ -107,6 +109,98 @@ describe("pattern fallback for endpoints not in the config", () => {
       "a/b/c and 1.5 ETH",
     ])
       expect(makeRedactor({})(t)).toBe(t);
+  });
+});
+
+describe("evidence survives redaction", () => {
+  const EVIDENCE = [
+    "tx 0x84532aa1b2c3 on chain 84532, gas 1784532 at 6000000 wei",
+    "Ethereum Sepolia (11155111) block 12360443, sepolia gas 0x2d7f",
+    "R9 publication replayed: eth_call: InvalidCredentialSignature()",
+    "W3 identical /sign request twice (daemon replay DB): same signature: true",
+    "signerProvider(0x1d99365571134cca799bcfaecd29135367905d9158af62c95cc8b9afee444c38) = 0",
+  ];
+  const CONFIGS = [
+    { rpc: { "84532": "https://rpc.example.invalid/84532/KEY" } },
+    { rpc: { "11155111": "https://rpc.example.invalid/?network=sepolia&dkey=abc" } },
+    {
+      rpc: { "84532": "https://rpc.example.invalid" },
+      signers: { p2: { http: "http://10.0.0.7:8549/sign" } },
+    },
+    { rpc: { "84532": "https://rpc.example.invalid/v2/sepolia/0x84532aa1b2c3/1784532" } },
+  ];
+
+  it("keeps tx hashes, chain ids, gas values and words under path and query configs", () => {
+    for (const cfg of CONFIGS) {
+      const r = makeRedactor(cfg);
+      for (const t of EVIDENCE) expect(r(t)).toBe(t);
+    }
+  });
+
+  it("keeps every committed result field under those configs", () => {
+    for (const f of ["30-base-sepolia-v4-results.json", "30-sepolia-v4-results.json"]) {
+      const path = fileURLToPath(new URL(`../../docs/qualification/${f}`, import.meta.url));
+      const { results } = JSON.parse(readFileSync(path, "utf8")) as {
+        results: { title: string; expected: string; observed: string }[];
+      };
+      for (const cfg of CONFIGS) {
+        const r = makeRedactor(cfg);
+        for (const x of results)
+          for (const v of [x.title, x.expected, x.observed]) expect(r(v)).toBe(v);
+      }
+    }
+  });
+
+  it("still redacts the endpoint itself and its credential parts", () => {
+    const r = makeRedactor({
+      rpc: {
+        "1": "https://rpc.example.invalid/v2/Ab3dEf9hIj2kLm5nOp7q?network=sepolia&apikey=QK7zz9",
+      },
+    });
+    const out = r(
+      "url rpc.example.invalid failed; key Ab3dEf9hIj2kLm5nOp7q; apikey QK7zz9x QK7zz9 on sepolia",
+    );
+    expect(out).toBe(
+      "url <configured endpoint> failed; key <configured endpoint>; apikey QK7zz9x <configured endpoint> on sepolia",
+    );
+  });
+
+  it("tokens only secret-looking path segments", () => {
+    expect(secretLooking("Ab3dEf9hIj2kLm5nOp7q")).toBe(true);
+    for (const seg of [
+      "84532",
+      "sign",
+      "sepolia",
+      "0x84532aa1b2c3d4e5f6",
+      "averyveryverylongword",
+      "1234567890123456789",
+    ])
+      expect(secretLooking(seg)).toBe(false);
+    expect(endpointTokens({ rpc: { "1": "https://h.example.invalid/84532/KEY" } })).not.toContain(
+      "84532",
+    );
+  });
+});
+
+describe("host-shaped fallback", () => {
+  it("leaves versions and file names alone", () => {
+    for (const t of [
+      "node.js/v22",
+      "v4.x/release",
+      "forge.toml/foo",
+      "0xabc.def/1",
+      "viem@2.47.10/x",
+      "scripts/lib/soak-http.ts",
+    ])
+      expect(redactPatterns(t)).toBe(t);
+  });
+
+  it("recognizes real host names and addresses", () => {
+    for (const h of ["rpc.example.invalid", "eth-sepolia.g.alchemy.com", "10.0.0.7"])
+      expect(hostShaped(h)).toBe(true);
+    for (const h of ["node.js", "v4.x", "forge.toml", "1.2", "api.v2", "0xabc.def"])
+      expect(hostShaped(h)).toBe(false);
+    expect(redactPatterns("see api.example.com/v2/K now")).toBe("see <URL> now");
   });
 });
 

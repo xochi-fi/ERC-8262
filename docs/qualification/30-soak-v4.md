@@ -664,15 +664,26 @@ Each check that answers this question:
 - Every error text the script writes to a results file (failed admin
   transactions, the abort `error`, any `title`, `expected` or `observed`)
   is redacted in two passes (`scripts/lib/soak-redact.ts`):
-  - First, exact matches of every endpoint the config names become
+  - First, every endpoint the config names is matched exactly and becomes
     `<configured endpoint>`. That covers the RPC URLs, the issuer, signer
-    `http` URLs and the `user@host` targets of signer and infra commands. Each
-    is matched whole and in parts: the scheme-less form, origin, host,
-    host:port, userinfo, path, path segments, query string and query values.
+    `http` URLs and the `user@host` targets of signer and infra commands.
+  - Each endpoint is matched in its whole and scheme-less forms, and by its
+    origin, host, host name and userinfo.
+  - From the path and query, only secret-looking parts are tokens:
+    - the values of `key`, `token`, `apikey`, `api_key`, `secret` and `auth`
+      parameters;
+    - path segments of 16 or more characters that mix letters and digits
+      with high entropy (never a decimal number, a 0x hex value or a word).
+  - A token matches only when no letter or digit is on either side, so chain
+    ids, hashes, gas values and words such as "Signature" are left intact.
   - Then a pattern fallback catches anything else shaped like an endpoint:
-    `scheme://...` up to the next whitespace (a `)` or quote can sit inside
-    a URL), scheme-less `//host/...` and `host.tld/path`, and the host after
-    `ENOTFOUND`, `EAI_AGAIN`, `ECONNREFUSED` and similar codes.
+    - `scheme://...` up to the next whitespace;
+    - scheme-less `//host/...` and `host.tld/path`, where the host has dotted
+      labels ending in a TLD of two or more letters that is not a file
+      extension, and no version-like label (so `node.js/v22` and
+      `v4.x/release` are left alone);
+    - the host after `ENOTFOUND`, `EAI_AGAIN`, `ECONNREFUSED` and similar
+      codes.
 - In every check, an issuer 2xx or 4xx fails, as does a 5xx carrying a
   witness.
 

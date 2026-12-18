@@ -22,7 +22,34 @@ export interface EndpointConfig {
 /** Exact-match tokens shorter than this are not redacted on their own (too likely to collide). */
 const MIN_TOKEN = 4;
 
-/** Every exact-match token for one URL, from the full URL down to its key-like parts. */
+/** Query parameters whose values are credentials. */
+const SECRET_PARAM = /^(?:api[_-]?key|key|token|access[_-]?token|secret|auth|apikey)$/i;
+
+/** Shannon entropy in bits per character. */
+function entropy(s: string): number {
+  const counts = new Map<string, number>();
+  for (const c of s) counts.set(c, (counts.get(c) ?? 0) + 1);
+  let h = 0;
+  for (const n of counts.values()) h -= (n / s.length) * Math.log2(n / s.length);
+  return h;
+}
+
+/**
+ * A path segment that looks like a key: 16+ characters, letters and digits mixed, high entropy,
+ * and not a decimal number, a 0x hex value or a plain word.
+ */
+export function secretLooking(seg: string): boolean {
+  if (seg.length < 16) return false;
+  if (/^\d+$/.test(seg) || /^0x[0-9a-f]+$/i.test(seg) || /^[a-z_-]+$/i.test(seg)) return false;
+  return /[a-z]/i.test(seg) && /\d/.test(seg) && entropy(seg) >= 3;
+}
+
+/**
+ * Exact-match tokens for one URL: the whole URL, its scheme-less form, origin, host, hostname and
+ * userinfo, plus only the secret-looking parts of its path and query (credential parameter values,
+ * key-like segments). Other path and query parts are left to the pattern pass: as bare tokens
+ * they would rewrite evidence such as chain ids, hashes and words.
+ */
 export function urlTokens(raw: string): string[] {
   const out = new Set<string>([raw]);
   let u: URL;
@@ -38,20 +65,14 @@ export function urlTokens(raw: string): string[] {
   if (u.username) out.add(decodeURIComponent(u.username));
   if (u.password) out.add(decodeURIComponent(u.password));
   if (u.username || u.password) out.add(`${u.username}:${u.password}`);
-  if (u.pathname.length > 1) {
-    out.add(u.pathname);
-    out.add(`${u.host}${u.pathname}`);
-    for (const seg of u.pathname.split("/")) if (seg) out.add(decodeURIComponent(seg));
+  if (u.pathname.length > 1) out.add(`${u.host}${u.pathname}`);
+  for (const seg of u.pathname.split("/")) {
+    const d = decodeURIComponent(seg);
+    if (secretLooking(d)) out.add(d);
   }
-  if (u.search) {
-    out.add(u.search);
-    out.add(u.search.slice(1));
-    for (const [k, v] of u.searchParams) {
-      out.add(`${k}=${v}`);
-      if (v) out.add(v);
-    }
+  for (const [k, v] of u.searchParams) {
+    if (v && (SECRET_PARAM.test(k) || secretLooking(v))) out.add(v);
   }
-  if (u.hash.length > 1) out.add(u.hash.slice(1));
   return [...out];
 }
 
@@ -82,6 +103,51 @@ export function endpointTokens(cfg: EndpointConfig): string[] {
 
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/** File extensions and names that look like a domain but are not hosts. */
+const NOT_TLD = new Set([
+  "js",
+  "ts",
+  "mjs",
+  "cjs",
+  "jsx",
+  "tsx",
+  "json",
+  "md",
+  "sol",
+  "nr",
+  "sh",
+  "py",
+  "toml",
+  "yml",
+  "yaml",
+  "txt",
+  "html",
+  "css",
+  "log",
+  "lock",
+  "rs",
+  "go",
+  "lua",
+  "ex",
+  "exs",
+  "zig",
+  "sum",
+  "mod",
+]);
+
+/**
+ * A real host name: dotted labels ending in a TLD of 2+ letters that is not a file extension, no
+ * version-like label (v22, 4, x), or a dotted-quad IPv4 address.
+ */
+export function hostShaped(host: string): boolean {
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return true;
+  const labels = host.toLowerCase().split(".");
+  if (labels.length < 2 || labels.some((l) => l === "")) return false;
+  const tld = labels[labels.length - 1] as string;
+  if (!/^[a-z]{2,}$/.test(tld) || NOT_TLD.has(tld)) return false;
+  return !labels.some((l) => /^v?\d+$/.test(l) || /^0x[0-9a-f]*$/.test(l));
+}
+
 /** Pass 2: anything shaped like an endpoint, configured or not. */
 export function redactPatterns(text: string): string {
   return (
@@ -91,9 +157,14 @@ export function redactPatterns(text: string): string {
         return `<${scheme.toLowerCase()} URL>`;
       })
       // scheme-less //host/...
-      .replace(/(^|[^\w:/])\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+[^\s<>]*/gi, "$1<URL>")
+      .replace(/(^|[^\w:/])\/\/([a-z0-9.-]+)[^\s<>]*/gi, (m, pre: string, host: string) =>
+        hostShaped(host) ? `${pre}<URL>` : m,
+      )
       // host.tld/path and host.tld:port/path
-      .replace(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*(?::\d+)?\/[^\s<>]*/gi, "<URL>")
+      .replace(
+        /(?<![\w.@/-])([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?::\d+)?\/[^\s<>]*/gi,
+        (m, host: string) => (hostShaped(host) ? "<URL>" : m),
+      )
       // the host or address after DNS and connect error codes
       .replace(
         /\b(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH)\s+(?!<)[^\s,;]+/g,
@@ -107,7 +178,9 @@ export function makeRedactor(cfg: EndpointConfig = {}): (text: string) => string
   const tokens = [...new Set(endpointTokens(cfg))]
     .filter((t) => t.length >= MIN_TOKEN)
     .sort((a, b) => b.length - a.length);
-  const exact = tokens.length ? new RegExp(tokens.map(escape).join("|"), "gi") : undefined;
+  const exact = tokens.length
+    ? new RegExp(`(?<![A-Za-z0-9])(?:${tokens.map(escape).join("|")})(?![A-Za-z0-9])`, "gi")
+    : undefined;
   return (text: string) =>
     redactPatterns(exact ? text.replace(exact, "<configured endpoint>") : text);
 }
