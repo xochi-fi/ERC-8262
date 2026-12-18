@@ -651,11 +651,16 @@ Each check that answers this question:
 - O16 and O21: pass on no answer or any 5xx without a witness
   (`failedClosed`). Their outcomes do not change under the rule, because
   every status it adds is a 5xx already.
-- R16: needs the issuer's own refusal, a 5xx with its JSON body and no
-  witness. Any non-JSON 5xx fails it, whether it comes from the edge or a
+- R16: needs the issuer's own refusal, a 5xx whose JSON body is an object
+  (not `null` or an array) without a witness. Any non-JSON 5xx fails it, whether it comes from the edge or a
   proxy.
 - O20: its setup request must get the issuer's 200 with a JSON body, so the
-  nonce is known to be spent. Anything else stops the section.
+  nonce is known to be spent. A 429 is retried up to 4 times, each with a
+  freshly signed request and a backoff of 5, 10 and 20 s (or the issuer's
+  `Retry-After`, capped at 60 s). Anything else stops the section.
+- A request with no HTTP answer is recorded as Node's error code (for
+  example `ECONNREFUSED`), `timeout` or `fetch failed`, never as the raw
+  error message, which can name a host.
 - In every check, an issuer 2xx or 4xx fails, as does a 5xx carrying a
   witness.
 

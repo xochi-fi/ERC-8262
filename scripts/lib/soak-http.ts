@@ -93,7 +93,12 @@ export const failedClosed = (r: HttpResult): boolean =>
  * answers in JSON only, so a non-JSON 5xx (the edge, or any proxy in between) does not pass.
  */
 export const issuerRefused = (r: HttpResult): boolean =>
-  r.status >= 500 && r.json !== undefined && r.json?.credentialRoot === undefined;
+  r.status >= 500 && isPlainObject(r.json) && r.json.credentialRoot === undefined;
+
+/** A JSON object body (not null, not an array): the shape of every issuer refusal. */
+export function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
 
 /** O15: issuer /healthz with the credential-root daemon down answers 503, or nothing answers. */
 export const healthFailedClosed = (r: HttpResult): boolean => noAnswer(r) || r.status === 503;
@@ -104,3 +109,42 @@ export const healthFailedClosed = (r: HttpResult): boolean => noAnswer(r) || r.s
  * prove nothing; those stop the section instead.
  */
 export const reachedIssuer = (r: HttpResult): boolean => r.status === 200 && r.json !== undefined;
+
+/**
+ * The recorded text of a request that got no HTTP answer: Node's error code (e.g.
+ * `ECONNREFUSED`, `UND_ERR_CONNECT_TIMEOUT`) or a fixed phrase, never the raw message, which
+ * can name a host.
+ */
+export function fetchErrorText(err: unknown): string {
+  const code = (err as { cause?: { code?: unknown } } | undefined)?.cause?.code;
+  if (typeof code === "string" && /^[A-Z][A-Z0-9_]{1,40}$/.test(code)) return code;
+  if (err instanceof Error && err.name === "TimeoutError") return "timeout";
+  return "fetch failed";
+}
+
+/**
+ * Sends a freshly signed request until the issuer answers anything but 429, at most `attempts`
+ * times, backing off `baseMs`, 2x, 4x ... (or the issuer's Retry-After, capped at `maxMs`).
+ * Returns the last request and its answer, so a caller replays the request that was answered.
+ */
+export async function retryOn429<T>(
+  send: () => Promise<{ request: T; answer: HttpResult }>,
+  opts: {
+    attempts?: number;
+    baseMs?: number;
+    maxMs?: number;
+    sleep?: (ms: number) => Promise<void>;
+  } = {},
+): Promise<{ request: T; answer: HttpResult; tries: number }> {
+  const attempts = opts.attempts ?? 4;
+  const baseMs = opts.baseMs ?? 5_000;
+  const maxMs = opts.maxMs ?? 60_000;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  for (let tries = 1; ; tries++) {
+    const out = await send();
+    if (out.answer.status !== 429 || tries >= attempts) return { ...out, tries };
+    const after = Number(out.answer.retryAfter);
+    const wait = Number.isFinite(after) && after > 0 ? after * 1000 : baseMs * 2 ** (tries - 1);
+    await sleep(Math.min(wait, maxMs));
+  }
+}

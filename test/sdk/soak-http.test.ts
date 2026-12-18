@@ -5,7 +5,10 @@ import {
   failedClosed,
   healthFailedClosed,
   httpSummary,
+  fetchErrorText,
+  isPlainObject,
   issuerRefused,
+  retryOn429,
   rayId,
   bodyKind,
   noAnswer,
@@ -112,7 +115,9 @@ describe("no-answer classification (O15, O16, O21, R16)", () => {
       res(504),
     ])
       expect(issuerRefused(r)).toBe(false);
-    expect(issuerRefused(res(502, "null"))).toBe(true);
+    expect(issuerRefused(res(502, "null"))).toBe(false);
+    expect(issuerRefused(res(502, "[]"))).toBe(false);
+    expect(issuerRefused(res(502, '"oops"'))).toBe(false);
   });
 
   it("the O20 setup request must be served by the issuer (200 JSON)", () => {
@@ -128,6 +133,70 @@ describe("no-answer classification (O15, O16, O21, R16)", () => {
       res(200, "plain"),
     ])
       expect(reachedIssuer(r)).toBe(false);
+  });
+
+  it("accepts only a plain JSON object as the issuer's refusal body", () => {
+    expect(isPlainObject({ code: "X" })).toBe(true);
+    for (const v of [null, [], "x", 1, undefined]) expect(isPlainObject(v)).toBe(false);
+  });
+
+  it("records a no-answer error as a code or fixed phrase, never the raw message", () => {
+    const refused = new TypeError("fetch failed", {
+      cause: Object.assign(new Error("connect ECONNREFUSED issuer.example:443"), {
+        code: "ECONNREFUSED",
+      }),
+    });
+    expect(fetchErrorText(refused)).toBe("ECONNREFUSED");
+    expect(fetchErrorText(new Error("getaddrinfo ENOTFOUND issuer.example"))).toBe("fetch failed");
+    expect(
+      fetchErrorText(Object.assign(new Error("x"), { cause: { code: "bad code host.example" } })),
+    ).toBe("fetch failed");
+    expect(fetchErrorText(new DOMException("The operation timed out", "TimeoutError"))).toBe(
+      "timeout",
+    );
+    expect(fetchErrorText(Object.assign(new Error("t"), { name: "TimeoutError" }))).toBe("timeout");
+    expect(fetchErrorText("string error with host.example")).toBe("fetch failed");
+  });
+
+  it("retries a 429 with a fresh request and bounded backoff, then returns the answered one", async () => {
+    const waits: number[] = [];
+    const answers = [
+      issuerJson(429, { code: "RATE_LIMITED_HOLDER" }),
+      res(429, "{}", { "retry-after": "7" }),
+      ok200,
+    ];
+    let n = 0;
+    const out = await retryOn429(
+      async () => ({ request: ++n, answer: answers[n - 1] as HttpResult }),
+      {
+        baseMs: 1000,
+        sleep: async (ms) => {
+          waits.push(ms);
+        },
+      },
+    );
+    expect(out.request).toBe(3);
+    expect(out.answer.status).toBe(200);
+    expect(out.tries).toBe(3);
+    expect(waits).toEqual([1000, 7000]);
+  });
+
+  it("stops retrying after the attempt cap and on any non-429 answer", async () => {
+    const waits: number[] = [];
+    let n = 0;
+    const capped = await retryOn429(
+      async () => ({ request: ++n, answer: res(429, "{}", { "retry-after": "999" }) }),
+      { attempts: 3, maxMs: 60_000, sleep: async (ms) => void waits.push(ms) },
+    );
+    expect(capped.tries).toBe(3);
+    expect(capped.answer.status).toBe(429);
+    expect(waits).toEqual([60_000, 60_000]);
+    const once = await retryOn429(async () => ({ request: 0, answer: bad400 }), {
+      sleep: async () => {
+        throw new Error("must not wait");
+      },
+    });
+    expect(once.tries).toBe(1);
   });
 
   it("summarizes an edge answer as no answer", () => {

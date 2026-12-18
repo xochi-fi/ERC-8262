@@ -105,7 +105,9 @@ import {
   healthFailedClosed,
   httpSummary,
   issuerRefused,
+  fetchErrorText,
   reachedIssuer,
+  retryOn429,
   toHttpResult,
   type HttpResult,
 } from "./lib/soak-http.ts";
@@ -1182,7 +1184,7 @@ async function httpCall(
   } catch (err) {
     return {
       status: 0,
-      body: err instanceof Error ? err.message : String(err),
+      body: fetchErrorText(err),
       json: undefined,
       retryAfter: null,
     };
@@ -3422,8 +3424,11 @@ async function outage(ctx: Ctx): Promise<void> {
     // its nonce just before the outage; the replay after restart must be inside 300 s.
     const { credential } = await issue(ctx);
     const held = await prove04(ctx, credential, await chainNow(ctx));
-    const spent = await signedRequest(ctx, "signals", { jurisdictionId: EU });
-    const spentAnswer = await httpCall(ctx, "POST", "/compliance-signals", spent);
+    // A transient 429 is retried with a freshly signed request (its nonce was never spent).
+    const { request: spent, answer: spentAnswer } = await retryOn429(async () => {
+      const request = await signedRequest(ctx, "signals", { jurisdictionId: EU });
+      return { request, answer: await httpCall(ctx, "POST", "/compliance-signals", request) };
+    });
     if (!reachedIssuer(spentAnswer))
       throw new Error(`O: /compliance-signals ${httpSummary(spentAnswer)}`);
     stopped.add("issuer");
