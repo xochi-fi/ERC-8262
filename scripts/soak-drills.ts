@@ -99,6 +99,7 @@ import { cast } from "./lib/cast.ts";
 import { DaemonRefused, callDaemon, type SignedResponse, type SignerConfig } from "./lib/daemon.ts";
 import { checkErcRef, type ErcRef } from "./lib/erc-ref.ts";
 import { outagePublications, writeCheckpoint, type Publication } from "./lib/soak-evidence.ts";
+import { redactResult, redactUrls } from "./lib/soak-redact.ts";
 import {
   edgeEvidence,
   failedClosed,
@@ -582,7 +583,7 @@ function writeResults(ctx: Ctx, aborted: boolean, error?: string): void {
     submitter: ctx.submitter,
     dryRun: DRY,
     aborted,
-    ...(error ? { error } : {}),
+    ...(error ? { error: redactUrls(error) } : {}),
     ercRef: ctx.ercRef,
     xochiSdk: ctx.sdk,
     buildRef: V4_BUILD,
@@ -591,7 +592,7 @@ function writeResults(ctx: Ctx, aborted: boolean, error?: string): void {
     drillKeys: [...ctx.drillKeys],
     drillAttestations: [...ctx.drillAttestations],
     finishedAt: new Date().toISOString(),
-    results: all,
+    results: all.map(redactResult),
   };
   writeCheckpoint(ctx.outPath, summary);
 }
@@ -649,7 +650,7 @@ async function admin(
       criterion,
       title: `${role} ${title}`,
       expected: "status 1",
-      observed: err instanceof Error ? err.message.slice(0, 200) : String(err),
+      observed: redactUrls(err instanceof Error ? err.message : String(err)).slice(0, 200),
       outcome: "FAIL",
       path: "admin",
     });

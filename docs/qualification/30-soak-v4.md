@@ -655,12 +655,16 @@ Each check that answers this question:
   (not `null` or an array) without a witness. Any non-JSON 5xx fails it, whether it comes from the edge or a
   proxy.
 - O20: its setup request must get the issuer's 200 with a JSON body, so the
-  nonce is known to be spent. A 429 is retried up to 4 times, each with a
+  nonce is known to be spent. A 429 is retried, at most 4 attempts in all, each with a
   freshly signed request and a backoff of 5, 10 and 20 s (or the issuer's
   `Retry-After`, capped at 60 s). Anything else stops the section.
 - A request with no HTTP answer is recorded as Node's error code (for
   example `ECONNREFUSED`), `timeout` or `fetch failed`, never as the raw
   error message, which can name a host.
+- Every error text the script writes to a results file (failed admin
+  transactions, the abort `error`, any `observed` text) has URLs replaced by
+  `<scheme URL>`, so an RPC URL with an API key in its credentials, path or
+  query never reaches it (`scripts/lib/soak-redact.ts`).
 - In every check, an issuer 2xx or 4xx fails, as does a 5xx carrying a
   witness.
 
