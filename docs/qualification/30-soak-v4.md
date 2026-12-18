@@ -315,10 +315,14 @@ Cloudflare answered for it instead:
 - Ethereum Sepolia: HTTP 502 with `server: cloudflare` and body `error code: 502`.
   These are Cloudflare's own response headers and body, not the issuer's.
 
-The script passes O15 only on status 0 (no answer) or 503. This runbook's
-shared-namespace paragraph counts no answer as a pass. On both chains, O16
-(`POST /credentials`) got 502 with no witness, so the issuer failed closed.
-The results files record O15 as `FAIL`, exactly as the script reported it.
+The script that ran passed O15 only on status 0 (no answer) or 503. This
+runbook's shared-namespace paragraph counts no answer as a pass. On both
+chains, O16 (`POST /credentials`) got 502 with no witness, so the issuer failed
+closed. The results files record O15 as `FAIL`, exactly as the script reported
+it: that is the pre-fix classification of a Cloudflare no-origin response. The
+same PR that records these results changes the classification
+(`scripts/lib/soak-http.ts`, see "No answer" under O), so a rerun passes O15
+in this setup. The recorded results are left as produced.
 
 K: the new provider-2 key `0x1d99365571134cca799bcfaecd29135367905d9158af62c95cc8b9afee444c38`
 was registered and revoked on each chain. Its only attestation (K9) was
@@ -612,6 +616,18 @@ If the issuer shares the daemon's network namespace (`network_mode:
 container:erc8262-signer-<chain>`), stopping the root daemon also takes the
 issuer offline. O15/O16 then see no answer, which still passes, and
 `rootDaemon.start` must bring the issuer back too.
+
+**No answer.** A response the issuer did not produce counts as no answer
+(`scripts/lib/soak-http.ts`, unit-tested in `test/sdk/soak-http.test.ts`):
+- no HTTP response at all (status 0);
+- behind a Cloudflare tunnel, the edge answering for a dead origin: a 520-527,
+  or a 502 with Cloudflare's error body or its `server: cloudflare` / `cf-ray`
+  headers, in either case without a JSON body. The issuer answers every route
+  in JSON, so a JSON body is always the issuer's own answer.
+
+O15 passes on no answer or 503. O16 and O21 pass on no answer or any 5xx
+without a witness. An issuer-generated 2xx or 4xx still fails all three, and
+so does a 5xx carrying a witness.
 
 Manual, with staging bound to v4: repeat O14-O21 through the widget
 (`widget-stg`). It must show the refusal and never ask the wallet to submit.

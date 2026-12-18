@@ -99,6 +99,12 @@ import { cast } from "./lib/cast.ts";
 import { DaemonRefused, callDaemon, type SignedResponse, type SignerConfig } from "./lib/daemon.ts";
 import { checkErcRef, type ErcRef } from "./lib/erc-ref.ts";
 import { outagePublications, writeCheckpoint, type Publication } from "./lib/soak-evidence.ts";
+import {
+  failedClosed,
+  healthFailedClosed,
+  httpSummary,
+  type HttpResult,
+} from "./lib/soak-http.ts";
 import { openFork, type Fork } from "./lib/fork.ts";
 import {
   ensureRevoked,
@@ -1154,13 +1160,6 @@ async function attestationsBySigner(
 // Issuer client (the widget wire format, signed by the submitter keystore)
 // ---------------------------------------------------------------------------
 
-interface HttpResult {
-  status: number;
-  body: string;
-  json: Record<string, unknown> | undefined;
-  retryAfter: string | null;
-}
-
 const issuerOrigin = (ctx: Ctx): string => new URL(ctx.cfg.issuer as string).origin;
 
 async function httpCall(
@@ -1187,6 +1186,8 @@ async function httpCall(
       body: text,
       json,
       retryAfter: response.headers.get("retry-after"),
+      server: response.headers.get("server")?.toLowerCase() ?? null,
+      cfRay: response.headers.get("cf-ray"),
     };
   } catch (err) {
     return {
@@ -1197,15 +1198,6 @@ async function httpCall(
     };
   }
 }
-
-const httpSummary = (r: HttpResult): string =>
-  r.status === 0
-    ? `no answer (${r.body.slice(0, 120)})`
-    : `${String(r.status)} ${String(r.json?.code ?? "")}`.trim();
-
-/** Fail closed means no answer or a server-side refusal, never a 2xx-4xx a bad request earns. */
-const failedClosed = (r: HttpResult): boolean =>
-  (r.status === 0 || r.status >= 500) && r.json?.credentialRoot === undefined;
 
 async function signedRequest(
   ctx: Ctx,
@@ -3386,7 +3378,7 @@ async function outage(ctx: Ctx): Promise<void> {
         title: "issuer /healthz with the credential-root daemon down",
         expected: "503 or no answer",
         observed: `${httpSummary(h)} daemon=${healthField(h, "checks", "daemon")}`,
-        outcome: h.status === 0 || h.status === 503 ? "pass" : "FAIL",
+        outcome: healthFailedClosed(h) ? "pass" : "FAIL",
         path: "issuer",
       });
       const r = await httpCall(ctx, "POST", "/credentials", await signedRequest(ctx, "credential"));
