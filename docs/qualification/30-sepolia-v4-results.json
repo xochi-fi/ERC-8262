@@ -1,0 +1,1864 @@
+{
+  "chainId": 11155111,
+  "oracle": "0x8d4C0fE05503Fb2e693bC315fe617BB675A10557",
+  "router": "0xeD7Af3a201343feC15DBca96D974C8c5DC41ACD0",
+  "submitter": "0xbe2d76D3D54e2d5513010f2Af389EA5DA79B06F3",
+  "dryRun": false,
+  "aborted": false,
+  "ercRef": {
+    "commit": "b558ef3dbad2e3d88a8fef9d10b5b287aa1990cf",
+    "dirty": false,
+    "allowDirty": false
+  },
+  "xochiSdk": {
+    "commit": "e9602cab82b7f6a6a1e0caab90feb121fc8cbe39",
+    "ref": "e9602cab82b7f6a6a1e0caab90feb121fc8cbe39",
+    "overridden": false
+  },
+  "buildRef": "9e62ca8766559226820179e6b612cf3be84e926e",
+  "issuer": "<provider-1 v4 test issuer, chain 11155111>",
+  "issuerRef": "e9602cab82b7f6a6a1e0caab90feb121fc8cbe39",
+  "daemonRefs": {
+    "p2": "e9602cab82b7f6a6a1e0caab90feb121fc8cbe39",
+    "p2new": "e9602cab82b7f6a6a1e0caab90feb121fc8cbe39"
+  },
+  "sections": [
+    "X",
+    "S",
+    "P",
+    "D",
+    "C",
+    "B",
+    "W",
+    "K",
+    "R",
+    "O"
+  ],
+  "drillKeys": [
+    "0x1d99365571134cca799bcfaecd29135367905d9158af62c95cc8b9afee444c38"
+  ],
+  "drillAttestations": [
+    "0x27b71f4ed2eb0e783ecc063024c30233541fd5d92b94cb9e8b0826bc8c4601cc"
+  ],
+  "finishedAt": "2026-12-18T04:05:13.000Z",
+  "results": [
+    {
+      "id": "S1",
+      "criterion": "stale proof",
+      "title": "28-v4 held 0x04 proof from 0x30B4dbC3264aeCdc6ccA4648f3C682412860804F at block 12360362 (root expiry check after 1796860381)",
+      "expected": "CredentialRootExpired(0x2ddab3ea315e226caf4f4a68c882cf49caf56835cb95b2ecd01c1246d4f64f66, 1796687580)",
+      "observed": "eth_call: CredentialRootExpired(0x2ddab3ea315e226caf4f4a68c882cf49caf56835cb95b2ecd01c1246d4f64f66, 1796687580)",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "S2",
+      "criterion": "expired attestation",
+      "title": "28-v4 K1 attestation 0x971ddb6261f9735cbe93632c2b40065492a81934c2af83acf2eb6aa73c80335c (expiresAt 1796773992, block time 1797565788): isAttestationValid, isAttestationRevoked",
+      "expected": "false false",
+      "observed": "false false",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "S3",
+      "criterion": "expired credential root",
+      "title": "isValidCredentialRoot of 28-v4 root A 0x2ddab3ea315e226caf4f4a68c882cf49caf56835cb95b2ecd01c1246d4f64f66 and revoked root B 0x2418f12039cbe782817223a1cef7c7904065eb06c4fa03808e268854d0263031, block time 1797565788",
+      "expected": "false false",
+      "observed": "false false",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "S4",
+      "criterion": "stale proof",
+      "title": "0x01 proof dated MAX_PROOF_AGE + 60 s before the head",
+      "expected": "ProofTimestampStale(",
+      "observed": "eth_call: ProofTimestampStale(1797562128, 1797565788)",
+      "outcome": "pass",
+      "path": "prover"
+    },
+    {
+      "id": "S5",
+      "criterion": "stale proof",
+      "title": "fork: fresh held 0x01 proof (control)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "S6",
+      "criterion": "stale proof",
+      "title": "fork: the held proof delivered MAX_PROOF_AGE + 1 s later (block time 1797569402)",
+      "expected": "ProofTimestampStale(",
+      "observed": "eth_call: ProofTimestampStale(1797565788, 1797569402)",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "S7",
+      "criterion": "expired attestation",
+      "title": "fork: attestation submitted at t0, then the clock past expiresAt: isAttestationValid before, after; isAttestationRevoked; checkCompliance(subject, EU)",
+      "expected": "true false false false",
+      "observed": "true false false false",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "P1",
+      "criterion": "setup",
+      "title": "0x01 attestation A before any pause",
+      "expected": "accepted, attestation valid",
+      "observed": "status success, isAttestationValid true",
+      "outcome": "pass",
+      "tx": "0x7ae0c6d4dadad064cb0e3bac8e5b07c80d2a682a06040164d9da40c72a88482c",
+      "path": "prover"
+    },
+    {
+      "id": "P2",
+      "criterion": "pause",
+      "title": "held proof B before the drill (control)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "prover"
+    },
+    {
+      "id": "P3",
+      "criterion": "pause",
+      "title": "guardian Oracle.pause()",
+      "expected": "status 1",
+      "observed": "status 1, from 0x29db3697c99ece503fca11efae4dae19ad37e297",
+      "outcome": "pass",
+      "tx": "0x97bd453a51ef407f65366847810ee65a3971f36908e52c730e2cbbd188bdcd91",
+      "path": "admin"
+    },
+    {
+      "id": "P4",
+      "criterion": "pause",
+      "title": "B while the Oracle is paused",
+      "expected": "ContractPaused()",
+      "observed": "eth_call: ContractPaused()",
+      "outcome": "pass",
+      "path": "prover"
+    },
+    {
+      "id": "P5",
+      "criterion": "pause",
+      "title": "submitComplianceBatch([B]) while the Oracle is paused",
+      "expected": "ContractPaused()",
+      "observed": "eth_call: ContractPaused()",
+      "outcome": "pass",
+      "path": "prover"
+    },
+    {
+      "id": "P6",
+      "criterion": "reads during pause",
+      "title": "checkCompliance(submitter, EU) valid and holds A; isAttestationValid(A); router.verifyProof(B)",
+      "expected": "true 0xb07fdcb3a71cfa195baaef124e804b22adf2b36d4dc52aeb9616b8834f3a1780 true true",
+      "observed": "true 0xb07fdcb3a71cfa195baaef124e804b22adf2b36d4dc52aeb9616b8834f3a1780 true true",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "P7",
+      "criterion": "pause",
+      "title": "guardian Oracle.unpause()",
+      "expected": "status 1",
+      "observed": "status 1, from 0x29db3697c99ece503fca11efae4dae19ad37e297",
+      "outcome": "pass",
+      "tx": "0x94b81df8f967cc102aca38628f258e38b51829f695d2a4eda544387ec8f1a7af",
+      "path": "admin"
+    },
+    {
+      "id": "P8",
+      "criterion": "pause",
+      "title": "B after Oracle.unpause()",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "prover"
+    },
+    {
+      "id": "P9",
+      "criterion": "pause",
+      "title": "guardian Oracle.pauseProofType(1)",
+      "expected": "status 1",
+      "observed": "status 1, from 0x29db3697c99ece503fca11efae4dae19ad37e297",
+      "outcome": "pass",
+      "tx": "0x4c09997a4e97490d949013b7a5fb95548c0b517872b220b479004b8193f6dcde",
+      "path": "admin"
+    },
+    {
+      "id": "P10",
+      "criterion": "pause",
+      "title": "B while the Oracle pauses type 1",
+      "expected": "ProofTypePaused(1)",
+      "observed": "eth_call: ProofTypePaused(1)",
+      "outcome": "pass",
+      "path": "prover"
+    },
+    {
+      "id": "P11",
+      "criterion": "pause",
+      "title": "0x02 with empty inputs while type 1 is paused: refused by input validation, not the pause",
+      "expected": "InvalidPublicInputLength(2,",
+      "observed": "eth_call: InvalidPublicInputLength(2, 9, 0)",
+      "outcome": "pass",
+      "path": "crafted"
+    },
+    {
+      "id": "P12",
+      "criterion": "reads during pause",
+      "title": "checkCompliance(submitter, EU) valid and holds A; isAttestationValid(A); router.verifyProof(B)",
+      "expected": "true 0xb07fdcb3a71cfa195baaef124e804b22adf2b36d4dc52aeb9616b8834f3a1780 true true",
+      "observed": "true 0xb07fdcb3a71cfa195baaef124e804b22adf2b36d4dc52aeb9616b8834f3a1780 true true",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "P13",
+      "criterion": "pause",
+      "title": "guardian Oracle.unpauseProofType(1)",
+      "expected": "status 1",
+      "observed": "status 1, from 0x29db3697c99ece503fca11efae4dae19ad37e297",
+      "outcome": "pass",
+      "tx": "0xf8a093969ab119c8e5588407ede2b896f418165577f3accfd6f8cc8221a61b8d",
+      "path": "admin"
+    },
+    {
+      "id": "P14",
+      "criterion": "pause",
+      "title": "B after Oracle.unpauseProofType(1)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "prover"
+    },
+    {
+      "id": "P15",
+      "criterion": "pause",
+      "title": "guardian router.pause()",
+      "expected": "status 1",
+      "observed": "status 1, from 0x29db3697c99ece503fca11efae4dae19ad37e297",
+      "outcome": "pass",
+      "tx": "0x7508e126a53e3511fe48259e83cbf607d51b01952a2886777f6ed0385a696b24",
+      "path": "admin"
+    },
+    {
+      "id": "P16",
+      "criterion": "pause",
+      "title": "B while the router is paused (resolveVerifier refuses)",
+      "expected": "ContractPaused()",
+      "observed": "eth_call: ContractPaused()",
+      "outcome": "pass",
+      "path": "prover"
+    },
+    {
+      "id": "P17",
+      "criterion": "reads during pause",
+      "title": "checkCompliance(submitter, EU) valid and holds A; isAttestationValid(A); router.verifyProof(B)",
+      "expected": "true 0xb07fdcb3a71cfa195baaef124e804b22adf2b36d4dc52aeb9616b8834f3a1780 true ContractPaused()",
+      "observed": "true 0xb07fdcb3a71cfa195baaef124e804b22adf2b36d4dc52aeb9616b8834f3a1780 true ContractPaused()",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "P18",
+      "criterion": "pause",
+      "title": "guardian router.unpause()",
+      "expected": "status 1",
+      "observed": "status 1, from 0x29db3697c99ece503fca11efae4dae19ad37e297",
+      "outcome": "pass",
+      "tx": "0x821fe510ce70a0921816d22c93d8c1027339d5bdbe5eaa03ffdb500af57495c7",
+      "path": "admin"
+    },
+    {
+      "id": "P19",
+      "criterion": "pause",
+      "title": "B after router.unpause()",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "prover"
+    },
+    {
+      "id": "P20",
+      "criterion": "pause",
+      "title": "guardian router.pauseProofType(1)",
+      "expected": "status 1",
+      "observed": "status 1, from 0x29db3697c99ece503fca11efae4dae19ad37e297",
+      "outcome": "pass",
+      "tx": "0x12fcc89c974e121fca91c90ece4c3e70777398c4cd34926a8e465ddeac0ad35d",
+      "path": "admin"
+    },
+    {
+      "id": "P21",
+      "criterion": "pause",
+      "title": "B while the router pauses type 1",
+      "expected": "ProofTypePaused(1)",
+      "observed": "eth_call: ProofTypePaused(1)",
+      "outcome": "pass",
+      "path": "prover"
+    },
+    {
+      "id": "P22",
+      "criterion": "pause",
+      "title": "guardian router.unpauseProofType(1)",
+      "expected": "status 1",
+      "observed": "status 1, from 0x29db3697c99ece503fca11efae4dae19ad37e297",
+      "outcome": "pass",
+      "tx": "0xfd3a2a45de44e9b5bff12727095458119dcd352402be97213898798b9761f6ae",
+      "path": "admin"
+    },
+    {
+      "id": "P23",
+      "criterion": "pause",
+      "title": "B after router.unpauseProofType(1)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "prover"
+    },
+    {
+      "id": "P24",
+      "criterion": "pause",
+      "title": "Oracle.pause() from the submitter (no role)",
+      "expected": "NotRole(",
+      "observed": "eth_call: NotRole(0x8b5b16d04624687fcf0d0228f19993c9157c1ed07b41d8d430fd9100eb099fe8, 0xbe2d76D3D54e2d5513010f2Af389EA5DA79B06F3)",
+      "outcome": "pass",
+      "path": "crafted"
+    },
+    {
+      "id": "P25",
+      "criterion": "pause",
+      "title": "B submitted after every pause is lifted",
+      "expected": "accepted, attestation valid",
+      "observed": "status success, isAttestationValid true",
+      "outcome": "pass",
+      "tx": "0x74617f88882c31a022268643a8f5e6c2372dcdbfc80ec12a4e43de2f206547be",
+      "path": "prover"
+    },
+    {
+      "id": "P99",
+      "criterion": "restore",
+      "title": "paused: Oracle, Oracle type 1, router, router type 1",
+      "expected": "false false false false",
+      "observed": "false false false false",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "D1",
+      "criterion": "setup",
+      "title": "0x01 attestation A before any denial",
+      "expected": "accepted, attestation valid",
+      "observed": "status success, isAttestationValid true",
+      "outcome": "pass",
+      "tx": "0x0f04b7191baa7621ee2dbe4146be6bec0f1ed0ae0936a5201d65583bf3e0fb3b",
+      "path": "prover"
+    },
+    {
+      "id": "D2",
+      "criterion": "deny",
+      "title": "held proof B (config 1-3) before the drill (control)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "prover"
+    },
+    {
+      "id": "D3",
+      "criterion": "deny",
+      "title": "guardian denyProvider(2)",
+      "expected": "status 1",
+      "observed": "status 1, from 0x29db3697c99ece503fca11efae4dae19ad37e297",
+      "outcome": "pass",
+      "tx": "0xa9e972efb1aa4bae7783f11b185ea7ee64f144e0f065d585c35cc6c9fd72a04b",
+      "path": "admin"
+    },
+    {
+      "id": "D4",
+      "criterion": "deny",
+      "title": "isProviderDenied(2)",
+      "expected": "true",
+      "observed": "true",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "D5",
+      "criterion": "deny",
+      "title": "B while provider 2 (in B's config) is denied",
+      "expected": "ProviderDenied(2)",
+      "observed": "eth_call: ProviderDenied(2)",
+      "outcome": "pass",
+      "path": "prover"
+    },
+    {
+      "id": "D6",
+      "criterion": "reads during denial",
+      "title": "checkCompliance(submitter, EU) valid and holds A; isAttestationValid(A)",
+      "expected": "true 0xa18ae660cdf46dd6b6493fce70aeac3eaa9d88e8b368cddf5dbd32ef552ee71b true",
+      "observed": "true 0xa18ae660cdf46dd6b6493fce70aeac3eaa9d88e8b368cddf5dbd32ef552ee71b true",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "D7",
+      "criterion": "deny",
+      "title": "guardian undenyProvider(2)",
+      "expected": "status 1",
+      "observed": "status 1, from 0x29db3697c99ece503fca11efae4dae19ad37e297",
+      "outcome": "pass",
+      "tx": "0xc198869134354966e6fd783b653b018614061dd987559215ad459550b7ec6320",
+      "path": "admin"
+    },
+    {
+      "id": "D8",
+      "criterion": "deny",
+      "title": "B after undenyProvider(2)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "prover"
+    },
+    {
+      "id": "D9",
+      "criterion": "deny",
+      "title": "guardian denyProvider(4) (outside the config)",
+      "expected": "status 1",
+      "observed": "status 1, from 0x29db3697c99ece503fca11efae4dae19ad37e297",
+      "outcome": "pass",
+      "tx": "0xaf05d132ce5b2eb9e5450b545d0b9e2dfda3e19ff315601089f839229ff721e7",
+      "path": "admin"
+    },
+    {
+      "id": "D10",
+      "criterion": "deny",
+      "title": "B while provider 4 is denied (no effect on config 1-3)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "prover"
+    },
+    {
+      "id": "D11",
+      "criterion": "deny",
+      "title": "guardian undenyProvider(4)",
+      "expected": "status 1",
+      "observed": "status 1, from 0x29db3697c99ece503fca11efae4dae19ad37e297",
+      "outcome": "pass",
+      "tx": "0x6aa81506129c0a002eb93ac679c19ed97f74c0301d9f8f458a8885bd34343cde",
+      "path": "admin"
+    },
+    {
+      "id": "D99",
+      "criterion": "restore",
+      "title": "isProviderDenied(2), isProviderDenied(4) after the drill",
+      "expected": "false false",
+      "observed": "false false",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "C1",
+      "criterion": "control",
+      "title": "fork: held 0x01 proof under the current config",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "C2",
+      "criterion": "rollback",
+      "title": "fork: CONFIG updateProviderConfig(current config)",
+      "expected": "ConfigAlreadyCurrent()",
+      "observed": "eth_call: ConfigAlreadyCurrent()",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "C3",
+      "criterion": "rotation",
+      "title": "fork: config Oracle.updateProviderConfig(0x0000000000000000000000000000000000000000000000000000000050a4c0f1, soak, 1,2,3)",
+      "expected": "status 1",
+      "observed": "status success",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "C4",
+      "criterion": "rotation",
+      "title": "fork: providerConfigHash(), isValidConfig(old)",
+      "expected": "0x0000000000000000000000000000000000000000000000000000000050a4c0f1 true",
+      "observed": "0x0000000000000000000000000000000000000000000000000000000050a4c0f1 true",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "C5",
+      "criterion": "rotation",
+      "title": "fork: held proof under the old config after the rotation (still accepted)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "C6",
+      "criterion": "rotation",
+      "title": "fork: held proof with config_hash set to the new config, no provider set bound yet (crafted)",
+      "expected": "InvalidProviderSetHash(0x0000000000000000000000000000000000000000000000000000000050a4c0f1, 0x14b6becf762f80a24078e62fc9a7eca246b8e406d19962dda817b173f30a94b2)",
+      "observed": "eth_call: InvalidProviderSetHash(0x0000000000000000000000000000000000000000000000000000000050a4c0f1, 0x14b6becf762f80a24078e62fc9a7eca246b8e406d19962dda817b173f30a94b2)",
+      "outcome": "pass",
+      "path": "crafted"
+    },
+    {
+      "id": "C7",
+      "criterion": "rollback",
+      "title": "fork: CONFIG updateProviderConfig(old config) (a registered hash is refused)",
+      "expected": "AlreadyRegistered()",
+      "observed": "eth_call: AlreadyRegistered()",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "C8",
+      "criterion": "rotation",
+      "title": "fork: registrar Oracle.registerProviderSetHash(0x0000000000000000000000000000000000000000000000000000000050a4c0f1, 0x14b6becf762f80a24078e62fc9a7eca246b8e406d19962dda817b173f30a94b2)",
+      "expected": "status 1",
+      "observed": "status success",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "C9",
+      "criterion": "rotation",
+      "title": "fork: the crafted proof once the set is bound: past input validation, refused by the verifier",
+      "expected": "ProofVerificationFailed() or SumcheckFailed() or ShpleminiFailed() or ConsistencyCheckFailed()",
+      "observed": "eth_call: SumcheckFailed()",
+      "outcome": "pass",
+      "path": "crafted"
+    },
+    {
+      "id": "C10",
+      "criterion": "rotation",
+      "title": "fork: guardian Oracle.revokeConfig(0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405)",
+      "expected": "status 1",
+      "observed": "status success",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "C11",
+      "criterion": "rotation",
+      "title": "fork: held proof under the revoked old config",
+      "expected": "InvalidConfigHash(0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405)",
+      "observed": "eth_call: InvalidConfigHash(0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405)",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "C12",
+      "criterion": "rotation",
+      "title": "fork: attestation A (old config) after revokeConfig: isAttestationValid, checkCompliance",
+      "expected": "true true",
+      "observed": "true true",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "C13",
+      "criterion": "rollback",
+      "title": "fork: CONFIG updateProviderConfig(old config) after its revocation",
+      "expected": "ConfigPermanentlyRevoked(0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405)",
+      "observed": "eth_call: ConfigPermanentlyRevoked(0x18574f427f33c6c77af53be06544bd749c9a1db855599d950af61ea613df8405)",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "C14",
+      "criterion": "rollback",
+      "title": "fork: GUARDIAN revokeConfig(current config)",
+      "expected": "CannotRevokeCurrentConfig()",
+      "observed": "eth_call: CannotRevokeCurrentConfig()",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "B1",
+      "criterion": "setup",
+      "title": "fork: config Oracle.updateAttestationTTL(2592000)",
+      "expected": "status 1",
+      "observed": "status success",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "B2",
+      "criterion": "setup",
+      "title": "fork: attestation A1 verified by v1 0x1D253484c6F012bF5998cA2c4E164E0a5c4B5F17",
+      "expected": "0x1D253484c6F012bF5998cA2c4E164E0a5c4B5F17",
+      "observed": "0x1D253484c6F012bF5998cA2c4E164E0a5c4B5F17",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "B3",
+      "criterion": "upgrade",
+      "title": "fork: config router.proposeVerifier(1, 0x688049b2815Daf82CE840884652405f764820c08, 0x875ef97a77755c85f989c0d61639ae994a45f53ce08505b12acb665342b89a07)",
+      "expected": "status 1",
+      "observed": "status success",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "B4",
+      "criterion": "upgrade",
+      "title": "fork: executeVerifierUpdate(1) before VERIFIER_TIMELOCK",
+      "expected": "TimelockNotElapsed(1,",
+      "observed": "eth_call: TimelockNotElapsed(1, 1797652560)",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "B5",
+      "criterion": "upgrade",
+      "title": "fork: config router.executeVerifierUpdate(1)",
+      "expected": "status 1",
+      "observed": "status success",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "B6",
+      "criterion": "upgrade",
+      "title": "fork: getVerifier(1), getVerifierVersion(1)",
+      "expected": "0x688049b2815Daf82CE840884652405f764820c08 2",
+      "observed": "0x688049b2815Daf82CE840884652405f764820c08 2",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "B7",
+      "criterion": "upgrade",
+      "title": "fork: attestation A2 verified by v2",
+      "expected": "0x688049b2815Daf82CE840884652405f764820c08",
+      "observed": "0x688049b2815Daf82CE840884652405f764820c08",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "B8",
+      "criterion": "incident",
+      "title": "fork: guardian router.pauseProofType(1)",
+      "expected": "status 1",
+      "observed": "status success",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "B9",
+      "criterion": "incident",
+      "title": "fork: fresh 0x01 while the router pauses type 1",
+      "expected": "ProofTypePaused(1)",
+      "observed": "eth_call: ProofTypePaused(1)",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "B10",
+      "criterion": "incident",
+      "title": "fork: GUARDIAN revokeVerifierVersion(1, v2's version) while v2 is current",
+      "expected": "CannotRevokeCurrentVersion(1)",
+      "observed": "eth_call: CannotRevokeCurrentVersion(1)",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "B11",
+      "criterion": "rollback",
+      "title": "fork: config router.proposeVerifier(1, 0x1D253484c6F012bF5998cA2c4E164E0a5c4B5F17, 0x875ef97a77755c85f989c0d61639ae994a45f53ce08505b12acb665342b89a07)",
+      "expected": "status 1",
+      "observed": "status success",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "B12",
+      "criterion": "rollback",
+      "title": "fork: config router.executeVerifierUpdate(1)",
+      "expected": "status 1",
+      "observed": "status success",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "B13",
+      "criterion": "rollback",
+      "title": "fork: getVerifier(1), getVerifierVersion(1) after the rollback",
+      "expected": "0x1D253484c6F012bF5998cA2c4E164E0a5c4B5F17 3",
+      "observed": "0x1D253484c6F012bF5998cA2c4E164E0a5c4B5F17 3",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "B14",
+      "criterion": "rollback",
+      "title": "fork: A1, A2 before the revocation: isAttestationValid",
+      "expected": "true true",
+      "observed": "true true",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "B15",
+      "criterion": "revoke",
+      "title": "fork: config router.proposeVersionRevocation(1, 2)",
+      "expected": "status 1",
+      "observed": "status success",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "B16",
+      "criterion": "revoke",
+      "title": "fork: executeVersionRevocation before REVOCATION_TIMELOCK",
+      "expected": "TimelockNotElapsed(1,",
+      "observed": "eth_call: TimelockNotElapsed(1, 1797760566)",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "B17",
+      "criterion": "revoke",
+      "title": "fork: guardian router.cancelVersionRevocation(1, 2)",
+      "expected": "status 1",
+      "observed": "status success",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "B18",
+      "criterion": "revoke",
+      "title": "fork: getPendingRevocation(1, v2's version) after the cancel",
+      "expected": "0",
+      "observed": "0",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "B19",
+      "criterion": "revoke",
+      "title": "fork: guardian router.revokeVerifierVersion(1, 2)",
+      "expected": "status 1",
+      "observed": "status success",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "B20",
+      "criterion": "revoke",
+      "title": "fork: isVersionRevoked(1, v2's version), isVerifierRevoked(1, v2), isVerifierRevoked(1, v1)",
+      "expected": "true true false",
+      "observed": "true true false",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "B21",
+      "criterion": "revoke",
+      "title": "fork: A2 (minted by v2): isAttestationValid, isAttestationRevoked; checkCompliance(subject, EU) (slot holds A2)",
+      "expected": "false true false",
+      "observed": "false true false",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "B22",
+      "criterion": "revoke",
+      "title": "fork: A1 (minted by v1): isAttestationValid, isAttestationRevoked",
+      "expected": "true false",
+      "observed": "true false",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "B23",
+      "criterion": "restore",
+      "title": "fork: guardian router.unpauseProofType(1)",
+      "expected": "status 1",
+      "observed": "status success",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "B24",
+      "criterion": "revoke",
+      "title": "fork: verifyProofAtVersion(1, v2's version, B9's proof)",
+      "expected": "VersionRevoked(1, 2)",
+      "observed": "eth_call: VersionRevoked(1, 2)",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "B25",
+      "criterion": "revoke",
+      "title": "fork: CONFIG proposeVerifier(1, v2) after its revocation",
+      "expected": "VerifierAddressRevoked(1, 0x688049b2815Daf82CE840884652405f764820c08)",
+      "observed": "eth_call: VerifierAddressRevoked(1, 0x688049b2815Daf82CE840884652405f764820c08)",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "B26",
+      "criterion": "restore",
+      "title": "fork: the subject re-proves after the rollback: verifierUsed, checkCompliance",
+      "expected": "0x1D253484c6F012bF5998cA2c4E164E0a5c4B5F17 true",
+      "observed": "0x1D253484c6F012bF5998cA2c4E164E0a5c4B5F17 true",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "W1",
+      "criterion": "delayed",
+      "title": "28-v4 root A's publication (tx 0x0860ba90a1bd60a479c9c7ed72ff16d0dfc685f3cfa828a98e609f13c838014f) sent again by 0x295549B486Ace7ca2DA74CAFc03A0D25245da9D3, window 1796687508-1796689368",
+      "expected": "CredentialSignatureOutOfWindow(1796687508, 1796689368)",
+      "observed": "eth_call: CredentialSignatureOutOfWindow(1796687508, 1796689368)",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "W2",
+      "criterion": "duplicate",
+      "title": "28-v4 K1 submission 0xe4bb2d9763b10cd401dd776a7301f10959ca06dfc7d40368d6c4e0bbc2895f38 sent again by 0x30B4dbC3264aeCdc6ccA4648f3C682412860804F (proof timestamp 1796687580)",
+      "expected": "CredentialRootExpired(",
+      "observed": "eth_call: CredentialRootExpired(0x2ddab3ea315e226caf4f4a68c882cf49caf56835cb95b2ecd01c1246d4f64f66, 1796687580)",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "W3",
+      "criterion": "duplicate",
+      "title": "identical /sign request twice (daemon replay DB): same signature",
+      "expected": "true",
+      "observed": "true",
+      "outcome": "pass",
+      "path": "daemon"
+    },
+    {
+      "id": "W4",
+      "criterion": "delayed",
+      "title": "/sign dated 330 s before the head (delayed)",
+      "expected": "403 TIMESTAMP_OUT_OF_WINDOW",
+      "observed": "{\"error\":\"timestamp 1797565890 outside [1797565925, 1797566255]\",\"code\":\"TIMESTAMP_OUT_OF_WINDOW\"}",
+      "outcome": "pass",
+      "path": "daemon"
+    },
+    {
+      "id": "W5",
+      "criterion": "delayed",
+      "title": "/sign dated 60 s after the head",
+      "expected": "403 TIMESTAMP_OUT_OF_WINDOW",
+      "observed": "{\"error\":\"timestamp 1797566280 outside [1797565925, 1797566255]\",\"code\":\"TIMESTAMP_OUT_OF_WINDOW\"}",
+      "outcome": "pass",
+      "path": "daemon"
+    },
+    {
+      "id": "W6",
+      "criterion": "duplicate",
+      "title": "the same signed /credentials request again",
+      "expected": "409 NONCE_REPLAYED",
+      "observed": "409 NONCE_REPLAYED",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "W7",
+      "criterion": "duplicate",
+      "title": "the publication of W6's root sent again by 0x295549B486Ace7ca2DA74CAFc03A0D25245da9D3 inside its window",
+      "expected": "CredentialRootAlreadyPublished(0x2aa92896b67952a443061dd8feb6d35dd187a44c938346941befb0a5130e0dff)",
+      "observed": "eth_call: CredentialRootAlreadyPublished(0x2aa92896b67952a443061dd8feb6d35dd187a44c938346941befb0a5130e0dff)",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "W8",
+      "criterion": "delayed",
+      "title": "/credentials issued 330 s before the head (delayed)",
+      "expected": "403 REQUEST_EXPIRED",
+      "observed": "403 REQUEST_EXPIRED",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "W9",
+      "criterion": "delayed",
+      "title": "/credentials issued 90 s after the head",
+      "expected": "403 REQUEST_EXPIRED",
+      "observed": "403 REQUEST_EXPIRED",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "W10",
+      "criterion": "duplicate",
+      "title": "the same signed /compliance-signals request twice",
+      "expected": "200 409 NONCE_REPLAYED",
+      "observed": "200 409 NONCE_REPLAYED",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "W11",
+      "criterion": "duplicate",
+      "title": "fork: the accepted 0x04 proof (0x64d9f8a9d5a97397399942adfa8621bacaa599b058426e2e315082fcd8f78e3c) delivered again",
+      "expected": "ProofAlreadyUsed(0x64d9f8a9d5a97397399942adfa8621bacaa599b058426e2e315082fcd8f78e3c)",
+      "observed": "eth_call: ProofAlreadyUsed(0x64d9f8a9d5a97397399942adfa8621bacaa599b058426e2e315082fcd8f78e3c)",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "W12",
+      "criterion": "duplicate",
+      "title": "fork: a second 0x04 proof over the same credential and holder-chosen timestamp (new proof bytes)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "W13",
+      "criterion": "duplicate",
+      "title": "fork: a second 0x07 proof over the same /sign answer, after the first was accepted",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "W14",
+      "criterion": "duplicate",
+      "title": "fork: guardian Oracle.invalidateAttestation(0x93715e615c6959da768134ebc066889503dea4215700ef73ad7310a2829fdcb0)",
+      "expected": "status 1",
+      "observed": "status success",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "W15",
+      "criterion": "duplicate",
+      "title": "fork: checkCompliance(EU) after GUARDIAN invalidates the first 0x07, then after the second proof of the same bundle lands (0xba8f5e2b180a5194fd062716f4da2ca09be6fa565b0f7b99329a25342b7c9fff)",
+      "expected": "false true",
+      "observed": "false true",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "W16",
+      "criterion": "delayed",
+      "title": "fork: a third proof of that bundle after signed timestamp + MAX_PROOF_AGE",
+      "expected": "ProofTimestampStale(",
+      "observed": "eth_call: ProofTimestampStale(1797566232, 1797569854)",
+      "outcome": "pass",
+      "path": "anvil fork"
+    },
+    {
+      "id": "K1",
+      "criterion": "rotation",
+      "title": "0x07 by p2new 0x1d99365571134cca799bcfaecd29135367905d9158af62c95cc8b9afee444c38 before registration",
+      "expected": "InvalidSignerPubkeyHash(0x1d99365571134cca799bcfaecd29135367905d9158af62c95cc8b9afee444c38)",
+      "observed": "eth_call: InvalidSignerPubkeyHash(0x1d99365571134cca799bcfaecd29135367905d9158af62c95cc8b9afee444c38)",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "K2",
+      "criterion": "rotation",
+      "title": "registrar registerSignerPubkeyHash(p2new 0x1d99365571134cca799bcfaecd29135367905d9158af62c95cc8b9afee444c38, 2)",
+      "expected": "status 1",
+      "observed": "status 1, from 0xebf3f26258a31cde816bcfd730183ddbffb09cd3",
+      "outcome": "pass",
+      "tx": "0x0dc23c46ff9489d18a127489cf05b2d4ddd9596749241e211c402d3a8bbcd151",
+      "path": "admin"
+    },
+    {
+      "id": "K3",
+      "criterion": "rotation",
+      "title": "signerProvider(p2new) after registration",
+      "expected": "2",
+      "observed": "2",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "K4",
+      "criterion": "rotation",
+      "title": "0x07 by the old key during the overlap",
+      "expected": "accepted, attestation valid",
+      "observed": "status success, isAttestationValid true",
+      "outcome": "pass",
+      "tx": "0xb81a6118e49ef254d4b2467eb08c9109edbb77b5cf4ca7fb7650783c3debfe14",
+      "path": "raw witness"
+    },
+    {
+      "id": "K5",
+      "criterion": "rotation",
+      "title": "0x07 by p2new during the overlap",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "K6",
+      "criterion": "rotation",
+      "title": "registrar revokeSignerPubkeyHash(old 0x04956ec810208952312b4fab57db1636d44b29ecaf9e2f29b32e50c85b13c6e7)",
+      "expected": "status 1",
+      "observed": "status 1, from 0xebf3f26258a31cde816bcfd730183ddbffb09cd3",
+      "outcome": "pass",
+      "tx": "0x526cefd14cbee09847d38f6d9c8935242c21b369fe0818502b743b3c897262ae",
+      "path": "admin"
+    },
+    {
+      "id": "K7",
+      "criterion": "rotation",
+      "title": "signerProvider(old) after revocation",
+      "expected": "0",
+      "observed": "0",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "K8",
+      "criterion": "rotation",
+      "title": "held 0x07 by the old key after its revocation",
+      "expected": "InvalidSignerPubkeyHash(0x04956ec810208952312b4fab57db1636d44b29ecaf9e2f29b32e50c85b13c6e7)",
+      "observed": "eth_call: InvalidSignerPubkeyHash(0x04956ec810208952312b4fab57db1636d44b29ecaf9e2f29b32e50c85b13c6e7)",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "K9",
+      "criterion": "rotation",
+      "title": "held 0x07 by p2new after the old key's revocation",
+      "expected": "accepted, attestation valid",
+      "observed": "status success, isAttestationValid true",
+      "outcome": "pass",
+      "tx": "0x671956144c66846d137d432ddd5299986b0a77a2b559d8249a2e73d432912ecd",
+      "path": "raw witness"
+    },
+    {
+      "id": "K10",
+      "criterion": "rotation",
+      "title": "isAttestationValid(K4's attestation, old key) after revocation (blocks new submissions only)",
+      "expected": "true",
+      "observed": "true",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "K11",
+      "criterion": "restore",
+      "title": "registrar registerSignerPubkeyHash(old 0x04956ec810208952312b4fab57db1636d44b29ecaf9e2f29b32e50c85b13c6e7, 2)",
+      "expected": "status 1",
+      "observed": "status 1, from 0xebf3f26258a31cde816bcfd730183ddbffb09cd3",
+      "outcome": "pass",
+      "tx": "0xfa86d786f134eb48d94fcb03b0c9435304c48505a4b7e8e718a718fb31a3397d",
+      "path": "admin"
+    },
+    {
+      "id": "K12",
+      "criterion": "restore",
+      "title": "signerProvider(old) after re-registration",
+      "expected": "2",
+      "observed": "2",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "K13",
+      "criterion": "restore",
+      "title": "K8's held proof by the old key after re-registration",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "K14",
+      "criterion": "restore",
+      "title": "registrar revokeSignerPubkeyHash(p2new 0x1d99365571134cca799bcfaecd29135367905d9158af62c95cc8b9afee444c38)",
+      "expected": "status 1",
+      "observed": "status 1, from 0xebf3f26258a31cde816bcfd730183ddbffb09cd3",
+      "outcome": "pass",
+      "tx": "0x4b523b211b9cb3d7b07ef0154809b1b20254c5ef0ed6e449f77153d3b00d851c",
+      "path": "admin"
+    },
+    {
+      "id": "K15",
+      "criterion": "restore",
+      "title": "signerProvider(p2new) after revocation",
+      "expected": "0",
+      "observed": "0",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "K16",
+      "criterion": "restore",
+      "title": "K9's p2new proof replayed after p2new's revocation (validation precedes the replay key)",
+      "expected": "InvalidSignerPubkeyHash(0x1d99365571134cca799bcfaecd29135367905d9158af62c95cc8b9afee444c38)",
+      "observed": "eth_call: InvalidSignerPubkeyHash(0x1d99365571134cca799bcfaecd29135367905d9158af62c95cc8b9afee444c38)",
+      "outcome": "pass",
+      "path": "raw witness"
+    },
+    {
+      "id": "K17",
+      "criterion": "compromise",
+      "title": "isAttestationValid(K9's attestation, p2new) after p2new's revocation",
+      "expected": "true",
+      "observed": "true",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "K18",
+      "criterion": "compromise",
+      "title": "guardian invalidateAttestation(0x27b71f4ed2eb0e783ecc063024c30233541fd5d92b94cb9e8b0826bc8c4601cc)",
+      "expected": "status 1",
+      "observed": "status 1, from 0x29db3697c99ece503fca11efae4dae19ad37e297",
+      "outcome": "pass",
+      "tx": "0xffd8725b7897a6c90676b2121271fc4b4b85a12282ea7e27c06a005407f7a9ee",
+      "path": "admin"
+    },
+    {
+      "id": "K19",
+      "criterion": "compromise",
+      "title": "isAttestationValid, isAttestationRevoked of K9's attestation after invalidateAttestation",
+      "expected": "false true",
+      "observed": "false true",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "K20",
+      "criterion": "restore",
+      "title": "p2new attestations in blocks 12360399-12360407: 0x27b71f4ed2eb0e783ecc063024c30233541fd5d92b94cb9e8b0826bc8c4601cc",
+      "expected": "all revoked",
+      "observed": "all revoked",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "K99",
+      "criterion": "restore",
+      "title": "signerProvider(old), signerProvider(p2new) after the drill",
+      "expected": "2 0",
+      "observed": "2 0",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "R1",
+      "criterion": "issuer",
+      "title": "issuer /healthz before the drill",
+      "expected": "200 credentialSigner=ok",
+      "observed": "200 credentialSigner=ok",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "R2",
+      "criterion": "control",
+      "title": "held 0x04 proof over the issuer's new root 0x0df951732ff1216b8e79b50204a0d4996bf61e9d2d138aab7d9cd4e3f828c83c",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "R3",
+      "criterion": "rotation",
+      "title": "registrar setCredentialSigner(1, 0xB867beD93572F6b61b2234ed93b9318A4eb43c7E)",
+      "expected": "status 1",
+      "observed": "status 1, from 0xebf3f26258a31cde816bcfd730183ddbffb09cd3",
+      "outcome": "pass",
+      "tx": "0x0d92a2c020ef89ac2e374f7f8793253fa3ade0f893e1eb4ec1b4ccbb2b5da789",
+      "path": "admin"
+    },
+    {
+      "id": "R4",
+      "criterion": "rotation",
+      "title": "getCredentialSigner(1)",
+      "expected": "0xB867beD93572F6b61b2234ed93b9318A4eb43c7E",
+      "observed": "0xB867beD93572F6b61b2234ed93b9318A4eb43c7E",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "R5",
+      "criterion": "issuer",
+      "title": "issuer /healthz with the daemon key no longer the Oracle's signer",
+      "expected": "503 credentialSigner=not the Oracle's signer",
+      "observed": "503 credentialSigner=not the Oracle's signer",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "R6",
+      "criterion": "fail closed",
+      "title": "POST /credentials while the signer is rotated away",
+      "expected": "503 UNAVAILABLE",
+      "observed": "503 UNAVAILABLE",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "R7",
+      "criterion": "fail closed",
+      "title": "provider 1 roots published since R3",
+      "expected": "none",
+      "observed": "none",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "R8",
+      "criterion": "rotation",
+      "title": "R2's held proof after the signer rotation (published roots stay provable)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "R9",
+      "criterion": "rotation",
+      "title": "root 0x0df951732ff1216b8e79b50204a0d4996bf61e9d2d138aab7d9cd4e3f828c83c's publication (old key's signature) replayed by 0x295549B486Ace7ca2DA74CAFc03A0D25245da9D3",
+      "expected": "InvalidCredentialSignature()",
+      "observed": "eth_call: InvalidCredentialSignature()",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "R10",
+      "criterion": "restore",
+      "title": "registrar setCredentialSigner(1, 0x2d14898c63FddD059632B709A6ffeCdBD3f23D1f)",
+      "expected": "status 1",
+      "observed": "status 1, from 0xebf3f26258a31cde816bcfd730183ddbffb09cd3",
+      "outcome": "pass",
+      "tx": "0x68da98c7cdba086944bd9bcc105cdfa3961cf7058a98e1d7e30aa781ed171156",
+      "path": "admin"
+    },
+    {
+      "id": "R11",
+      "criterion": "issuer",
+      "title": "issuer /healthz after the signer is restored",
+      "expected": "200 credentialSigner=ok",
+      "observed": "200 credentialSigner=ok",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "R12",
+      "criterion": "restore",
+      "title": "POST /credentials after the restore publishes a new root",
+      "expected": "true",
+      "observed": "true",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "R13",
+      "criterion": "rotation",
+      "title": "registrar setProviderPublisher(1, 0xB867beD93572F6b61b2234ed93b9318A4eb43c7E)",
+      "expected": "status 1",
+      "observed": "status 1, from 0xebf3f26258a31cde816bcfd730183ddbffb09cd3",
+      "outcome": "pass",
+      "tx": "0xf7fd6550336a2209c64a890751176e8123b117760f7ddd3349bad8dc195c8aef",
+      "path": "admin"
+    },
+    {
+      "id": "R14",
+      "criterion": "rotation",
+      "title": "getProviderPublisher(1)",
+      "expected": "0xB867beD93572F6b61b2234ed93b9318A4eb43c7E",
+      "observed": "0xB867beD93572F6b61b2234ed93b9318A4eb43c7E",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "R15",
+      "criterion": "issuer",
+      "title": "issuer /healthz with its publisher no longer the Oracle's",
+      "expected": "503 publisher=not the Oracle's publisher",
+      "observed": "503 publisher=not the Oracle's publisher",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "R16",
+      "criterion": "fail closed",
+      "title": "POST /credentials while the publisher is rotated away",
+      "expected": "refused (5xx), no witness",
+      "observed": "500 INTERNAL",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "R17",
+      "criterion": "fail closed",
+      "title": "provider 1 roots published since R13",
+      "expected": "none",
+      "observed": "none",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "R18",
+      "criterion": "rotation",
+      "title": "held 0x04 proof over R12's root after the publisher rotation",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "R19",
+      "criterion": "rotation",
+      "title": "revokeCredentialRoot(R12's root) from the old publisher 0x295549B486Ace7ca2DA74CAFc03A0D25245da9D3",
+      "expected": "NotProviderPublisher(1, 0x295549B486Ace7ca2DA74CAFc03A0D25245da9D3)",
+      "observed": "eth_call: NotProviderPublisher(1, 0x295549B486Ace7ca2DA74CAFc03A0D25245da9D3)",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "R20",
+      "criterion": "restore",
+      "title": "registrar setProviderPublisher(1, 0x295549B486Ace7ca2DA74CAFc03A0D25245da9D3)",
+      "expected": "status 1",
+      "observed": "status 1, from 0xebf3f26258a31cde816bcfd730183ddbffb09cd3",
+      "outcome": "pass",
+      "tx": "0xade4aca507cae7fc308f09f3cd334c3d36b83d23cf8aa3c7b033ed270ae2adfd",
+      "path": "admin"
+    },
+    {
+      "id": "R21",
+      "criterion": "issuer",
+      "title": "issuer /healthz after the publisher is restored",
+      "expected": "200 publisher=ok",
+      "observed": "200 publisher=ok",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "R22",
+      "criterion": "restore",
+      "title": "POST /credentials after the restore publishes a new root",
+      "expected": "true",
+      "observed": "true",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "R99",
+      "criterion": "restore",
+      "title": "getCredentialSigner(1), getProviderPublisher(1) after the drill",
+      "expected": "0x2d14898c63FddD059632B709A6ffeCdBD3f23D1f 0x295549B486Ace7ca2DA74CAFc03A0D25245da9D3",
+      "observed": "0x2d14898c63FddD059632B709A6ffeCdBD3f23D1f 0x295549B486Ace7ca2DA74CAFc03A0D25245da9D3",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X0",
+      "criterion": "code",
+      "title": "deployed runtime (immutables masked) = the v4 build's out/ = build-manifest.json, Oracle and router",
+      "expected": "ERC8262Oracle true true; ERC8262Verifier true true",
+      "observed": "ERC8262Oracle true true; ERC8262Verifier true true",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X1",
+      "criterion": "record",
+      "title": "Oracle.verifier() is the recorded router",
+      "expected": "0xeD7Af3a201343feC15DBca96D974C8c5DC41ACD0",
+      "observed": "0xeD7Af3a201343feC15DBca96D974C8c5DC41ACD0",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X2a",
+      "criterion": "roles",
+      "title": "Oracle.owner() and router.owner() are the recorded owner",
+      "expected": "0x6926DF278752D71CF3f67EcF1B85EeA74c758594 0x6926DF278752D71CF3f67EcF1B85EeA74c758594",
+      "observed": "0x6926DF278752D71CF3f67EcF1B85EeA74c758594 0x6926DF278752D71CF3f67EcF1B85EeA74c758594",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X2b",
+      "criterion": "roles",
+      "title": "GUARDIAN 0x29db3697c99Ece503fCA11efAe4DaE19AD37e297 on Oracle and router",
+      "expected": "true true",
+      "observed": "true true",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X2c",
+      "criterion": "roles",
+      "title": "CONFIG 0x2B1838c7de0dd09735e53fAc480ED86b0849a96D on Oracle and router",
+      "expected": "true true",
+      "observed": "true true",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X2d",
+      "criterion": "roles",
+      "title": "REGISTRAR 0xEbF3F26258a31Cde816bCFD730183DDBffB09Cd3 on the Oracle",
+      "expected": "true",
+      "observed": "true",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X3",
+      "criterion": "pause",
+      "title": "pause flags (global and types 1-9, Oracle and router)",
+      "expected": "none",
+      "observed": "none",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X4",
+      "criterion": "verifiers",
+      "title": "router verifiers = record, none pending or revoked (1:v1 2:v1 3:v1 4:v1 5:v1 6:v1 7:v1 8:v1 9:v1)",
+      "expected": "ok",
+      "observed": "ok",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X5",
+      "criterion": "registry",
+      "title": "config, provider sets, signer keys, credential signers, publishers = record",
+      "expected": "ok",
+      "observed": "ok",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X5d",
+      "criterion": "registry",
+      "title": "isProviderDenied for providers 1, 2, 3, 4, 5",
+      "expected": "none",
+      "observed": "none",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X6",
+      "criterion": "constants",
+      "title": "MAX_PROOF_AGE CREDENTIAL_ROOT_TTL attestationTTL VERIFIER_TIMELOCK REVOCATION_TIMELOCK",
+      "expected": "3600 172800 86400 86400 21600",
+      "observed": "3600 172800 86400 86400 21600",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X7a",
+      "criterion": "role mapping",
+      "title": "GUARDIAN Oracle.pause()",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X7b",
+      "criterion": "role mapping",
+      "title": "GUARDIAN Oracle.pauseProofType(1)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X7c",
+      "criterion": "role mapping",
+      "title": "GUARDIAN router.pause()",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X7d",
+      "criterion": "role mapping",
+      "title": "GUARDIAN router.pauseProofType(1)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X7e",
+      "criterion": "role mapping",
+      "title": "GUARDIAN router.revokeVerifierVersion(1, 1): the current version",
+      "expected": "CannotRevokeCurrentVersion(1)",
+      "observed": "eth_call: CannotRevokeCurrentVersion(1)",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X7f",
+      "criterion": "role mapping",
+      "title": "REGISTRAR setCredentialSigner(1, current)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X7g",
+      "criterion": "role mapping",
+      "title": "REGISTRAR setProviderPublisher(1, current)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X7h",
+      "criterion": "role mapping",
+      "title": "REGISTRAR registerSignerPubkeyHash(provider 1's key, 1)",
+      "expected": "AlreadyRegistered()",
+      "observed": "eth_call: AlreadyRegistered()",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X7i",
+      "criterion": "role mapping",
+      "title": "CONFIG updateAttestationTTL(24 h)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X7j",
+      "criterion": "role mapping",
+      "title": "CONFIG router.proposeVerifier(1, current, its codehash)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X7k",
+      "criterion": "role mapping",
+      "title": "REGISTRAR Oracle.pause() (wrong role)",
+      "expected": "NotRole(",
+      "observed": "eth_call: NotRole(0x8b5b16d04624687fcf0d0228f19993c9157c1ed07b41d8d430fd9100eb099fe8, 0xEbF3F26258a31Cde816bCFD730183DDBffB09Cd3)",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X7l",
+      "criterion": "role mapping",
+      "title": "GUARDIAN denyProvider(2)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X8",
+      "criterion": "gas",
+      "title": "role balances for sections none at gas price 44126870 wei (x3)",
+      "expected": "every role holds what its transactions need",
+      "observed": "no live transactions",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "X10",
+      "criterion": "issuer",
+      "title": "provider 1 test issuer on the selected chain",
+      "expected": "ok",
+      "observed": "ok",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "X9",
+      "criterion": "drill keys",
+      "title": "registered drill keys or unrevoked drill attestations (1 keys, 1 attestations)",
+      "expected": "none",
+      "observed": "none",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "O1",
+      "criterion": "baseline",
+      "title": "issuer /healthz, signalProviders 1-3",
+      "expected": "200 ok ok ok",
+      "observed": "200 ok ok ok",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "O2",
+      "criterion": "baseline",
+      "title": "POST /compliance-signals US: status, M, signing providers",
+      "expected": "200 2 1,2,3",
+      "observed": "200 2 1,2,3",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "O3",
+      "criterion": "infra",
+      "title": "stop provider3",
+      "expected": "exit 0",
+      "observed": "exit 0: stopped <provider-3 daemon>",
+      "outcome": "pass",
+      "path": "infra"
+    },
+    {
+      "id": "O4",
+      "criterion": "outage",
+      "title": "issuer /healthz signalProviders.3 once provider 3 is down",
+      "expected": "unreachable or unavailable",
+      "observed": "unreachable",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "O5",
+      "criterion": "outage",
+      "title": "US with provider 3 down: status, M, signing providers",
+      "expected": "200 2 1,2",
+      "observed": "200 2 1,2",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "O6",
+      "criterion": "outage",
+      "title": "0x09 proof from O5's two slots (US, M = 2)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "O7",
+      "criterion": "infra",
+      "title": "stop provider2",
+      "expected": "exit 0",
+      "observed": "exit 0: stopped <provider-2 daemon>",
+      "outcome": "pass",
+      "path": "infra"
+    },
+    {
+      "id": "O8",
+      "criterion": "fail closed",
+      "title": "US with providers 2 and 3 down: status, Retry-After",
+      "expected": "503 PROVIDER_UNAVAILABLE 30",
+      "observed": "503 PROVIDER_UNAVAILABLE 30",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "O9",
+      "criterion": "fail closed",
+      "title": "O8's request sent again (the nonce stays spent)",
+      "expected": "409 NONCE_REPLAYED",
+      "observed": "409 NONCE_REPLAYED",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "O10",
+      "criterion": "outage",
+      "title": "EU (floor 1) with providers 2 and 3 down: status, M, signing providers",
+      "expected": "200 1 1",
+      "observed": "200 1 1",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "O10b",
+      "criterion": "fail closed",
+      "title": "O10's single-slot 0x09 (M = 1) with jurisdiction_id set to US, submitted for US (crafted)",
+      "expected": "BelowJurisdictionMinProviders(1, 1, 2)",
+      "observed": "eth_call: BelowJurisdictionMinProviders(1, 1, 2)",
+      "outcome": "pass",
+      "path": "crafted"
+    },
+    {
+      "id": "O11",
+      "criterion": "infra",
+      "title": "start provider2",
+      "expected": "exit 0",
+      "observed": "exit 0: started <provider-2 daemon>",
+      "outcome": "pass",
+      "path": "infra"
+    },
+    {
+      "id": "O12",
+      "criterion": "infra",
+      "title": "start provider3",
+      "expected": "exit 0",
+      "observed": "exit 0: started <provider-3 daemon>",
+      "outcome": "pass",
+      "path": "infra"
+    },
+    {
+      "id": "O13",
+      "criterion": "recovery",
+      "title": "US after providers 2 and 3 restart",
+      "expected": "200 2 1,2,3",
+      "observed": "200 2 1,2,3",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "O13b",
+      "criterion": "control",
+      "title": "POST /credentials before the daemon outage",
+      "expected": "200",
+      "observed": "200",
+      "outcome": "pass",
+      "path": "issuer",
+      "tx": "0x8644b43d73d09bca25d5c1a24234c7f15ee11cfa3fe6ead2b10c6c269fc5d712"
+    },
+    {
+      "id": "O14",
+      "criterion": "infra",
+      "title": "stop rootDaemon",
+      "expected": "exit 0",
+      "observed": "exit 0: stopped <provider-1 daemon>",
+      "outcome": "pass",
+      "path": "infra"
+    },
+    {
+      "id": "O15",
+      "criterion": "fail closed",
+      "title": "issuer /healthz with the credential-root daemon down",
+      "expected": "503 or no answer",
+      "observed": "502 daemon=undefined",
+      "outcome": "FAIL",
+      "path": "issuer"
+    },
+    {
+      "id": "O16",
+      "criterion": "fail closed",
+      "title": "POST /credentials with the credential-root daemon down",
+      "expected": "5xx or no answer, no witness",
+      "observed": "502",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "O17",
+      "criterion": "infra",
+      "title": "start rootDaemon",
+      "expected": "exit 0",
+      "observed": "exit 0: started <provider-1 daemon> and rejoined <provider-2 daemon> <provider-3 daemon> <provider-1 issuer>",
+      "outcome": "pass",
+      "path": "infra"
+    },
+    {
+      "id": "O18",
+      "criterion": "fail closed",
+      "title": "provider 1 roots after O13b log 12360428:336 through pre-restart block 12360429 (0xa017119e050fdc0a637a80ce3abc6a53005f7b17b3f1b67051d074cab14b549d)",
+      "expected": "none",
+      "observed": "none",
+      "outcome": "pass",
+      "path": "read"
+    },
+    {
+      "id": "O19",
+      "criterion": "recovery",
+      "title": "issuer /healthz after the daemon restarts",
+      "expected": "200",
+      "observed": "200",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "O20",
+      "criterion": "infra",
+      "title": "stop issuer",
+      "expected": "exit 0",
+      "observed": "exit 0: stopped <provider-1 issuer>",
+      "outcome": "pass",
+      "path": "infra"
+    },
+    {
+      "id": "O21",
+      "criterion": "fail closed",
+      "title": "POST /credentials with the issuer down",
+      "expected": "5xx or no answer, no witness",
+      "observed": "502",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "O22",
+      "criterion": "outage",
+      "title": "0x04 proof over the credential issued before the outage (no issuer needed to submit)",
+      "expected": "success",
+      "observed": "eth_call: success",
+      "outcome": "pass",
+      "path": "ProofBundler"
+    },
+    {
+      "id": "O23",
+      "criterion": "infra",
+      "title": "start issuer",
+      "expected": "exit 0",
+      "observed": "exit 0: started <provider-1 issuer>",
+      "outcome": "pass",
+      "path": "infra"
+    },
+    {
+      "id": "O24",
+      "criterion": "recovery",
+      "title": "issuer /healthz after restart",
+      "expected": "200",
+      "observed": "200",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "O25",
+      "criterion": "recovery",
+      "title": "a request answered 200 before the outage, sent again 0 s after it was signed (nonces survive the restart)",
+      "expected": "409 NONCE_REPLAYED",
+      "observed": "409 NONCE_REPLAYED",
+      "outcome": "pass",
+      "path": "issuer"
+    },
+    {
+      "id": "O99",
+      "criterion": "restore",
+      "title": "issuer /healthz after the drill: status, checks.daemon, signalProviders 1-3",
+      "expected": "200 ok ok ok ok",
+      "observed": "200 ok ok ok ok",
+      "outcome": "pass",
+      "path": "issuer"
+    }
+  ]
+}

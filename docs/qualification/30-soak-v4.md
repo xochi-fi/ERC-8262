@@ -11,7 +11,7 @@ plan for the `erc8262-testnet-v4` Oracle
 pin, records `ercRef` and `xochiSdk`, writes the same results JSON, and guards
 `QUAL_SECTIONS` reruns. Conditional checks appear only when reached.
 
-**Only the historical dry run has executed.** S4 proves locally and calls the
+**The live run executed on 2026-12-18 (see "Live run").** S4 proves locally and calls the
 live Oracle via `eth_call`. S5-S7, C, B and W11-W16 run on anvil. The expected
 results for the outstanding cases come from contract and service source.
 The testnet operator holds the role keys and runs the remaining sections.
@@ -282,6 +282,71 @@ the same logic as `92c4d79`; nothing was sent):
   the refusal could have run.
 - A dry run against that live results file reported X9 on stdout and left the
   file unchanged.
+
+## Live run (2026-12-18)
+
+Run by a Claude worker for the key holder, from runner `b558ef3`
+(clean), deploy build `9e62ca87` (`audit-candidate-1`) and `xochiSdk`
+`e9602cab` (not overridden). One section per invocation in the order S, P, D,
+C, B, W, K, R, O, Base Sepolia first. Submitter
+`0xbe2d76D3D54e2d5513010f2Af389EA5DA79B06F3`. RPCs: `sepolia.base.org`;
+Ethereum Sepolia `sepolia.drpc.org` (free tier, `eth_getLogs` capped at 100
+blocks; the script shrinks its chunk). For R, O and W the provider 1 issuer ran
+with `ISSUER_RATE_LIMIT_PER_HOLDER=30` and `ISSUER_RATE_LIMIT_REJECTS_PER_IP=30`
+and the credential-root refresh timer was stopped. Both were restored after the
+O section on each chain (issuer: the original container, original settings).
+Results: `30-base-sepolia-v4-results.json`, `30-sepolia-v4-results.json`. In the
+committed copies, issuer origins and service container names are replaced by
+labels. Nothing else was changed.
+
+| Chain | Window (UTC) | Checks | Failed |
+| ----- | ------------ | ------ | ------ |
+| Base Sepolia (84532) | 03:35-03:49 | 199 | 1 (O15) |
+| Ethereum Sepolia (11155111) | 03:50-04:05 | 199 | 1 (O15) |
+
+S, P, D, C, B, W, K and R passed every check on both chains. O passed 27 of 28
+on both. Every restore readback passed: P99, D99, K99, R99 and O99.
+
+**O15 fails on the script's classification, not on the drill.** The issuer
+shares the stopped credential-root daemon's network namespace and sits behind
+a Cloudflare tunnel. With the daemon down, the origin gave no answer.
+Cloudflare answered for it instead:
+- Base Sepolia: HTTP 524 with no JSON body, after about 2 min 16 s.
+- Ethereum Sepolia: HTTP 502 with `server: cloudflare` and body `error code: 502`.
+  These are Cloudflare's own response headers and body, not the issuer's.
+
+The script passes O15 only on status 0 (no answer) or 503. This runbook's
+shared-namespace paragraph counts no answer as a pass. On both chains, O16
+(`POST /credentials`) got 502 with no witness, so the issuer failed closed.
+The results files record O15 as `FAIL`, exactly as the script reported it.
+
+K: the new provider-2 key `0x1d99365571134cca799bcfaecd29135367905d9158af62c95cc8b9afee444c38`
+was registered and revoked on each chain. Its only attestation (K9) was
+invalidated: `0x46a4033b...16f2001` on 84532 and `0x27b71f4e...4601cc` on
+11155111. K20 found no other attestation in the registration window. The
+signing probe read the key from the staging daemon, matching the provisioned
+hash. Destroying the key on its token (README step 6) is still open.
+
+Restored state, read at a fixed block on each chain (84532 block 73224825,
+`0x047bd164...9dcf4`, 04:07:13Z; 11155111 block 12360443, `0x57e29c90...df4fcf6`,
+04:07:24Z):
+- Nothing is paused on the Oracle or the router, globally or for types 1-9.
+- No provider among 1-5 is denied.
+- `signerProvider`: provider 2's key `0x04956ec8...` reads 2, and the drill key reads 0.
+- The credential signer and publisher are the recorded addresses.
+- Each drill attestation reads `isAttestationValid` false and `isAttestationRevoked` true.
+
+A dry run against each results file then passed X0-X9, apart from one Ethereum
+Sepolia funding check. There, X8 for a future combined P, D, K and R run is
+short: GUARDIAN holds 0.00042 ETH and needs 0.00045 ETH at 3x a 0.036 gwei
+gas price.
+
+Gas (wei):
+
+| Chain | GUARDIAN | REGISTRAR | Submitter | Provider 1 publisher (issuer roots) |
+| ----- | -------- | --------- | --------- | ----------------------------------- |
+| 84532 | 3116158391172 | 1753137937726 | 127554489158840 | 3014352199456 |
+| 11155111 | 78170626651069 | 24227096165121 | 1902341343485622 | 65733902512969 |
 
 ## X. Preflight (every run)
 
