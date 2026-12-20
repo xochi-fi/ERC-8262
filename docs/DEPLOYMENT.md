@@ -612,6 +612,11 @@ qualification with xochi-sdk `e9602cab` (`QUAL_XOCHI_SDK_COMMIT`; `152b2dd`
 before 2026-12-14), not a later main `.xochi-sdk-ref`
 ([freeze-plan](audit/freeze-plan.md#testnet-v4-after-the-lift)).
 
+Known deviation: v4 routers predate #98. `isVersionRevoked` and
+`verifyProofAtVersion` ignore address-level revocation; check
+`isVerifierRevoked(pt, getVerifierAtVersion(pt, v))`. They also accept revoking a
+version whose address is already revoked (a second event and `revocationCount` bump).
+
 | Chain | Deploy blocks | Bootstrap blocks |
 | ----- | ------------- | ---------------- |
 | Base Sepolia (84532) | 68796619-68796719 (26 tx) | 68796938-68796978 (13 tx) |

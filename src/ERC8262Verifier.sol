@@ -176,6 +176,8 @@ contract ERC8262Verifier is IERC8262Verifier, IERC165, AccessControl, Pausable {
         if (_proofTypePaused[proofType]) revert ProofTypePaused(proofType);
         if (_revokedVersions[proofType][version]) revert VersionRevoked(proofType, version);
         address verifier = _getVerifierAtVersion(proofType, version);
+        // An address revoked under another version stays revoked here too.
+        if (_revokedVerifiers[proofType][verifier]) revert VerifierAddressRevoked(proofType, verifier);
         ProofTypes.validatePublicInputs(proofType, publicInputs);
         bytes32[] memory inputs = ProofTypes.decodePublicInputs(publicInputs);
         return IUltraVerifier(verifier).verify(proof, inputs);
@@ -321,7 +323,11 @@ contract ERC8262Verifier is IERC8262Verifier, IERC165, AccessControl, Pausable {
         address[] storage history = _verifierHistory[proofType];
         if (version == 0 || version > history.length) revert InvalidVersion(proofType, version);
         if (version == history.length) revert CannotRevokeCurrentVersion(proofType);
-        if (_revokedVersions[proofType][version]) revert AlreadyRevoked(proofType, version);
+        if (history[version - 1] == _verifiers[proofType]) revert CannotRevokeCurrentVersion(proofType);
+        // A version whose address is revoked under another version is already revoked in effect.
+        if (_revokedVersions[proofType][version] || _revokedVerifiers[proofType][history[version - 1]]) {
+            revert AlreadyRevoked(proofType, version);
+        }
         if (_pendingRevocations[proofType][version] != 0) revert ProposalAlreadyPending(proofType);
 
         _pendingRevocations[proofType][version] = block.timestamp;
@@ -331,7 +337,8 @@ contract ERC8262Verifier is IERC8262Verifier, IERC165, AccessControl, Pausable {
 
     /// @notice Execute a previously-scheduled revocation after the delay has elapsed.
     /// @dev Re-checks eligibility at execution time -- the version must still exist,
-    ///      still not be the current version, and still not be revoked.
+    ///      still not be the current version, and still not be revoked. An execute that
+    ///      reverts leaves the proposal pending until `cancelVersionRevocation` clears it.
     function executeVersionRevocation(uint8 proofType, uint256 version) external onlyRole(CONFIG_ROLE) {
         uint256 proposedAt = _pendingRevocations[proofType][version];
         if (proposedAt == 0) revert NoPendingProposal(proofType);
@@ -368,7 +375,10 @@ contract ERC8262Verifier is IERC8262Verifier, IERC165, AccessControl, Pausable {
         address[] storage history = _verifierHistory[proofType];
         if (version == 0 || version > history.length) revert InvalidVersion(proofType, version);
         if (version == history.length) revert CannotRevokeCurrentVersion(proofType);
-        if (_revokedVersions[proofType][version]) revert AlreadyRevoked(proofType, version);
+        // A version whose address is revoked under another version is already revoked in effect.
+        if (_revokedVersions[proofType][version] || _revokedVerifiers[proofType][history[version - 1]]) {
+            revert AlreadyRevoked(proofType, version);
+        }
         // Revoking an old version sharing the live address would revoke its live attestations.
         if (history[version - 1] == _verifiers[proofType]) revert CannotRevokeCurrentVersion(proofType);
 
@@ -378,12 +388,17 @@ contract ERC8262Verifier is IERC8262Verifier, IERC165, AccessControl, Pausable {
         emit VerifierVersionRevoked(proofType, version, history[version - 1]);
     }
 
-    /// @notice Check if a verifier version has been revoked
+    /// @notice Check if a verifier version is revoked: by itself, or through its verifier address
+    ///         being revoked under another version
+    /// @dev True exactly when `verifyProofAtVersion` reverts `VersionRevoked` or
+    ///      `VerifierAddressRevoked`. False for a version that does not exist.
     /// @param proofType The proof type (0x01-0x09)
     /// @param version The version to check (1-indexed)
-    /// @return revoked Whether the version has been revoked
+    /// @return revoked Whether the version, or its verifier address, has been revoked
     function isVersionRevoked(uint8 proofType, uint256 version) external view returns (bool revoked) {
-        return _revokedVersions[proofType][version];
+        if (_revokedVersions[proofType][version]) return true;
+        address[] storage history = _verifierHistory[proofType];
+        return version != 0 && version <= history.length && _revokedVerifiers[proofType][history[version - 1]];
     }
 
     /// @notice Check if a verifier address was registered under a version that has since been revoked
