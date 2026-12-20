@@ -266,13 +266,14 @@ We are **not engineering for PQ resistance in this draft**. Mainstream estimates
 
 - Sets a provider's publisher and credential signer to their own keys in two transactions, then publishes a forged credential root; ATTESTATION (0x04) proofs over it pass.
 - Registers signer keys and provider sets, admitting signed and provider-set-bound proofs under their keys.
-- Registers merkle roots and reporting thresholds, or revokes them.
+- Registers merkle roots and reporting thresholds, or revokes them. A forged sanctions root (0x06) that omits chosen addresses lets them pass NON_MEMBERSHIP.
+- Permanently revokes provider sets and signer keys. Both are tombstoned, so recovery needs a new config or key.
 
 **Mitigation.**
 
 - Production REGISTRAR MUST be the Timelock alone, so each of these waits 24 h (merkle roots and threshold revocation 6 h).
 - Monitor `ProviderPublisherSet`, `CredentialSignerSet`, `SignerPubkeyHashRegistered` and `ProviderSetHashRegistered`; cancel through `Timelock.cancel`.
-- Response: GUARDIAN `pauseProofType` on the affected types and `invalidateAttestation` on attestations minted over forged roots, both at once; the owner then revokes the forged roots (`revokeCredentialRoot`) and the key (`revokeRole`), under the owner's Timelock delay.
+- Response: GUARDIAN `pause()` on the Oracle stops all submissions at once, and `invalidateAttestation` removes attestations minted over forged roots. Only the owner can `revokeRole`, under its Timelock delay (24 h or more), and REGISTRAR admin calls are not paused, so expect further damage in that window (re-set keys, more tombstones). Then the owner revokes the forged roots (`revokeCredentialRoot`).
 
 ### Compromised credential signing key
 
@@ -414,6 +415,7 @@ The following invariants are protected by regression tests; breaking them indica
 | Unknown proof types revert `InvalidProofType` before any input is sliced               | `test_submitCompliance_revert_unknownProofType_unalignedInputs`, `testFuzz_submitCompliance_revert_unknownProofType`           |
 | `verifyProofAtVersion` and `isVersionRevoked` reject an address revoked under another version; `VersionRevoked` takes precedence | `test_verifyProofAtVersion_revert_revokedAddressUnderOtherVersion`, `test_verifyProofAtVersion_versionRevokedTakesPrecedence` |
 | A version sharing the live verifier address cannot be proposed for revocation or revoked | `test_proposeVersionRevocation_revert_sameAddressAsCurrent`, `test_revokeVerifierVersion_revert_sameAddressAsCurrent`, `test_executeVersionRevocation_revert_liveMovedToSameAddress` |
+| A version whose address is already revoked cannot be revoked again (`AlreadyRevoked`) | `test_revokeVerifierVersion_revert_aliasedAlreadyRevoked`, `test_proposeVersionRevocation_revert_aliasedAlreadyRevoked`, `test_executeVersionRevocation_revert_aliasedAlreadyRevoked` |
 | `finalizeTrade` needs an unexpired PATTERN attestation; a fresh proof recovers | `test_finalizeTrade_revert_expiredPatternAttestation`, `test_finalizeTrade_afterPatternExpiry_freshProofFinalizes` |
 | PATTERN analysis_type bound to STRUCTURING for SettlementRegistry                       | `test_finalizeTrade_revert_velocityAnalysisRejected`, `test_finalizeTrade_revert_publicInputsMismatch`                         |
 | SettlementRegistry legs need a fresh, post-registration, per-trade-unique compliance attestation | `test_recordSubSettlement_revert_expiredAttestation`, `test_recordSubSettlement_revert_attestationPredatesTrade`, `test_recordSubSettlement_revert_sameProofOnTwoLegs` |

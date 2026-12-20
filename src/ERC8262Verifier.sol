@@ -324,7 +324,10 @@ contract ERC8262Verifier is IERC8262Verifier, IERC165, AccessControl, Pausable {
         if (version == 0 || version > history.length) revert InvalidVersion(proofType, version);
         if (version == history.length) revert CannotRevokeCurrentVersion(proofType);
         if (history[version - 1] == _verifiers[proofType]) revert CannotRevokeCurrentVersion(proofType);
-        if (_revokedVersions[proofType][version]) revert AlreadyRevoked(proofType, version);
+        // A version whose address is revoked under another version is already revoked in effect.
+        if (_revokedVersions[proofType][version] || _revokedVerifiers[proofType][history[version - 1]]) {
+            revert AlreadyRevoked(proofType, version);
+        }
         if (_pendingRevocations[proofType][version] != 0) revert ProposalAlreadyPending(proofType);
 
         _pendingRevocations[proofType][version] = block.timestamp;
@@ -371,7 +374,10 @@ contract ERC8262Verifier is IERC8262Verifier, IERC165, AccessControl, Pausable {
         address[] storage history = _verifierHistory[proofType];
         if (version == 0 || version > history.length) revert InvalidVersion(proofType, version);
         if (version == history.length) revert CannotRevokeCurrentVersion(proofType);
-        if (_revokedVersions[proofType][version]) revert AlreadyRevoked(proofType, version);
+        // A version whose address is revoked under another version is already revoked in effect.
+        if (_revokedVersions[proofType][version] || _revokedVerifiers[proofType][history[version - 1]]) {
+            revert AlreadyRevoked(proofType, version);
+        }
         // Revoking an old version sharing the live address would revoke its live attestations.
         if (history[version - 1] == _verifiers[proofType]) revert CannotRevokeCurrentVersion(proofType);
 

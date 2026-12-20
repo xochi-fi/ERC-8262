@@ -567,6 +567,7 @@ contract ERC8262VerifierTest is ERC8262TestBase {
         assertFalse(verifier.isVersionRevoked(ProofTypes.COMPLIANCE, 2));
         assertFalse(verifier.isVersionRevoked(ProofTypes.COMPLIANCE, 4));
         assertFalse(verifier.isVersionRevoked(ProofTypes.COMPLIANCE, 5)); // nonexistent
+        assertFalse(verifier.isVersionRevoked(ProofTypes.COMPLIANCE, 0)); // no history[-1] read
 
         vm.expectRevert(
             abi.encodeWithSelector(ERC8262Verifier.VerifierAddressRevoked.selector, ProofTypes.COMPLIANCE, a)
@@ -574,6 +575,48 @@ contract ERC8262VerifierTest is ERC8262TestBase {
         verifier.verifyProofAtVersion(ProofTypes.COMPLIANCE, 3, _dummyProof(), _complianceInputs());
         // Unrevoked addresses still verify.
         assertTrue(verifier.verifyProofAtVersion(ProofTypes.COMPLIANCE, 2, _dummyProof(), _complianceInputs()));
+    }
+
+    /// History A, B, A, C with v1 revoked: v3 (address A) is already revoked, so neither path
+    /// revokes it again (no second event, no `revocationCount` bump).
+    function _aliasedHistoryWithV1Revoked() internal {
+        _upgradeVerifier(ProofTypes.COMPLIANCE, _newStub()); // v2 = B
+        _upgradeVerifier(ProofTypes.COMPLIANCE, address(passingVerifier)); // v3 = A
+        _upgradeVerifier(ProofTypes.COMPLIANCE, _newStub()); // v4 = C (live)
+        vm.prank(owner);
+        verifier.revokeVerifierVersion(ProofTypes.COMPLIANCE, 1);
+    }
+
+    function test_revokeVerifierVersion_revert_aliasedAlreadyRevoked() public {
+        _aliasedHistoryWithV1Revoked();
+        uint256 count = verifier.revocationCount();
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(ERC8262Verifier.AlreadyRevoked.selector, ProofTypes.COMPLIANCE, 3));
+        verifier.revokeVerifierVersion(ProofTypes.COMPLIANCE, 3);
+        assertEq(verifier.revocationCount(), count);
+    }
+
+    function test_proposeVersionRevocation_revert_aliasedAlreadyRevoked() public {
+        _aliasedHistoryWithV1Revoked();
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(ERC8262Verifier.AlreadyRevoked.selector, ProofTypes.COMPLIANCE, 3));
+        verifier.proposeVersionRevocation(ProofTypes.COMPLIANCE, 3);
+    }
+
+    /// Proposed before the address was revoked through v1, so execute's re-check catches it.
+    function test_executeVersionRevocation_revert_aliasedAlreadyRevoked() public {
+        _upgradeVerifier(ProofTypes.COMPLIANCE, _newStub()); // v2 = B
+        _upgradeVerifier(ProofTypes.COMPLIANCE, address(passingVerifier)); // v3 = A
+        _upgradeVerifier(ProofTypes.COMPLIANCE, _newStub()); // v4 = C (live)
+        vm.startPrank(owner);
+        verifier.proposeVersionRevocation(ProofTypes.COMPLIANCE, 3);
+        verifier.revokeVerifierVersion(ProofTypes.COMPLIANCE, 1);
+        vm.warp(block.timestamp + verifier.REVOCATION_TIMELOCK());
+        uint256 count = verifier.revocationCount();
+        vm.expectRevert(abi.encodeWithSelector(ERC8262Verifier.AlreadyRevoked.selector, ProofTypes.COMPLIANCE, 3));
+        verifier.executeVersionRevocation(ProofTypes.COMPLIANCE, 3);
+        vm.stopPrank();
+        assertEq(verifier.revocationCount(), count);
     }
 
     /// A version that is revoked and whose address is revoked reports `VersionRevoked`, not
