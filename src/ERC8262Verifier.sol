@@ -381,12 +381,17 @@ contract ERC8262Verifier is IERC8262Verifier, IERC165, AccessControl, Pausable {
         emit VerifierVersionRevoked(proofType, version, history[version - 1]);
     }
 
-    /// @notice Check if a verifier version has been revoked
+    /// @notice Check if a verifier version is revoked: by itself, or through its verifier address
+    ///         being revoked under another version
+    /// @dev True exactly when `verifyProofAtVersion` reverts `VersionRevoked` or
+    ///      `VerifierAddressRevoked`. False for a version that does not exist.
     /// @param proofType The proof type (0x01-0x09)
     /// @param version The version to check (1-indexed)
-    /// @return revoked Whether the version has been revoked
+    /// @return revoked Whether the version, or its verifier address, has been revoked
     function isVersionRevoked(uint8 proofType, uint256 version) external view returns (bool revoked) {
-        return _revokedVersions[proofType][version];
+        if (_revokedVersions[proofType][version]) return true;
+        address[] storage history = _verifierHistory[proofType];
+        return version != 0 && version <= history.length && _revokedVerifiers[proofType][history[version - 1]];
     }
 
     /// @notice Check if a verifier address was registered under a version that has since been revoked

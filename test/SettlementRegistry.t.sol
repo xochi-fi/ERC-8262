@@ -438,19 +438,60 @@ contract SettlementRegistryTest is Test {
 
         (bytes32 patternProof, bytes memory patternInputs) = _submitPatternBoundTo(tradeId);
         uint256 attExpiresAt = oracle.getHistoricalProof(patternProof).expiresAt;
+
+        // `expiresAt` is inclusive.
+        uint256 snap = vm.snapshotState();
+        vm.warp(attExpiresAt);
+        vm.prank(alice);
+        registry.finalizeTrade(tradeId, patternProof, patternInputs);
+        assertTrue(registry.getSettlement(tradeId).finalized);
+        vm.revertToState(snap);
+
         vm.warp(attExpiresAt + 1);
         assertLe(block.timestamp, registry.getSettlement(tradeId).expiresAt); // trade still open
-
         vm.prank(alice);
         vm.expectRevert(
             abi.encodeWithSelector(ISettlementRegistry.AttestationExpired.selector, patternProof, attExpiresAt)
         );
         registry.finalizeTrade(tradeId, patternProof, patternInputs);
+    }
 
-        // `expiresAt` is inclusive.
-        vm.warp(attExpiresAt);
+    /// @notice An expired PATTERN attestation is recovered by a fresh PATTERN proof over the same
+    ///         legs, not by abandoning: no abandon cause holds.
+    function test_finalizeTrade_afterPatternExpiry_freshProofFinalizes() public {
+        bytes32 tradeId = keccak256("trade-1");
         vm.prank(alice);
-        registry.finalizeTrade(tradeId, patternProof, patternInputs);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
+        bytes32 proof1 = _submitComplianceForAlice(0);
+        bytes32 proof2 = _submitComplianceForAlice(0);
+        vm.startPrank(alice);
+        registry.recordSubSettlement(tradeId, 0, proof1);
+        registry.recordSubSettlement(tradeId, 1, proof2);
+        vm.stopPrank();
+
+        (bytes32 stale,) = _submitPatternBoundTo(tradeId);
+        vm.warp(oracle.getHistoricalProof(stale).expiresAt + 1);
+        assertEq(registry.unprovableCause(tradeId), 0);
+
+        // Same settlement_root, timestamp now (>= lastSettledAt), window reaching back to registration.
+        ISettlementRegistry.Settlement memory s = registry.getSettlement(tradeId);
+        bytes memory proof = _uniqueProof();
+        bytes memory inputs = abi.encodePacked(
+            bytes32(uint256(1)), // analysis_type STRUCTURING
+            bytes32(uint256(1)), // result
+            bytes32(uint256(10000)), // reporting_threshold
+            bytes32(block.timestamp - s.createdAt), // time_window
+            bytes32(uint256(0xabcd)), // tx_set_hash
+            bytes32(uint256(uint160(alice))), // submitter
+            registry.computeSettlementRoot(tradeId), // settlement_root
+            bytes32(block.timestamp) // timestamp
+        );
+        vm.prank(alice);
+        oracle.submitCompliance(0, ProofTypes.PATTERN, proof, inputs, bytes32(0));
+
+        bytes32 fresh = oracle.computeProofHash(proof, ProofTypes.PATTERN);
+        vm.prank(alice);
+        registry.finalizeTrade(tradeId, fresh, inputs);
         assertTrue(registry.getSettlement(tradeId).finalized);
     }
 

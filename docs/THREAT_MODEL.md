@@ -25,7 +25,7 @@ Holds the `owner` key on `ERC8262Verifier` and `ERC8262Oracle`. `SettlementRegis
 | Capability                                                                                                      | Delay | Notes                                                                                                |
 | --------------------------------------------------------------------------------------------------------------- | ----- | ---------------------------------------------------------------------------------------------------- |
 | Replace a verifier (`proposeVerifier` + `executeVerifierUpdate`)                                                | 24 h  | New verifier address must pass `code.length > 0`; `expectedCodehash` is pinned at proposal time and re-checked on execute. The public-input count is not checked on-chain: run `script/CheckVerifierArity.s.sol` against the candidate and the router's live verifier before proposing |
-| Revoke a historical verifier version (timelocked path: `proposeVersionRevocation` + `executeVersionRevocation`) | 6 h   | Affects `verifyProofAtVersion` only; live verifications use the current verifier                     |
+| Revoke a historical verifier version (timelocked path: `proposeVersionRevocation` + `executeVersionRevocation`) | 6 h   | Revokes the address under every version: `verifyProofAtVersion` reverts, and attestations it minted read revoked (`isAttestationRevoked`), which empties their `checkCompliance` slots and blocks SettlementRegistry legs and finalize. Live verifications use the current verifier, which cannot be revoked |
 | Revoke a historical verifier version (immediate emergency path: `revokeVerifierVersion`)                        | 0     | Documented as emergency-only; routine revocations should use the timelocked path                     |
 | Pause a single proof type (`pauseProofType`)                                                                    | 0     | Reversible; instant via `GUARDIAN_ROLE`, 24 h via timelock. Verifier pause also stops Oracle submissions |
 | Pause all proof types (`pause`)                                                                                 | 0     | Reversible; instant via `GUARDIAN_ROLE`. Oracle pause stops only the Oracle; Verifier pause stops both |
@@ -35,7 +35,8 @@ Holds the `owner` key on `ERC8262Verifier` and `ERC8262Oracle`. `SettlementRegis
 | Register a reporting threshold for a jurisdiction (`registerReportingThreshold(uint8,bytes32)`, REGISTRAR)      | 24 h  | Adds it to the PATTERN set (a PATTERN proof's `reporting_threshold` must be registered) and makes it the jurisdiction's split-trade threshold, which SettlementRegistry copies onto new trades. Raising it weakens anti-structuring for new trades, hence the signer-key tier. The delay binds only where the Timelock alone holds REGISTRAR; a REGISTRAR EOA (the shipped Deploy grants one) applies it at once |
 | Revoke a reporting threshold (`revokeReportingThreshold`)                                                       | 6 h   | Blocks PATTERN proofs using it; jurisdictions still pointing at it get no new split trades and their open trades cannot finalize |
 | Register / revoke a provider set (`registerProviderSetHash` / `revokeProviderSetHash`, REGISTRAR)              | 24 h  | Binds a `provider_set_hash` to a config hash; 0x01, 0x02, 0x07, 0x08 and 0x09 proofs must carry a registered pair. Trust-on-publish: the Oracle cannot recompute the commitment, so a bad registration admits proofs over that set (signers must still be providers in the config's expansion). Revocation is permanent and blocks new submissions only; issued attestations need `invalidateAttestation`. Same tier as signer keys |
-| Set provider publisher EOA (`setProviderPublisher`)                                                             | 24 h  | Authorizes a per-provider publisher; setting to `address(0)` disables the provider                   |
+| Set provider publisher EOA (`setProviderPublisher`, REGISTRAR)                                                  | 24 h  | Authorizes a per-provider publisher; setting to `address(0)` disables the provider. The delay binds only where the Timelock alone holds REGISTRAR; a REGISTRAR EOA (the shipped Deploy grants one) applies it at once |
+| Set credential signing key (`setCredentialSigner`, REGISTRAR)                                                   | 24 h  | Sets the key whose EIP-712 signature `publishCredentialRoot` requires. The delay binds only where the Timelock alone holds REGISTRAR; a REGISTRAR EOA (the shipped Deploy grants one) applies it at once |
 | Revoke a credential root (`revokeCredentialRoot`)                                                               | 0     | Owner can revoke any credential root; provider can revoke their own. Affects ATTESTATION proofs only |
 | Transfer ownership (`transferOwnership`)                                                                        | 24 h  | Two-step accept; 48-hour acceptance deadline (`Ownable2Step`)                                        |
 | Update attestation TTL (`updateAttestationTTL`)                                                                 | 6 h   | Bounded by `[1 hour, 30 days]`                                                                       |
@@ -51,7 +52,7 @@ Holds the `owner` key on `ERC8262Verifier` and `ERC8262Oracle`. `SettlementRegis
 
 ### Provider publisher EOA (per provider)
 
-A provider authority designated by the oracle owner via `setProviderPublisher(providerId, publisher)`. The publisher submits the publish tx but does not authorize its contents. A separate signing key (see "Credential signing key" role below) signs the EIP-712 `CredentialRootPublication` struct, and the Oracle verifies that signature on-chain.
+A provider authority designated by the REGISTRAR via `setProviderPublisher(providerId, publisher)`. The publisher submits the publish tx but does not authorize its contents. A separate signing key (see "Credential signing key" role below) signs the EIP-712 `CredentialRootPublication` struct, and the Oracle verifies that signature on-chain.
 
 | Capability                                                | Notes                                                                         |
 | --------------------------------------------------------- | ----------------------------------------------------------------------------- |
@@ -238,7 +239,6 @@ We are **not engineering for PQ resistance in this draft**. Mainstream estimates
 - Replace verifiers (24 h delay), enabling forged attestations going forward.
 - Mass-revoke historical verifier versions (6 h delay via `proposeVersionRevocation`, instant via `revokeVerifierVersion`), DoS-ing retroactive proof-of-innocence.
 - Pause the system (instant), DoS-ing all submissions.
-- Set malicious provider publishers (24 h delay), enabling fraudulent credential issuance.
 
 **Mitigation.**
 
@@ -255,10 +255,24 @@ We are **not engineering for PQ resistance in this draft**. Mainstream estimates
 
 **Mitigation.**
 
-- Two-key separation enforced on-chain. Publisher and credential signer are different addresses; both must be compromised for credential forgery.
-- Owner can rotate the publisher EOA via `setProviderPublisher` (24 h timelock); existing published roots remain provable.
+- Two-key separation enforced on-chain. Publisher and credential signer are different addresses; both must be compromised for credential forgery. One REGISTRAR sets both, so this does not hold against a REGISTRAR compromise (below).
+- REGISTRAR can rotate the publisher EOA via `setProviderPublisher` (24 h where the Timelock alone holds REGISTRAR, otherwise immediate); existing published roots remain provable.
 - Owner or publisher can revoke published roots (`revokeCredentialRoot`) immediately.
 - Integrators can pin specific provider IDs and refuse to honor unknown providers.
+
+### Compromised REGISTRAR key
+
+**Impact.** `setProviderPublisher` and `setCredentialSigner` share REGISTRAR. With the shipped REGISTRAR EOA (no delay), an attacker:
+
+- Sets a provider's publisher and credential signer to their own keys in two transactions, then publishes a forged credential root; ATTESTATION (0x04) proofs over it pass.
+- Registers signer keys and provider sets, admitting signed and provider-set-bound proofs under their keys.
+- Registers merkle roots and reporting thresholds, or revokes them.
+
+**Mitigation.**
+
+- Production REGISTRAR MUST be the Timelock alone, so each of these waits 24 h (merkle roots and threshold revocation 6 h).
+- Monitor `ProviderPublisherSet`, `CredentialSignerSet`, `SignerPubkeyHashRegistered` and `ProviderSetHashRegistered`; cancel through `Timelock.cancel`.
+- Response: GUARDIAN `pauseProofType` on the affected types and `invalidateAttestation` on attestations minted over forged roots, both at once; the owner then revokes the forged roots (`revokeCredentialRoot`) and the key (`revokeRole`), under the owner's Timelock delay.
 
 ### Compromised credential signing key
 
@@ -398,6 +412,9 @@ The following invariants are protected by regression tests; breaking them indica
 | PATTERN `time_window` capped at `MAX_TIME_WINDOW`                                       | `test_submitCompliance_patternProof_revert_timeWindowTooLarge`, `test_submitCompliance_patternProof_revert_timeWindowU64Max`, `test_submitCompliance_patternProof_exactMaxTimeWindow` |
 | Wrong-layout public inputs revert `InvalidPublicInputLength` before any field is read  | `test_submitCompliance_revert_legacyLayoutLength`                                                                              |
 | Unknown proof types revert `InvalidProofType` before any input is sliced               | `test_submitCompliance_revert_unknownProofType_unalignedInputs`, `testFuzz_submitCompliance_revert_unknownProofType`           |
+| `verifyProofAtVersion` and `isVersionRevoked` reject an address revoked under another version; `VersionRevoked` takes precedence | `test_verifyProofAtVersion_revert_revokedAddressUnderOtherVersion`, `test_verifyProofAtVersion_versionRevokedTakesPrecedence` |
+| A version sharing the live verifier address cannot be proposed for revocation or revoked | `test_proposeVersionRevocation_revert_sameAddressAsCurrent`, `test_revokeVerifierVersion_revert_sameAddressAsCurrent`, `test_executeVersionRevocation_revert_liveMovedToSameAddress` |
+| `finalizeTrade` needs an unexpired PATTERN attestation; a fresh proof recovers | `test_finalizeTrade_revert_expiredPatternAttestation`, `test_finalizeTrade_afterPatternExpiry_freshProofFinalizes` |
 | PATTERN analysis_type bound to STRUCTURING for SettlementRegistry                       | `test_finalizeTrade_revert_velocityAnalysisRejected`, `test_finalizeTrade_revert_publicInputsMismatch`                         |
 | SettlementRegistry legs need a fresh, post-registration, per-trade-unique compliance attestation | `test_recordSubSettlement_revert_expiredAttestation`, `test_recordSubSettlement_revert_attestationPredatesTrade`, `test_recordSubSettlement_revert_sameProofOnTwoLegs` |
 | SettlementRegistry PATTERN proof timestamp (public input 7) >= trade `createdAt` (`PatternProofPredatesTrade`) | `test_finalizeTrade_revert_patternProofTimestampPredatesTrade`, `test_finalizeTrade_patternProofTimestampAtCreatedAt` |

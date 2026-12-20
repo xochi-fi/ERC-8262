@@ -562,7 +562,11 @@ contract ERC8262VerifierTest is ERC8262TestBase {
         vm.prank(owner);
         verifier.revokeVerifierVersion(ProofTypes.COMPLIANCE, 1);
         assertTrue(verifier.isVerifierRevoked(ProofTypes.COMPLIANCE, a));
-        assertFalse(verifier.isVersionRevoked(ProofTypes.COMPLIANCE, 3));
+        // The view agrees with verifyProofAtVersion: v3 reads revoked through its address.
+        assertTrue(verifier.isVersionRevoked(ProofTypes.COMPLIANCE, 3));
+        assertFalse(verifier.isVersionRevoked(ProofTypes.COMPLIANCE, 2));
+        assertFalse(verifier.isVersionRevoked(ProofTypes.COMPLIANCE, 4));
+        assertFalse(verifier.isVersionRevoked(ProofTypes.COMPLIANCE, 5)); // nonexistent
 
         vm.expectRevert(
             abi.encodeWithSelector(ERC8262Verifier.VerifierAddressRevoked.selector, ProofTypes.COMPLIANCE, a)
@@ -570,6 +574,18 @@ contract ERC8262VerifierTest is ERC8262TestBase {
         verifier.verifyProofAtVersion(ProofTypes.COMPLIANCE, 3, _dummyProof(), _complianceInputs());
         // Unrevoked addresses still verify.
         assertTrue(verifier.verifyProofAtVersion(ProofTypes.COMPLIANCE, 2, _dummyProof(), _complianceInputs()));
+    }
+
+    /// A version that is revoked and whose address is revoked reports `VersionRevoked`, not
+    /// `VerifierAddressRevoked`: the version check runs first.
+    function test_verifyProofAtVersion_versionRevokedTakesPrecedence() public {
+        _upgradeVerifier(ProofTypes.COMPLIANCE, address(failingVerifier));
+        vm.prank(owner);
+        verifier.revokeVerifierVersion(ProofTypes.COMPLIANCE, 1);
+        assertTrue(verifier.isVerifierRevoked(ProofTypes.COMPLIANCE, address(passingVerifier)));
+
+        vm.expectRevert(abi.encodeWithSelector(ERC8262Verifier.VersionRevoked.selector, ProofTypes.COMPLIANCE, 1));
+        verifier.verifyProofAtVersion(ProofTypes.COMPLIANCE, 1, _dummyProof(), _complianceInputs());
     }
 
     /// A revoked verifier address cannot be reinstalled; attestations it minted stay revoked.
