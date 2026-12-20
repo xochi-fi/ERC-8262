@@ -273,7 +273,7 @@ We are **not engineering for PQ resistance in this draft**. Mainstream estimates
 
 - Production REGISTRAR MUST be the Timelock alone, so each of these waits 24 h (merkle roots and threshold revocation 6 h).
 - Monitor `ProviderPublisherSet`, `CredentialSignerSet`, `SignerPubkeyHashRegistered` and `ProviderSetHashRegistered`; cancel through `Timelock.cancel`.
-- Response: GUARDIAN `pause()` on the Oracle stops all submissions at once, and `invalidateAttestation` removes attestations minted over forged roots. Only the owner can `revokeRole`, under its Timelock delay (24 h or more), and REGISTRAR admin calls are not paused, so expect further damage in that window (re-set keys, more tombstones). Then the owner revokes the forged roots (`revokeCredentialRoot`).
+- Response: GUARDIAN `pauseProofType` at the router on the affected types (0x04, 0x06, 0x07, 0x08, 0x09) and `invalidateAttestation` on attestations minted over forged roots, both at once. Prefer this to Oracle `pause()`: that pause is SettlementRegistry cause 3 for every open trade, and its unpause breaks their `markBlocked` blocks (keepers re-mark, see INTEGRATION). Only the owner can `revokeRole`, under its Timelock delay (24 h or more), and REGISTRAR admin calls are not paused, so expect further damage in that window (re-set keys, more tombstones). Then the owner revokes the forged roots (`revokeCredentialRoot`).
 
 ### Compromised credential signing key
 

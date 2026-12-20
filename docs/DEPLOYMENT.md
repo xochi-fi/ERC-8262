@@ -614,7 +614,8 @@ before 2026-12-14), not a later main `.xochi-sdk-ref`
 
 Known deviation: v4 routers predate #98. `isVersionRevoked` and
 `verifyProofAtVersion` ignore address-level revocation; check
-`isVerifierRevoked(pt, getVerifierAtVersion(pt, v))`.
+`isVerifierRevoked(pt, getVerifierAtVersion(pt, v))`. They also accept revoking a
+version whose address is already revoked (a second event and `revocationCount` bump).
 
 | Chain | Deploy blocks | Bootstrap blocks |
 | ----- | ------------- | ---------------- |

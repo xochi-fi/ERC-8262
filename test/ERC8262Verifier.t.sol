@@ -615,8 +615,34 @@ contract ERC8262VerifierTest is ERC8262TestBase {
         uint256 count = verifier.revocationCount();
         vm.expectRevert(abi.encodeWithSelector(ERC8262Verifier.AlreadyRevoked.selector, ProofTypes.COMPLIANCE, 3));
         verifier.executeVersionRevocation(ProofTypes.COMPLIANCE, 3);
-        vm.stopPrank();
         assertEq(verifier.revocationCount(), count);
+
+        // The reverted execute leaves the proposal pending; cancel clears it.
+        assertGt(verifier.getPendingRevocation(ProofTypes.COMPLIANCE, 3), 0);
+        verifier.cancelVersionRevocation(ProofTypes.COMPLIANCE, 3);
+        assertEq(verifier.getPendingRevocation(ProofTypes.COMPLIANCE, 3), 0);
+        vm.stopPrank();
+    }
+
+    /// Address revocation is per proof type: setUp registers one stub for every type, and
+    /// revoking it under COMPLIANCE leaves it usable and revocable under RISK_SCORE.
+    function test_revokeVerifierVersion_otherProofTypeSameAddress_notBlocked() public {
+        address shared = address(passingVerifier);
+        _upgradeVerifier(ProofTypes.COMPLIANCE, _newStub());
+        _upgradeVerifier(ProofTypes.RISK_SCORE, _newStub());
+        vm.prank(owner);
+        verifier.revokeVerifierVersion(ProofTypes.COMPLIANCE, 1);
+
+        assertTrue(verifier.isVerifierRevoked(ProofTypes.COMPLIANCE, shared));
+        assertFalse(verifier.isVerifierRevoked(ProofTypes.RISK_SCORE, shared));
+        assertFalse(verifier.isVersionRevoked(ProofTypes.RISK_SCORE, 1));
+
+        vm.prank(owner);
+        verifier.proposeVersionRevocation(ProofTypes.RISK_SCORE, 1);
+        vm.warp(block.timestamp + verifier.REVOCATION_TIMELOCK());
+        vm.prank(owner);
+        verifier.executeVersionRevocation(ProofTypes.RISK_SCORE, 1);
+        assertTrue(verifier.isVersionRevoked(ProofTypes.RISK_SCORE, 1));
     }
 
     /// A version that is revoked and whose address is revoked reports `VersionRevoked`, not

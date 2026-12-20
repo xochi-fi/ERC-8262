@@ -337,7 +337,8 @@ contract ERC8262Verifier is IERC8262Verifier, IERC165, AccessControl, Pausable {
 
     /// @notice Execute a previously-scheduled revocation after the delay has elapsed.
     /// @dev Re-checks eligibility at execution time -- the version must still exist,
-    ///      still not be the current version, and still not be revoked.
+    ///      still not be the current version, and still not be revoked. An execute that
+    ///      reverts leaves the proposal pending until `cancelVersionRevocation` clears it.
     function executeVersionRevocation(uint8 proofType, uint256 version) external onlyRole(CONFIG_ROLE) {
         uint256 proposedAt = _pendingRevocations[proofType][version];
         if (proposedAt == 0) revert NoPendingProposal(proofType);
