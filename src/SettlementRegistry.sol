@@ -252,7 +252,7 @@ contract SettlementRegistry is ISettlementRegistry {
         // Checks:
         //   1. patternProofHash is not zero
         //   2. The proof type is PATTERN (0x03) via oracle.getProofType()
-        //   3. The attestation exists and subject matches
+        //   3. The attestation exists, subject matches, and it is unexpired and unrevoked
         //   4. The pattern proof's own `timestamp` public input (word 7) is >= the time the
         //      last leg was recorded (`lastSettledAt`, itself >= createdAt). The Oracle
         //      rejects future-dated proofs, so the PATTERN attestation was submitted after
@@ -279,6 +279,9 @@ contract SettlementRegistry is ISettlementRegistry {
         IERC8262Oracle.ComplianceAttestation memory patternAttestation = _fetchAttestation(patternProofHash);
         if (patternAttestation.subject != settlement.subject) {
             revert SubjectMismatch(settlement.subject, patternAttestation.subject);
+        }
+        if (block.timestamp > patternAttestation.expiresAt) {
+            revert AttestationExpired(patternProofHash, patternAttestation.expiresAt);
         }
         if (_oracle.isAttestationRevoked(patternProofHash)) {
             revert AttestationRevoked(patternProofHash);

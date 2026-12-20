@@ -109,7 +109,7 @@ interface ISettlementRegistry {
     ///      jurisdiction would otherwise satisfy `recordSubSettlement` and silently
     ///      substitute a non-AML guarantee.
     error NonComplianceProofType(bytes32 proofHash, uint8 proofType);
-    /// @notice Leg attestation is past its oracle `expiresAt`.
+    /// @notice Leg or PATTERN attestation is past its oracle `expiresAt`.
     error AttestationExpired(bytes32 proofHash, uint256 expiresAt);
     /// @notice A leg or PATTERN attestation was invalidated or its verifier version revoked
     ///         (`ERC8262Oracle.isAttestationRevoked`), at record or at finalize time.
@@ -167,8 +167,8 @@ interface ISettlementRegistry {
 
     /// @notice Finalize a trade after all sub-settlements are recorded
     /// @dev Every recorded leg must still be unrevoked (`AttestationRevoked`); expiry is not
-    ///      re-checked, since legs may be recorded days apart. Requires a pattern detection
-    ///      proof of analysis_type=STRUCTURING for the subject.
+    ///      re-checked, since legs may be recorded days apart. Requires an unexpired pattern
+    ///      detection proof of analysis_type=STRUCTURING for the subject (`AttestationExpired`).
     ///      The caller supplies the original public inputs so the registry can verify
     ///      keccak256(patternPublicInputs) matches the attestation's stored publicInputsHash,
     ///      then enforces analysis_type==1 (anti-structuring). VELOCITY/ROUND-AMOUNT proofs

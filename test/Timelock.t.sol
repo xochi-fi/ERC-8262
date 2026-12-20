@@ -166,6 +166,9 @@ contract TimelockTest is Test {
         assertEq(timelock.getDelay(bytes4(keccak256("revokeProviderSetHash(bytes32,bytes32)"))), 24 hours);
         assertEq(timelock.getDelay(bytes4(keccak256("registerSignerPubkeyHash(bytes32,uint256)"))), 24 hours);
         assertEq(timelock.getDelay(bytes4(keccak256("revokeSignerPubkeyHash(bytes32)"))), 24 hours);
+        // Credential key rotations: same tier as signer keys.
+        assertEq(timelock.getDelay(bytes4(keccak256("setProviderPublisher(uint256,address)"))), 24 hours);
+        assertEq(timelock.getDelay(bytes4(keccak256("setCredentialSigner(uint256,address)"))), 24 hours);
         // Sets a jurisdiction's split-trade threshold (XIP-1): raising it weakens anti-structuring.
         assertEq(timelock.getDelay(bytes4(keccak256("registerReportingThreshold(uint8,bytes32)"))), 24 hours);
     }

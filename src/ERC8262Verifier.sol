@@ -176,6 +176,8 @@ contract ERC8262Verifier is IERC8262Verifier, IERC165, AccessControl, Pausable {
         if (_proofTypePaused[proofType]) revert ProofTypePaused(proofType);
         if (_revokedVersions[proofType][version]) revert VersionRevoked(proofType, version);
         address verifier = _getVerifierAtVersion(proofType, version);
+        // An address revoked under another version stays revoked here too.
+        if (_revokedVerifiers[proofType][verifier]) revert VerifierAddressRevoked(proofType, verifier);
         ProofTypes.validatePublicInputs(proofType, publicInputs);
         bytes32[] memory inputs = ProofTypes.decodePublicInputs(publicInputs);
         return IUltraVerifier(verifier).verify(proof, inputs);
@@ -321,6 +323,7 @@ contract ERC8262Verifier is IERC8262Verifier, IERC165, AccessControl, Pausable {
         address[] storage history = _verifierHistory[proofType];
         if (version == 0 || version > history.length) revert InvalidVersion(proofType, version);
         if (version == history.length) revert CannotRevokeCurrentVersion(proofType);
+        if (history[version - 1] == _verifiers[proofType]) revert CannotRevokeCurrentVersion(proofType);
         if (_revokedVersions[proofType][version]) revert AlreadyRevoked(proofType, version);
         if (_pendingRevocations[proofType][version] != 0) revert ProposalAlreadyPending(proofType);
 

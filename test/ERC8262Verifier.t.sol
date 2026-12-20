@@ -551,6 +551,27 @@ contract ERC8262VerifierTest is ERC8262TestBase {
         verifier.revokeVerifierVersion(ProofTypes.COMPLIANCE, 1);
     }
 
+    /// Revoking a version revokes its address under every version: history A, B, A, C; revoking
+    /// v1 must also stop v3 (same address A) from verifying.
+    function test_verifyProofAtVersion_revert_revokedAddressUnderOtherVersion() public {
+        address a = address(passingVerifier);
+        _upgradeVerifier(ProofTypes.COMPLIANCE, _newStub()); // v2 = B
+        _upgradeVerifier(ProofTypes.COMPLIANCE, a); // v3 = A
+        _upgradeVerifier(ProofTypes.COMPLIANCE, _newStub()); // v4 = C (live)
+
+        vm.prank(owner);
+        verifier.revokeVerifierVersion(ProofTypes.COMPLIANCE, 1);
+        assertTrue(verifier.isVerifierRevoked(ProofTypes.COMPLIANCE, a));
+        assertFalse(verifier.isVersionRevoked(ProofTypes.COMPLIANCE, 3));
+
+        vm.expectRevert(
+            abi.encodeWithSelector(ERC8262Verifier.VerifierAddressRevoked.selector, ProofTypes.COMPLIANCE, a)
+        );
+        verifier.verifyProofAtVersion(ProofTypes.COMPLIANCE, 3, _dummyProof(), _complianceInputs());
+        // Unrevoked addresses still verify.
+        assertTrue(verifier.verifyProofAtVersion(ProofTypes.COMPLIANCE, 2, _dummyProof(), _complianceInputs()));
+    }
+
     /// A revoked verifier address cannot be reinstalled; attestations it minted stay revoked.
     function test_proposeVerifier_revert_revokedAddress() public {
         _upgradeVerifier(ProofTypes.COMPLIANCE, address(failingVerifier));
@@ -627,6 +648,37 @@ contract ERC8262VerifierTest is ERC8262TestBase {
             abi.encodeWithSelector(ERC8262Verifier.CannotRevokeCurrentVersion.selector, ProofTypes.COMPLIANCE)
         );
         verifier.proposeVersionRevocation(ProofTypes.COMPLIANCE, 1);
+    }
+
+    /// An old version sharing the live verifier address cannot be proposed either: such a proposal
+    /// could never execute and would occupy the pending slot.
+    function test_proposeVersionRevocation_revert_sameAddressAsCurrent() public {
+        _upgradeVerifier(ProofTypes.COMPLIANCE, address(failingVerifier)); // v2
+        _upgradeVerifier(ProofTypes.COMPLIANCE, address(passingVerifier)); // v3 == v1's address
+
+        vm.prank(owner);
+        vm.expectRevert(
+            abi.encodeWithSelector(ERC8262Verifier.CannotRevokeCurrentVersion.selector, ProofTypes.COMPLIANCE)
+        );
+        verifier.proposeVersionRevocation(ProofTypes.COMPLIANCE, 1);
+        assertEq(verifier.getPendingRevocation(ProofTypes.COMPLIANCE, 1), 0);
+    }
+
+    /// Execute re-checks: if the live verifier moves to the proposed version's address after the
+    /// proposal, execution reverts.
+    function test_executeVersionRevocation_revert_liveMovedToSameAddress() public {
+        _upgradeVerifier(ProofTypes.COMPLIANCE, address(failingVerifier)); // v2
+
+        vm.prank(owner);
+        verifier.proposeVersionRevocation(ProofTypes.COMPLIANCE, 1);
+        _upgradeVerifier(ProofTypes.COMPLIANCE, address(passingVerifier)); // v3 == v1's address, live
+
+        vm.prank(owner);
+        vm.expectRevert(
+            abi.encodeWithSelector(ERC8262Verifier.CannotRevokeCurrentVersion.selector, ProofTypes.COMPLIANCE)
+        );
+        verifier.executeVersionRevocation(ProofTypes.COMPLIANCE, 1);
+        assertFalse(verifier.isVersionRevoked(ProofTypes.COMPLIANCE, 1));
     }
 
     function test_proposeVersionRevocation_revert_alreadyRevoked() public {

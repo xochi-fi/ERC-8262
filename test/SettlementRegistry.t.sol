@@ -424,6 +424,36 @@ contract SettlementRegistryTest is Test {
         registry.finalizeTrade(tradeId, patternProof, patternInputs);
     }
 
+    /// @notice Finalization rejects a PATTERN attestation past its oracle `expiresAt`, like a leg.
+    function test_finalizeTrade_revert_expiredPatternAttestation() public {
+        bytes32 tradeId = keccak256("trade-1");
+        vm.prank(alice);
+        tradeId = registry.registerTrade(tradeId, 0, 2);
+        bytes32 proof1 = _submitComplianceForAlice(0);
+        bytes32 proof2 = _submitComplianceForAlice(0);
+        vm.startPrank(alice);
+        registry.recordSubSettlement(tradeId, 0, proof1);
+        registry.recordSubSettlement(tradeId, 1, proof2);
+        vm.stopPrank();
+
+        (bytes32 patternProof, bytes memory patternInputs) = _submitPatternBoundTo(tradeId);
+        uint256 attExpiresAt = oracle.getHistoricalProof(patternProof).expiresAt;
+        vm.warp(attExpiresAt + 1);
+        assertLe(block.timestamp, registry.getSettlement(tradeId).expiresAt); // trade still open
+
+        vm.prank(alice);
+        vm.expectRevert(
+            abi.encodeWithSelector(ISettlementRegistry.AttestationExpired.selector, patternProof, attExpiresAt)
+        );
+        registry.finalizeTrade(tradeId, patternProof, patternInputs);
+
+        // `expiresAt` is inclusive.
+        vm.warp(attExpiresAt);
+        vm.prank(alice);
+        registry.finalizeTrade(tradeId, patternProof, patternInputs);
+        assertTrue(registry.getSettlement(tradeId).finalized);
+    }
+
     /// @notice `expiresAt` is inclusive: an attestation is usable at exactly its expiry second.
     function test_recordSubSettlement_acceptsAttestationAtExactExpiry() public {
         bytes32 tradeId = keccak256("trade-1");

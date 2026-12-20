@@ -31,6 +31,7 @@ interface IERC8262Verifier {
     function getVerifier(uint8 proofType) external view returns (address verifier);
 
     /// @notice Verify a proof using a specific historical verifier version
+    /// @dev Reverts if the version is revoked or its verifier address is revoked under any version.
     /// @param proofType The proof type (0x01-0x09)
     /// @param version The verifier version (1-indexed)
     /// @param proof The encoded proof data

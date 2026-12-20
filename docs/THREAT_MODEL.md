@@ -35,7 +35,7 @@ Holds the `owner` key on `ERC8262Verifier` and `ERC8262Oracle`. `SettlementRegis
 | Register a reporting threshold for a jurisdiction (`registerReportingThreshold(uint8,bytes32)`, REGISTRAR)      | 24 h  | Adds it to the PATTERN set (a PATTERN proof's `reporting_threshold` must be registered) and makes it the jurisdiction's split-trade threshold, which SettlementRegistry copies onto new trades. Raising it weakens anti-structuring for new trades, hence the signer-key tier. The delay binds only where the Timelock alone holds REGISTRAR; a REGISTRAR EOA (the shipped Deploy grants one) applies it at once |
 | Revoke a reporting threshold (`revokeReportingThreshold`)                                                       | 6 h   | Blocks PATTERN proofs using it; jurisdictions still pointing at it get no new split trades and their open trades cannot finalize |
 | Register / revoke a provider set (`registerProviderSetHash` / `revokeProviderSetHash`, REGISTRAR)              | 24 h  | Binds a `provider_set_hash` to a config hash; 0x01, 0x02, 0x07, 0x08 and 0x09 proofs must carry a registered pair. Trust-on-publish: the Oracle cannot recompute the commitment, so a bad registration admits proofs over that set (signers must still be providers in the config's expansion). Revocation is permanent and blocks new submissions only; issued attestations need `invalidateAttestation`. Same tier as signer keys |
-| Set provider publisher EOA (`setProviderPublisher`)                                                             | 6 h   | Authorizes a per-provider publisher; setting to `address(0)` disables the provider                   |
+| Set provider publisher EOA (`setProviderPublisher`)                                                             | 24 h  | Authorizes a per-provider publisher; setting to `address(0)` disables the provider                   |
 | Revoke a credential root (`revokeCredentialRoot`)                                                               | 0     | Owner can revoke any credential root; provider can revoke their own. Affects ATTESTATION proofs only |
 | Transfer ownership (`transferOwnership`)                                                                        | 24 h  | Two-step accept; 48-hour acceptance deadline (`Ownable2Step`)                                        |
 | Update attestation TTL (`updateAttestationTTL`)                                                                 | 6 h   | Bounded by `[1 hour, 30 days]`                                                                       |
@@ -138,7 +138,7 @@ For any attestation stored on-chain (queryable via `getHistoricalProof(proofHash
 2. **Public-input commitment.** The verifier's transcript binds the public inputs cryptographically; mutating any byte of the public inputs invalidates the proof (regression test included).
 3. **Submitter binding.** The `submitter` public input equals `msg.sender` of the submission tx (`SubmitterMismatch` revert). For MEMBERSHIP / NON_MEMBERSHIP / ATTESTATION, the leaf format also binds the proven element to `submitter` in-circuit.
 4. **Replay protection.** Each `(proof, proofType)` may only be used once per Oracle deployment.
-5. **Verifier provenance.** `attestation.verifierUsed` records the verifier address at submission time. Even if the verifier is later upgraded or revoked, `getHistoricalProof` still returns the original attestation; the _re-verification_ path (`verifyProofAtVersion`) honors revocations.
+5. **Verifier provenance.** `attestation.verifierUsed` records the verifier address at submission time. Even if the verifier is later upgraded or revoked, `getHistoricalProof` still returns the original attestation; the _re-verification_ path (`verifyProofAtVersion`) reverts for a revoked version or a revoked verifier address, including that address under another version.
 6. **Per-circuit registry validation.** Each proof type's validator cross-checks public inputs against on-chain registries:
    - COMPLIANCE / RISK_SCORE: `config_hash` must be a current or historical (non-revoked) config.
    - COMPLIANCE_SIGNED / RISK_SCORE_SIGNED: same as above, plus `signer_pubkey_hash` must be in `_validSignerPubkeyHashes`. The Oracle also enforces `JurisdictionConfig.requireSignedSignals(jurisdictionId)`. Strict jurisdictions reject the unsigned variants, and reject COMPLIANCE_SIGNED with `MultiProviderRequired` before any validator runs (RISK_SCORE_SIGNED binds no jurisdiction and is unaffected).
@@ -238,7 +238,7 @@ We are **not engineering for PQ resistance in this draft**. Mainstream estimates
 - Replace verifiers (24 h delay), enabling forged attestations going forward.
 - Mass-revoke historical verifier versions (6 h delay via `proposeVersionRevocation`, instant via `revokeVerifierVersion`), DoS-ing retroactive proof-of-innocence.
 - Pause the system (instant), DoS-ing all submissions.
-- Set malicious provider publishers (6 h delay), enabling fraudulent credential issuance.
+- Set malicious provider publishers (24 h delay), enabling fraudulent credential issuance.
 
 **Mitigation.**
 
@@ -256,7 +256,7 @@ We are **not engineering for PQ resistance in this draft**. Mainstream estimates
 **Mitigation.**
 
 - Two-key separation enforced on-chain. Publisher and credential signer are different addresses; both must be compromised for credential forgery.
-- Owner can rotate the publisher EOA via `setProviderPublisher` (6 h timelock); existing published roots remain provable.
+- Owner can rotate the publisher EOA via `setProviderPublisher` (24 h timelock); existing published roots remain provable.
 - Owner or publisher can revoke published roots (`revokeCredentialRoot`) immediately.
 - Integrators can pin specific provider IDs and refuse to honor unknown providers.
 
